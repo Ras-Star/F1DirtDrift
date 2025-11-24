@@ -4,7 +4,11 @@
 TagManager:
   serializedVersion: 3
   tags:
-  - FinishLine
+  - LapStart
+  - LapFinish
+  - RoadSegment
+  - AI
+  - Player1
   layers:
   - Default
   - TransparentFX

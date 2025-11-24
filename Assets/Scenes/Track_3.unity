@@ -488,7 +488,7 @@ GameObject:
   - component: {fileID: 277477193}
   m_Layer: 0
   m_Name: road_dirt20_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -707,7 +707,7 @@ GameObject:
   - component: {fileID: 340986665}
   m_Layer: 0
   m_Name: road_dirt80_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -794,7 +794,7 @@ GameObject:
   - component: {fileID: 401171481}
   m_Layer: 0
   m_Name: road_dirt16_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1247,7 +1247,7 @@ GameObject:
   - component: {fileID: 556033611}
   m_Layer: 0
   m_Name: road_dirt82_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1475,7 +1475,7 @@ GameObject:
   - component: {fileID: 845335195}
   m_Layer: 0
   m_Name: road_dirt66_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1562,7 +1562,7 @@ GameObject:
   - component: {fileID: 847072601}
   m_Layer: 0
   m_Name: road_dirt22_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1649,7 +1649,7 @@ GameObject:
   - component: {fileID: 874237260}
   m_Layer: 0
   m_Name: road_dirt08_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1736,7 +1736,7 @@ GameObject:
   - component: {fileID: 964909653}
   m_Layer: 0
   m_Name: road_dirt60_0
-  m_TagString: Untagged
+  m_TagString: LapFinish
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1839,7 +1839,7 @@ GameObject:
   - component: {fileID: 1220964237}
   m_Layer: 0
   m_Name: road_dirt37_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2028,7 +2028,7 @@ GameObject:
   - component: {fileID: 1449369043}
   m_Layer: 0
   m_Name: road_dirt50_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2222,7 +2222,7 @@ GameObject:
   - component: {fileID: 1525012462}
   m_Layer: 0
   m_Name: road_dirt78_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2309,7 +2309,7 @@ GameObject:
   - component: {fileID: 1835898109}
   m_Layer: 0
   m_Name: road_dirt01_0
-  m_TagString: Untagged
+  m_TagString: LapStart
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2396,7 +2396,7 @@ GameObject:
   - component: {fileID: 1870244208}
   m_Layer: 0
   m_Name: road_dirt04_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2617,7 +2617,7 @@ GameObject:
   - component: {fileID: 2118708605}
   m_Layer: 0
   m_Name: road_dirt32_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2700,9 +2700,21 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 8877552150426359499}
     m_Modifications:
+    - target: {fileID: 1701173262949309676, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_TagString
+      value: AI
+      objectReference: {fileID: 0}
     - target: {fileID: 4669936368139844186, guid: d40479684d1239f43b0941da13a95259, type: 3}
       propertyPath: m_Name
       value: GarageCanvas
+      objectReference: {fileID: 0}
+    - target: {fileID: 5922993586819699716, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_TagString
+      value: Player1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5959077741840011029, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_TagString
+      value: AI
       objectReference: {fileID: 0}
     - target: {fileID: 6289941943491979952, guid: d40479684d1239f43b0941da13a95259, type: 3}
       propertyPath: brakeButton

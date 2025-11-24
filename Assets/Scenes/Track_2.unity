@@ -131,7 +131,7 @@ GameObject:
   - component: {fileID: 81779304}
   m_Layer: 0
   m_Name: road_dirt78_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -218,7 +218,7 @@ GameObject:
   - component: {fileID: 113676000}
   m_Layer: 0
   m_Name: road_dirt78_0 (1)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -293,28 +293,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1792033571}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 8.273}
---- !u!114 &123056965 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 8306764405189153509, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2147208171}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f109d868c7da7e942b0cadebb66276e5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
---- !u!114 &123056966 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 6289941943491979952, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2147208172}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f109d868c7da7e942b0cadebb66276e5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!1 &203218609
 GameObject:
   m_ObjectHideFlags: 0
@@ -327,7 +305,7 @@ GameObject:
   - component: {fileID: 203218610}
   m_Layer: 0
   m_Name: road_dirt71_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -414,7 +392,7 @@ GameObject:
   - component: {fileID: 227621435}
   m_Layer: 0
   m_Name: road_dirt87_0 (1)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -617,45 +595,13 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 6517994171426423272, guid: bd9bcac01944fd74b9cd66425415aa64, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2147208168}
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 75124820136877699, guid: bd9bcac01944fd74b9cd66425415aa64, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 263150276}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: bd9bcac01944fd74b9cd66425415aa64, type: 3}
 --- !u!224 &263150274 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 6517994171426423272, guid: bd9bcac01944fd74b9cd66425415aa64, type: 3}
   m_PrefabInstance: {fileID: 263150273}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &263150275 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 75124820136877699, guid: bd9bcac01944fd74b9cd66425415aa64, type: 3}
-  m_PrefabInstance: {fileID: 263150273}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &263150276
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 263150275}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: c5885c1b7a326534bb29781a6be95159, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  SelectTrackButton: {fileID: 0}
-  AboutButton: {fileID: 0}
-  ExitButton: {fileID: 0}
-  Track1Button: {fileID: 0}
-  Track2Button: {fileID: 0}
-  Track3Button: {fileID: 0}
-  TrackSelectionPanel: {fileID: 0}
-  AboutPanel: {fileID: 0}
-  ClickOverlay: {fileID: 0}
-  BackButton: {fileID: 1689356452}
-  RestartButton: {fileID: 1689356451}
-  GarageCanvas: {fileID: 2147208169}
 --- !u!1 &319958379
 GameObject:
   m_ObjectHideFlags: 0
@@ -760,7 +706,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: ee0155833c5d231408a23d3365c05b2a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  playerCarController: {fileID: 2147208170}
+  playerCarController: {fileID: 0}
   maxSteerAngle: 180
   snapBackSpeed: 5
 --- !u!1 &359659597
@@ -867,7 +813,7 @@ GameObject:
   - component: {fileID: 486020426}
   m_Layer: 0
   m_Name: road_dirt87_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -954,7 +900,7 @@ GameObject:
   - component: {fileID: 528197916}
   m_Layer: 0
   m_Name: road_dirt87_0 (3)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1131,68 +1077,6 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 6504662451627586009, guid: 36280ccf11eb4834794f21ee2d5f32f4, type: 3}
   m_PrefabInstance: {fileID: 530707054}
   m_PrefabAsset: {fileID: 0}
---- !u!1001 &566838324
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 1792033571}
-    m_Modifications:
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 540
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 960
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 6717812245270523016, guid: f3504bd493aafd648b011d3843000840, type: 3}
-      propertyPath: m_Name
-      value: FinishLine
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: f3504bd493aafd648b011d3843000840, type: 3}
---- !u!4 &566838325 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: 5410407534518788242, guid: f3504bd493aafd648b011d3843000840, type: 3}
-  m_PrefabInstance: {fileID: 566838324}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1 &664680915
 GameObject:
   m_ObjectHideFlags: 0
@@ -1205,7 +1089,7 @@ GameObject:
   - component: {fileID: 664680916}
   m_Layer: 0
   m_Name: road_dirt78_0 (3)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1292,7 +1176,7 @@ GameObject:
   - component: {fileID: 678054986}
   m_Layer: 0
   m_Name: road_dirt78_0 (2)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1379,7 +1263,7 @@ GameObject:
   - component: {fileID: 866527168}
   m_Layer: 0
   m_Name: road_dirt78_0 (4)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -1981,7 +1865,7 @@ GameObject:
   - component: {fileID: 1381575567}
   m_Layer: 0
   m_Name: road_dirt18_0
-  m_TagString: Untagged
+  m_TagString: LapStart
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2068,7 +1952,7 @@ GameObject:
   - component: {fileID: 1384672792}
   m_Layer: 0
   m_Name: road_dirt87_0 (4)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2252,7 +2136,7 @@ GameObject:
   - component: {fileID: 1586054333}
   m_Layer: 0
   m_Name: road_dirt22_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2435,6 +2319,10 @@ PrefabInstance:
       propertyPath: m_AnchoredPosition.y
       value: 1717
       objectReference: {fileID: 0}
+    - target: {fileID: 7245915715315569212, guid: 4c800515e7566054bb16b7fd73d65bdb, type: 3}
+      propertyPath: m_PresetInfoIsWorld
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -2445,28 +2333,6 @@ RectTransform:
   m_CorrespondingSourceObject: {fileID: 6050059597589248022, guid: 4c800515e7566054bb16b7fd73d65bdb, type: 3}
   m_PrefabInstance: {fileID: 1689356449}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &1689356451 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 8291971666565217606, guid: 4c800515e7566054bb16b7fd73d65bdb, type: 3}
-  m_PrefabInstance: {fileID: 1689356449}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
---- !u!114 &1689356452 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 633473027435387861, guid: 4c800515e7566054bb16b7fd73d65bdb, type: 3}
-  m_PrefabInstance: {fileID: 1689356449}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!1001 &1792033570
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2498,15 +2364,15 @@ PrefabInstance:
     - target: {fileID: 4780313778323132801, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
       propertyPath: 'cars.Array.data[0]'
       value: 
-      objectReference: {fileID: 2147208170}
+      objectReference: {fileID: 0}
     - target: {fileID: 4780313778323132801, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
       propertyPath: 'cars.Array.data[1]'
       value: 
-      objectReference: {fileID: 123056966}
+      objectReference: {fileID: 0}
     - target: {fileID: 4780313778323132801, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
       propertyPath: 'cars.Array.data[2]'
       value: 
-      objectReference: {fileID: 123056965}
+      objectReference: {fileID: 0}
     - target: {fileID: 4780313778323132801, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
       propertyPath: useManualWaypoints
       value: 1
@@ -2745,9 +2611,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 5207833589814346067, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1898419008}
-    - targetCorrespondingSourceObject: {fileID: 5207833589814346067, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 566838325}
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 704538e14bf7f9c48895b1b895e6966e, type: 3}
 --- !u!4 &1792033571 stripped
@@ -2767,7 +2630,7 @@ GameObject:
   - component: {fileID: 1802277604}
   m_Layer: 0
   m_Name: road_dirt42_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2854,7 +2717,7 @@ GameObject:
   - component: {fileID: 1873294687}
   m_Layer: 0
   m_Name: road_dirt78_0 (5)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -2941,7 +2804,7 @@ GameObject:
   - component: {fileID: 1898419007}
   m_Layer: 0
   m_Name: road_dirt44_0
-  m_TagString: Untagged
+  m_TagString: LapFinish
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -3028,7 +2891,7 @@ GameObject:
   - component: {fileID: 1970799892}
   m_Layer: 0
   m_Name: road_dirt87_0 (2)
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -3115,7 +2978,7 @@ GameObject:
   - component: {fileID: 2081460263}
   m_Layer: 0
   m_Name: road_dirt59_0
-  m_TagString: Untagged
+  m_TagString: RoadSegment
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -3202,9 +3065,33 @@ PrefabInstance:
       propertyPath: m_PresetInfoIsWorld
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1701173262949309676, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_TagString
+      value: AI
+      objectReference: {fileID: 0}
+    - target: {fileID: 2581077625726823488, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_SortingOrder
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3505355929809247371, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_SortingOrder
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 4396958531134875849, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_SortingOrder
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 4669936368139844186, guid: d40479684d1239f43b0941da13a95259, type: 3}
       propertyPath: m_Name
       value: GarageCanvas
+      objectReference: {fileID: 0}
+    - target: {fileID: 5922993586819699716, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_TagString
+      value: Player1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5959077741840011029, guid: d40479684d1239f43b0941da13a95259, type: 3}
+      propertyPath: m_TagString
+      value: AI
       objectReference: {fileID: 0}
     - target: {fileID: 7599370928858925294, guid: d40479684d1239f43b0941da13a95259, type: 3}
       propertyPath: m_Pivot.x
@@ -3297,191 +3184,13 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 5922993586819699716, guid: d40479684d1239f43b0941da13a95259, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 2147208176}
-    - targetCorrespondingSourceObject: {fileID: 1701173262949309676, guid: d40479684d1239f43b0941da13a95259, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 2147208175}
-    - targetCorrespondingSourceObject: {fileID: 5959077741840011029, guid: d40479684d1239f43b0941da13a95259, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 2147208174}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: d40479684d1239f43b0941da13a95259, type: 3}
 --- !u!224 &2147208168 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 7599370928858925294, guid: d40479684d1239f43b0941da13a95259, type: 3}
   m_PrefabInstance: {fileID: 2147208167}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &2147208169 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 4669936368139844186, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &2147208170 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 8385726072582279316, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2147208173}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6f4f6e1459b856a44a831daf793640ab, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
---- !u!1 &2147208171 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 5959077741840011029, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &2147208172 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 1701173262949309676, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
---- !u!1 &2147208173 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 5922993586819699716, guid: d40479684d1239f43b0941da13a95259, type: 3}
-  m_PrefabInstance: {fileID: 2147208167}
-  m_PrefabAsset: {fileID: 0}
---- !u!61 &2147208174
-BoxCollider2D:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2147208171}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Density: 1
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_ForceSendLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ForceReceiveLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ContactCaptureLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_CallbackLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_IsTrigger: 0
-  m_UsedByEffector: 0
-  m_CompositeOperation: 0
-  m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
-  m_SpriteTilingProperty:
-    border: {x: 0, y: 0, z: 0, w: 0}
-    pivot: {x: 0.5, y: 0.5}
-    oldSize: {x: 4.63, y: 10.1}
-    newSize: {x: 4.63, y: 10.1}
-    adaptiveTilingThreshold: 0.5
-    drawMode: 0
-    adaptiveTiling: 0
-  m_AutoTiling: 0
-  m_Size: {x: 4.63, y: 10.1}
-  m_EdgeRadius: 0
---- !u!61 &2147208175
-BoxCollider2D:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2147208172}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Density: 1
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_ForceSendLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ForceReceiveLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ContactCaptureLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_CallbackLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_IsTrigger: 0
-  m_UsedByEffector: 0
-  m_CompositeOperation: 0
-  m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
-  m_SpriteTilingProperty:
-    border: {x: 0, y: 0, z: 0, w: 0}
-    pivot: {x: 0.5, y: 0.5}
-    oldSize: {x: 4.63, y: 10.1}
-    newSize: {x: 4.63, y: 10.1}
-    adaptiveTilingThreshold: 0.5
-    drawMode: 0
-    adaptiveTiling: 0
-  m_AutoTiling: 0
-  m_Size: {x: 4.63, y: 10.1}
-  m_EdgeRadius: 0
---- !u!61 &2147208176
-BoxCollider2D:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2147208173}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Density: 1
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_ForceSendLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ForceReceiveLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ContactCaptureLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_CallbackLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_IsTrigger: 0
-  m_UsedByEffector: 0
-  m_CompositeOperation: 0
-  m_CompositeOrder: 0
-  m_Offset: {x: 0, y: 0}
-  m_SpriteTilingProperty:
-    border: {x: 0, y: 0, z: 0, w: 0}
-    pivot: {x: 0.5, y: 0.5}
-    oldSize: {x: 4.63, y: 10.1}
-    newSize: {x: 4.63, y: 10.1}
-    adaptiveTilingThreshold: 0.5
-    drawMode: 0
-    adaptiveTiling: 0
-  m_AutoTiling: 0
-  m_Size: {x: 4.63, y: 10.1}
-  m_EdgeRadius: 0
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
