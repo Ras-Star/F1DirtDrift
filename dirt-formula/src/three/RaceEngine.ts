@@ -30,6 +30,8 @@ import {
   mapGamepadSteer,
 } from '../sim/controls';
 import { advanceSimulation, MAX_FRAME_TIME } from '../sim/simulationClock';
+import { RaceTiming } from '../sim/raceTiming';
+import { sampleSessionConditions, type SessionConditions } from '../sim/sessionConditions';
 import {
   BARRIER_INNER_OFFSET,
   CAR_HULL_RADIUS,
@@ -52,6 +54,7 @@ import {
   GhostFrame,
   IndicatorState,
   ModeAssistSetting,
+  SessionLight,
   PaceMode,
   PitStatus,
   RaceHudSnapshot,
@@ -93,10 +96,12 @@ export interface EngineRaceLaunchConfig {
   mode: RaceMode;
   trackId: string;
   carId: string;
+  driverName?: string;
   equipped: EquippedSetup;
   laps: number;
   difficulty: Difficulty;
   weather: WeatherMode;
+  light?: SessionLight;
   startingCompound?: TyreCompound;
   modeAssist?: ModeAssistSetting;
   ghostFrames?: GhostFrame[];
@@ -140,7 +145,12 @@ export class RaceEngine {
   private racePhase: RacePhase = 'intro_cam';
   private phaseBeforePause: RacePhase = 'racing';
   private introCamTimer = 0;
-  private resultTimeoutId: number | undefined;
+  private playerFinishMs: number | null = null;
+  private resultsSent = false;
+  private raceTiming: RaceTiming | null = null;
+  private conditions: SessionConditions | null = null;
+  private lastAtmosphereUpdateMs = 0;
+  private playerStats: ReturnType<typeof computeEffectiveCarStats> | null = null;
   private accumulator = 0;
   private lastHudPush = 0;
   private lastTime = 0;
@@ -181,8 +191,6 @@ export class RaceEngine {
   private lastSevereDamageWarned = false;
   private lastTutorialVoiceStep = -1;
   private resolvedWeather: ResolvedWeather = 'clear';
-  private autoWeatherShiftProgress = 0.52;
-  private autoWeatherShifted = false;
   private indicator: IndicatorState = 'off';
   private indicatorBlinkTimer = 0;
   private indicatorBlinkOn = false;
@@ -453,35 +461,39 @@ export class RaceEngine {
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
-    if (this.activeMode !== 'race') return;
+    if (this.activeMode !== 'race' || this.racePhase === 'finished' || e.defaultPrevented ||
+        e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
     const code = e.code;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (target?.isContentEditable || target?.matches('input, textarea, select')) return;
+    if (code === 'Space' && target?.matches(':focus-visible') && target.closest('button, summary, a[href]')) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
     }
     const modeKey = this.settings.modeToggleKey || 'KeyM';
     if (code === modeKey && !e.repeat) {
-      if (this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+      if (this.racePhase !== 'paused') {
         this.toggleDrivingMode();
       }
       return;
     }
-    if (code === 'KeyO' && !e.repeat && this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+    if (code === 'KeyO' && !e.repeat && this.racePhase !== 'paused') {
       this.cyclePaceMode();
       return;
     }
-    if (code === 'KeyH' && !e.repeat && this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+    if (code === 'KeyH' && !e.repeat && this.racePhase !== 'paused') {
       this.setHornPressed(true);
       return;
     }
-    if (code === 'KeyZ' && !e.repeat && this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+    if (code === 'KeyZ' && !e.repeat && this.racePhase !== 'paused') {
       this.toggleIndicator('left');
       return;
     }
-    if (code === 'KeyX' && !e.repeat && this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+    if (code === 'KeyX' && !e.repeat && this.racePhase !== 'paused') {
       this.toggleIndicator('right');
       return;
     }
-    if (code === 'KeyG' && !e.repeat && this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+    if (code === 'KeyG' && !e.repeat && this.racePhase !== 'paused') {
       this.toggleIndicator('hazard');
       return;
     }
@@ -503,7 +515,7 @@ export class RaceEngine {
       this.repeatPracticeRun();
       return;
     }
-    if (code === 'KeyC' && !e.repeat && this.racePhase !== 'finished') {
+    if (code === 'KeyC' && !e.repeat) {
       this.cycleCamera();
       return;
     }
@@ -645,7 +657,7 @@ export class RaceEngine {
   public requestPitStop(compound: TyreCompound): void {
     if (!this.rules) return;
     const player = this.rules.racers.find((r) => r.isPlayer);
-    if (!player) return;
+    if (!player || (player.pitStatus !== 'on_track' && player.pitStatus !== 'requested')) return;
     this.pitRequested = !this.pitRequested;
     player.pitTargetCompound = compound;
     if (this.pitRequested && player.pitStatus === 'on_track') {
@@ -666,7 +678,9 @@ export class RaceEngine {
   public setPitCompound(compound: TyreCompound): void {
     if (!this.rules) return;
     const player = this.rules.racers.find((r) => r.isPlayer);
-    if (player) player.pitTargetCompound = compound;
+    if (player && player.pitStatus !== 'servicing' && player.pitStatus !== 'released') {
+      player.pitTargetCompound = compound;
+    }
     this.pushHudSnapshot();
   }
 
@@ -843,6 +857,7 @@ export class RaceEngine {
       }
     }
     this.racePhase = 'finished';
+    this.resultsSent = true;
     soundEngine.silenceLooping();
     const summary = buildRaceSummary(
       this.launchConfig.raceId,
@@ -854,8 +869,10 @@ export class RaceEngine {
   }
 
   private clearActiveSceneContent(): void {
-    window.clearTimeout(this.resultTimeoutId);
-    this.resultTimeoutId = undefined;
+    this.playerFinishMs = null;
+    this.resultsSent = false;
+    this.raceTiming = null;
+    this.conditions = null;
     if (this.trackScene) {
       this.scene.remove(this.trackScene.group);
       this.trackScene.dispose();
@@ -908,72 +925,39 @@ export class RaceEngine {
     this.skidCursor = 0;
   }
 
-  private resolveInitialWeather(trackSpec: TrackSpec, requested: WeatherMode): ResolvedWeather {
-    if (requested === 'clear' || requested === 'rain') return requested;
-    if (trackSpec.lighting === 'overcast_highland') {
-      return Math.random() < 0.65 ? 'rain' : 'clear';
-    }
-    if (trackSpec.lighting === 'desert_dusk' || trackSpec.lighting === 'golden_savanna') {
-      return 'clear';
-    }
-    return Math.random() < 0.35 ? 'rain' : 'clear';
-  }
+  private applyTrackAtmosphere(
+    track: CompiledTrack, weather: ResolvedWeather, conditions?: SessionConditions
+  ): void {
+    const venueLight = !conditions || (this.launchConfig?.light ?? 'venue') === 'venue';
+    const defaultNight = venueLight && track.spec.lighting === 'floodlit_night';
+    const darkness = defaultNight ? 1 : conditions?.darkness ?? 0;
+    const sunset = venueLight && track.spec.lighting === 'desert_dusk' ? 0.8 : conditions?.sunset ?? 0;
+    const rainy = weather === 'rain';
+    const wetness = conditions?.wetness ?? (rainy ? 1 : 0);
+    const overcast = rainy || (venueLight && track.spec.lighting === 'overcast_highland');
+    const gold = venueLight && track.spec.lighting === 'golden_savanna';
+    const fogColor = new THREE.Color(overcast ? '#92a8b8' : track.spec.fogColor);
+    fogColor.lerp(_color.setHex(0xc77c65), sunset * 0.55);
+    fogColor.lerp(_color.setHex(0x293856), darkness * 0.84);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(fogColor);
+    else this.scene.background = fogColor.clone();
+    const density = track.spec.fogDensity * (1 + (rainy ? 0.45 : 0.14 * wetness) + darkness * 0.15);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(fogColor);
+      this.scene.fog.density = density;
+    } else this.scene.fog = new THREE.FogExp2(fogColor, density);
 
-  private applyTrackAtmosphere(track: CompiledTrack, weather: ResolvedWeather): void {
-    this.scene.environmentIntensity = 0.45;
-    const isNight = track.spec.lighting === 'floodlit_night';
-    const isRain = weather === 'rain';
-    const skyCol = new THREE.Color(isRain && !isNight ? '#64748B' : track.spec.fogColor);
-    this.scene.background = skyCol;
-    this.scene.fog = new THREE.FogExp2(skyCol.getHex(), isRain ? track.spec.fogDensity * 1.45 : track.spec.fogDensity);
-    this.trackScene?.setAtmosphereMood(isRain);
-
-    if (isNight) {
-      this.hemiLight.color.setHex(0x334155);
-      this.hemiLight.groundColor.setHex(0x1e293b);
-      this.hemiLight.intensity = 0.72;
-      this.keyLight.color.setHex(0xcbd5e1);
-      this.keyLight.intensity = 0.85;
-      this.rimLight.color.setHex(0x38bdf8);
-      this.rimLight.intensity = 0.75;
-      this.renderer.toneMappingExposure = 1.18;
-    } else if (track.spec.lighting === 'overcast_highland' || isRain) {
-      this.hemiLight.color.setHex(0xcbd5e1);
-      this.hemiLight.groundColor.setHex(0x475569);
-      this.hemiLight.intensity = 1.05;
-      this.keyLight.color.setHex(0xe2e8f0);
-      this.keyLight.intensity = 1.35;
-      this.rimLight.color.setHex(0x94a3b8);
-      this.rimLight.intensity = 0.55;
-      this.renderer.toneMappingExposure = 1.05;
-    } else if (track.spec.lighting === 'golden_savanna') {
-      this.hemiLight.color.setHex(0xfde68a);
-      this.hemiLight.groundColor.setHex(0x7c3f1d);
-      this.hemiLight.intensity = 0.92;
-      this.keyLight.color.setHex(0xffd28a);
-      this.keyLight.intensity = 2.05;
-      this.rimLight.color.setHex(0xf97316);
-      this.rimLight.intensity = 0.65;
-      this.renderer.toneMappingExposure = 1.12;
-    } else if (track.spec.lighting === 'desert_dusk') {
-      this.hemiLight.color.setHex(0x818cf8);
-      this.hemiLight.groundColor.setHex(0x451a03);
-      this.hemiLight.intensity = 0.85;
-      this.keyLight.color.setHex(0xfb923c);
-      this.keyLight.intensity = 1.55;
-      this.rimLight.color.setHex(0xa855f7);
-      this.rimLight.intensity = 0.7;
-      this.renderer.toneMappingExposure = 1.15;
-    } else {
-      this.hemiLight.color.setHex(0x93c5fd);
-      this.hemiLight.groundColor.setHex(0x7c4a2d);
-      this.hemiLight.intensity = 0.95;
-      this.keyLight.color.setHex(0xffe7b8);
-      this.keyLight.intensity = 1.95;
-      this.rimLight.color.setHex(0x60a5fa);
-      this.rimLight.intensity = 0.62;
-      this.renderer.toneMappingExposure = 1.1;
-    }
+    this.hemiLight.color.setHex(overcast ? 0xcbd5e1 : 0x93c5fd).lerp(_color.setHex(0x5675a5), darkness);
+    this.hemiLight.groundColor.setHex(overcast ? 0x475569 : 0x7c4a2d).lerp(_color.setHex(0x283343), darkness);
+    this.keyLight.color.setHex(overcast ? 0xe2e8f0 : gold ? 0xffd28a : 0xffe7b8)
+      .lerp(_color.setHex(0xfb923c), sunset * 0.8).lerp(_color.setHex(0xb6ccf2), darkness);
+    this.rimLight.color.setHex(0x65a4e6).lerp(_color.setHex(0xba86ec), sunset * 0.55);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(1, 0.56, darkness);
+    this.keyLight.intensity = THREE.MathUtils.lerp(overcast ? 1.3 : 1.95, 0.57, darkness);
+    this.rimLight.intensity = THREE.MathUtils.lerp(0.55, 0.78, darkness);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.1, 1.19, darkness);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.45, 0.24, darkness);
+    this.trackScene?.setAtmosphereMood(wetness, rainy, sunset, darkness, venueLight);
   }
 
   public enterMenuFlyover(
@@ -1149,6 +1133,7 @@ export class RaceEngine {
     this.accumulator = 0;
     this.activeMode = 'race';
     this.launchConfig = config;
+    this.playerStats = computeEffectiveCarStats(config.carId, config.equipped);
     this.pitRequested = false;
     this.introCamOverridden = false;
     this.tiltSteer = 0;
@@ -1169,19 +1154,19 @@ export class RaceEngine {
     const trackSpec = getTrackById(config.trackId);
     const compiled = compileTrack(trackSpec);
     this.compiledTrack = compiled;
-    this.resolvedWeather = this.resolveInitialWeather(trackSpec, config.weather);
-    this.autoWeatherShiftProgress = 0.45 + Math.random() * 0.18;
-    this.autoWeatherShifted = false;
+    this.conditions = sampleSessionConditions(trackSpec, config.weather, config.light ?? 'venue', 0, config.mode !== 'time_trial');
+    this.resolvedWeather = this.conditions.weather;
+    this.lastAtmosphereUpdateMs = 0;
     this.indicator = 'off';
     this.indicatorBlinkTimer = 0;
     this.indicatorBlinkOn = false;
     this.hornPressed = false;
     soundEngine.setHornActive(false);
 
-    this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl);
+    this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light);
     this.trackScene.racingLineMesh.visible = this.settings.assists.racingLine;
     this.scene.add(this.trackScene.group);
-    this.applyTrackAtmosphere(compiled, this.resolvedWeather);
+    this.applyTrackAtmosphere(compiled, this.resolvedWeather, this.conditions);
 
     this.lastSuggestedMode = null;
     this.lastUpcomingCue = null;
@@ -1198,7 +1183,8 @@ export class RaceEngine {
       config.difficulty,
       this.resolvedWeather,
       config.tutorialLesson,
-      config.startingCompound
+      config.startingCompound,
+      config.driverName
     );
     const playerPhysInit = physicsCars.find((c) => c.isPlayer);
     if (playerPhysInit) {
@@ -1207,6 +1193,10 @@ export class RaceEngine {
     }
     this.rules = rules;
     this.physicsCars = physicsCars;
+    if (rules.racers.length > 1) {
+      this.raceTiming = new RaceTiming(compiled.totalLength);
+      this.raceTiming.record(rules.racers, 0);
+    }
 
     // Build 3D car rigs (with equipped visible performance mods & live cockpit telemetry on player's car)
     for (const racer of rules.racers) {
@@ -1556,13 +1546,14 @@ export class RaceEngine {
   }
 
   private stepSimulation(dt: number): void {
-    if (!this.compiledTrack || !this.rules || !this.launchConfig) return;
+    if (!this.compiledTrack || !this.rules || !this.launchConfig || this.resultsSent) return;
     const track = this.compiledTrack;
     const rules = this.rules;
     const playerInput = this.framePlayerInput;
     this.lastHandbrakeHeld = playerInput.handbrake;
 
     const allowMovement = rules.countdownLights < 0;
+    const wetness = this.conditions?.wetness ?? 0;
     const pitStatuses: Record<string, PitStatus> = {};
     for (const r of rules.racers) {
       pitStatuses[r.id] = r.pitStatus;
@@ -1578,10 +1569,10 @@ export class RaceEngine {
       for (let i = 0; i < this.physicsCars.length; i++) {
         const phys = this.physicsCars[i];
         const racer = rules.racers[i];
-        if (!phys || !racer) continue;
+        if (!phys || !racer || racer.pitStatus === 'servicing') continue;
 
         let input: ControlInput;
-        if (racer.isPlayer && this.racePhase !== 'finished') {
+        if (racer.isPlayer && !racer.finished) {
           phys.transmission = this.settings.transmission;
           phys.drivetrain = this.settings.drivetrain;
           input = { ...playerInput };
@@ -1591,20 +1582,17 @@ export class RaceEngine {
               input.steer = Math.max(-1, Math.min(1, input.steer * 0.45 + assistSteer));
             }
           }
-          phys.pitLimiterActive = this.pitRequested || phys.inPitLane;
+          phys.pitLimiterActive = phys.inPitLane || (this.pitRequested && phys.inPitCorridor);
         } else {
           const aiProfile = AI_RIVAL_PROFILES.find((a) => a.id === racer.id);
-          // Stagger AI pit stops starting end of Lap 1 so even 2-lap races see live AI pit drive-throughs
-          const pitTargetLap =
-            rules.totalLaps >= 3
-              ? phys.aiSeed % 2 === 0
-                ? 1
-                : 2
-              : 1;
-          const needsPit =
-            rules.totalLaps >= 2 &&
-            racer.lap === pitTargetLap &&
-            (rules.pitStopsByRacer[racer.id] ?? 0) === 0;
+          const wantsWet = wetness > 0.6 && racer.compound !== 'wet_tread';
+          const wantsDry = wetness < 0.2 && rules.weather === 'clear' && racer.compound === 'wet_tread';
+          const worn = racer.tyreWear > 0.48 + (phys.aiSeed % 4) * 0.045;
+          const needsPit = !racer.finished && racer.lap < rules.totalLaps &&
+            (wantsWet || wantsDry || worn || racer.partDamage.frontWing > 0.42);
+          if (needsPit && racer.pitStatus === 'on_track') {
+            racer.pitTargetCompound = wetness > 0.48 ? 'wet_tread' : 'hybrid_medium';
+          }
           phys.pitLimiterActive = phys.inPitLane;
           input = computeAiInput(
             phys,
@@ -1614,13 +1602,17 @@ export class RaceEngine {
             rules.difficulty,
             aiProfile?.pace ?? 0.92,
             rules.weather,
-            needsPit
+            needsPit,
+            wetness,
+            simSubDt
           );
+          if (racer.finished) {
+            input.throttle = Math.abs(phys.speed) < 16 ? 0.18 : 0;
+            input.brake = Math.abs(phys.speed) > 23 ? 0.25 : 0;
+          }
         }
 
-        const stats = racer.isPlayer
-          ? computeEffectiveCarStats(racer.carId, this.launchConfig.equipped)
-          : getCarById(racer.carId).stats;
+        const stats = racer.isPlayer && this.playerStats ? this.playerStats : getCarById(racer.carId).stats;
 
         const stepRes = stepCarPhysics(
           phys,
@@ -1636,7 +1628,8 @@ export class RaceEngine {
           simSubDt,
           track.spec.pitSpeedLimitKmh,
           allowMovement,
-          rules.raceElapsedMs / 1000
+          rules.raceElapsedMs / 1000,
+          wetness
         );
 
         racer.tyreWear = Math.min(1, racer.tyreWear + stepRes.wearDelta);
@@ -1650,10 +1643,11 @@ export class RaceEngine {
         // Spawn surface dust/spray from rear wheels & skid marks on final substep
         const spawnParticleProb = this.settings.graphics === 'low' ? 0.22 : 0.42;
         if (sub === simSubsteps - 1 && allowMovement && Math.abs(phys.speed) > 10) {
-          const isLoose = phys.surface !== 'asphalt' || rules.weather === 'rain';
+          const isLoose = phys.surface !== 'asphalt' || wetness > 0.25;
           if ((isLoose || phys.isDrifting) && Math.random() < spawnParticleProb) {
-            this.spawnSurfaceParticle(phys, rules.weather, -1);
-            this.spawnSurfaceParticle(phys, rules.weather, 1);
+            const spray = wetness > 0.25 ? 'rain' : rules.weather;
+            this.spawnSurfaceParticle(phys, spray, -1);
+            this.spawnSurfaceParticle(phys, spray, 1);
           }
           if (phys.isDrifting && Math.random() < 0.35) {
             this.spawnSkidMark(phys);
@@ -1673,6 +1667,7 @@ export class RaceEngine {
     }
 
     // Impact sparks, audio, diagnostics & camera trauma
+    const playerPre = rules.racers.find(racer => racer.isPlayer);
     for (const ev of collisionEvents) {
       const sparkCount = Math.min(7, Math.max(3, Math.round(ev.severity * 7)));
       for (let s = 0; s < sparkCount; s++) {
@@ -1680,6 +1675,7 @@ export class RaceEngine {
       }
       if (ev.carAId === 'player' || ev.carBId === 'player') {
         this.lastCollisionLabel = ev.label ?? ev.type;
+        if (ev.severity >= 0.48 && playerPre) playerPre.cleanRace = false;
         soundEngine.playImpact(ev.severity, ev.type === 'car');
         this.cameraTrauma = Math.min(1, this.cameraTrauma + ev.severity * 0.55);
       }
@@ -1689,7 +1685,6 @@ export class RaceEngine {
       this.updateDebugVisualization(dt, collisionEvents);
     }
 
-    const playerPre = rules.racers.find((r) => r.isPlayer);
     const prevPlayerPenalties = playerPre?.penaltySeconds ?? 0;
     const prevLap = playerPre?.completedLaps ?? 0;
     const prevMissedPit = playerPre?.pitMissedNotified ?? false;
@@ -1699,8 +1694,9 @@ export class RaceEngine {
       track,
       this.physicsCars,
       dt,
-      playerInput.throttle > 0.25
+      playerInput.throttle > 0.25 && playerInput.brake < 0.25
     );
+    if (allowMovement) this.raceTiming?.record(rules.racers, rules.raceElapsedMs);
 
     if (events.pitEvent === 'entered') {
       soundEngine.playPitCue('enter');
@@ -1827,39 +1823,38 @@ export class RaceEngine {
       }
     }
 
-    // Dynamic Auto-Weather mid-race transition when WeatherMode === 'auto'
-    if (
-      this.launchConfig.weather === 'auto' &&
-      !this.autoWeatherShifted &&
-      player &&
-      allowMovement &&
-      rules.totalLaps >= 2
-    ) {
-      const raceProgress = Math.max(0, player.totalProgress) / Math.max(1, rules.totalLaps);
-      if (raceProgress >= this.autoWeatherShiftProgress) {
-        this.autoWeatherShifted = true;
-        this.resolvedWeather = this.resolvedWeather === 'clear' ? 'rain' : 'clear';
-        rules.weather = this.resolvedWeather;
-        this.rainInst.visible = this.resolvedWeather === 'rain';
-        this.applyTrackAtmosphere(track, this.resolvedWeather);
-        const msg =
-          this.resolvedWeather === 'rain'
-            ? 'WEATHER UPDATE: LIGHT RAIN ARRIVING'
-            : 'WEATHER UPDATE: TRACK DRYING OUT';
-        rules.activeNotice = { text: msg, tone: 'info', ttl: 2.8 };
-        soundEngine.playCoachCallout(
-          this.resolvedWeather === 'rain'
-            ? 'Weather update, rain arriving on circuit. Watch loose grip.'
-            : 'Clouds clearing, track drying up.',
-          'high'
-        );
+    if (allowMovement && rules.raceElapsedMs - this.lastAtmosphereUpdateMs >= 130) {
+      this.lastAtmosphereUpdateMs = rules.raceElapsedMs;
+      const previous = this.resolvedWeather;
+      this.conditions = sampleSessionConditions(
+        track.spec, this.launchConfig.weather, this.launchConfig.light ?? 'venue',
+        rules.raceElapsedMs / 1000, this.launchConfig.mode !== 'time_trial'
+      );
+      this.resolvedWeather = this.conditions.weather;
+      rules.weather = this.resolvedWeather;
+      this.rainInst.visible = rules.weather === 'rain';
+      this.applyTrackAtmosphere(track, rules.weather, this.conditions);
+      if (previous !== rules.weather && this.racePhase === 'racing') {
+        const wet = rules.weather === 'rain';
+        rules.activeNotice = {
+          text: wet ? 'RAIN ARRIVING ? GRIP WILL FALL' : 'RAIN STOPPED ? TRACK STILL WET',
+          tone: 'info',
+          ttl: 3,
+        };
+        soundEngine.playCoachCallout(wet ? 'Rain arriving. Brake earlier as the track gets wet.' :
+          'Rain has stopped. Keep the wet tyres until the track dries.', 'high');
       }
     }
 
     // Tutorial & Hybrid Practice progression checks + Voice Coach guidance
     if (this.launchConfig.mode === 'tutorial' && player && playerPhys) {
       const lesson = this.launchConfig.tutorialLesson ?? 'drifting';
-      if (lesson === 'hybrid_practice') {
+      if (lesson === 'first_drive') {
+        const speedKmh = Math.abs(playerPhys.speed) * 3.6;
+        if (this.tutorialStep === 0 && speedKmh >= 42) this.tutorialStep = 1;
+        else if (this.tutorialStep === 1 && Math.abs(playerInput.steer) > 0.15 && speedKmh > 12 && !playerPhys.offTrack) this.tutorialStep = 2;
+        else if (this.tutorialStep === 2 && speedKmh < 4 && playerInput.brake > 0.2) this.tutorialStep = 3;
+      } else if (lesson === 'hybrid_practice') {
         if (this.tutorialStep === 0 && playerPhys.surface !== 'asphalt') this.tutorialStep = 1;
         if (this.tutorialStep === 1 && playerPhys.targetDrivingMode === 'rally') this.tutorialStep = 2;
         if (this.tutorialStep === 2 && (rules.practice?.completedRuns ?? 0) >= 1) this.tutorialStep = 3;
@@ -1880,6 +1875,12 @@ export class RaceEngine {
       if (this.tutorialStep !== this.lastTutorialVoiceStep && allowMovement) {
         this.lastTutorialVoiceStep = this.tutorialStep;
         const voiceMap: Record<TutorialLesson, string[]> = {
+          first_drive: [
+            'Accelerate on the straight to forty two kilometers per hour.',
+            'Ease off the throttle. Make a small steering correction.',
+            'Straighten the car, then brake to a full stop.',
+            'First drive complete. Try hybrid practice next.',
+          ],
           hybrid_practice: [
             'Sector one asphalt. Hold Formula mode to the red clay sign.',
             'Entering loose ground. Switch to Rally mode now.',
@@ -1914,20 +1915,21 @@ export class RaceEngine {
 
     if (events.playerFinishedJustNow && this.racePhase !== 'finished') {
       this.racePhase = 'finished';
+      this.playerFinishMs = rules.raceElapsedMs;
       soundEngine.playCrowdCheer();
-      const summary = buildRaceSummary(
-        this.launchConfig.raceId,
-        rules,
-        track,
-        this.lastRecordedBestLapMs
-      );
-      this.resultTimeoutId = window.setTimeout(() => {
-        this.resultTimeoutId = undefined;
-        if (!this.disposed) {
-          soundEngine.silenceLooping();
-          this.onRaceFinished?.(summary);
-        }
-      }, 1400);
+      this.pushHudSnapshot();
+    }
+
+    if (this.playerFinishMs !== null) {
+      const elapsed = rules.raceElapsedMs - this.playerFinishMs;
+      const remaining = rules.racers.filter(racer => !racer.finished).length;
+      if (elapsed >= 12000 || (remaining === 0 && elapsed >= 1400)) {
+        this.resultsSent = true;
+        soundEngine.silenceLooping();
+        this.onRaceFinished?.(buildRaceSummary(
+          this.launchConfig.raceId, rules, track, this.lastRecordedBestLapMs
+        ));
+      }
     }
   }
 
@@ -1941,9 +1943,10 @@ export class RaceEngine {
     const pitLimit = this.compiledTrack?.spec.pitSpeedLimitKmh ?? 80;
 
     const lightingMood = this.compiledTrack?.spec.lighting;
+    const venueLight = (this.launchConfig?.light ?? 'venue') === 'venue';
     const headlightsOn =
-      lightingMood === 'floodlit_night' ||
-      lightingMood === 'desert_dusk' ||
+      (venueLight && (lightingMood === 'floodlit_night' || lightingMood === 'desert_dusk')) ||
+      (this.conditions?.darkness ?? 0) > 0.25 || (this.conditions?.sunset ?? 0) > 0.62 ||
       this.resolvedWeather === 'rain';
     const playerInput = this.framePlayerInput;
     const playerPhysRef = this.physicsCars.find((c) => c.isPlayer);
@@ -1986,7 +1989,7 @@ export class RaceEngine {
         pitSpeedLimitKmh: pitLimit,
         handbrake: racer.isPlayer ? this.lastHandbrakeHeld : false,
         hideDriverHead: racer.isPlayer && inFirstPerson,
-        braking: racer.isPlayer && playerInput.brake > 0.15,
+        braking: (racer.isPlayer ? playerInput.brake : phys.brakeDemand) > 0.15,
         headlightsOn,
         paceMode: racer.isPlayer ? phys.paceMode : 'balanced',
         indicatorLeftOn: indLeftOn,
@@ -2356,7 +2359,14 @@ export class RaceEngine {
     const lesson = this.launchConfig.tutorialLesson ?? 'drifting';
     let tutorialHint: string | null = null;
     if (this.launchConfig.mode === 'tutorial') {
-      if (lesson === 'hybrid_practice') {
+      if (lesson === 'first_drive') {
+        tutorialHint = [
+          'Accelerate to 42 km/h. Use W, ↑, the right trigger, or Gas.',
+          'Ease off the throttle and make a small steering correction. Use A / D, the stick, or touch steering.',
+          'Straighten the car and brake to a full stop. Use S, ↓, the left trigger, or Brake.',
+          'First Drive complete. Try Hybrid Practice next to learn surface changes.',
+        ][this.tutorialStep];
+      } else if (lesson === 'hybrid_practice') {
         tutorialHint =
           this.tutorialStep === 0
             ? 'S1 Asphalt: Hold Formula mode flat out to the Red Clay sign.'
@@ -2398,10 +2408,9 @@ export class RaceEngine {
     const recommendedPitNow =
       this.launchConfig.mode !== 'time_trial' &&
       this.launchConfig.mode !== 'tutorial' &&
-      (player.tyreWear > 0.42 ||
-        (this.rules.totalLaps >= 2 &&
-          player.lap === this.compiledTrack.spec.recommendedPitLap &&
-          (this.rules.pitStopsByRacer[player.id] ?? 0) === 0));
+      (player.tyreWear > 0.46 || player.partDamage.frontWing > 0.3 ||
+        ((this.conditions?.wetness ?? 0) > 0.58 && player.compound !== 'wet_tread') ||
+        ((this.conditions?.wetness ?? 0) < 0.18 && this.resolvedWeather === 'clear' && player.compound === 'wet_tread'));
 
     const pPractice = this.rules.practice;
     const effModeAssist = this.launchConfig.modeAssist ?? this.settings.assists.modeAssist;
@@ -2417,6 +2426,7 @@ export class RaceEngine {
       countdownLights: this.rules.countdownLights,
       position: pos,
       totalCars: this.rules.racers.length,
+      standings: this.raceTiming?.standings(sorted) ?? [],
       lap: this.rules.mode === 'free_run' || this.rules.mode === 'time_trial'
         ? player.lap
         : Math.min(this.rules.totalLaps, player.lap),
@@ -2427,6 +2437,9 @@ export class RaceEngine {
       surface: phys.surface,
       weather: this.resolvedWeather,
       requestedWeather: this.launchConfig.weather,
+      trackWetness: this.conditions?.wetness ?? 0,
+      lightLabel: this.conditions?.lightLabel ?? 'Day',
+      weatherForecast: this.conditions?.forecast ?? null,
       paceMode: phys.paceMode,
       ersEnergy: phys.ersEnergy,
       indicator: activeInd,
@@ -2451,6 +2464,9 @@ export class RaceEngine {
       pitStatus: player.pitStatus,
       pitRequested: this.pitRequested,
       pitTimer: Math.max(0, player.pitTimer),
+      pitServiceDuration: player.pitServiceDuration,
+      pitServiceCompound: player.pitServiceCompound,
+      pitServiceWing: player.pitServiceWing,
       pitSpeedLimitKmh: this.compiledTrack.spec.pitSpeedLimitKmh,
       inPitLane: phys.inPitLane,
       inPitBox: phys.inPitBox,

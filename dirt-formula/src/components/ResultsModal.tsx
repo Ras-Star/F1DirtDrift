@@ -1,11 +1,13 @@
 import React from 'react';
 import { Award, ArrowRight, Home, RotateCcw, Trophy, Wrench } from 'lucide-react';
-import { CARS } from '../data/cars';
+import { CARS, getCarById } from '../data/cars';
+import { rallyGiftProgress } from '../storage/saveSystem';
 import { ChampionshipState, RaceResultSummary, SaveData } from '../types/game';
 
 interface ResultsModalProps {
   summary: RaceResultSummary;
   save: SaveData;
+  giftCarIds: string[];
   championship: ChampionshipState | null;
   onRestart: () => void;
   onNextEvent: () => void;
@@ -24,6 +26,7 @@ function fmt(ms: number): string {
 export const ResultsModal: React.FC<ResultsModalProps> = ({
   summary,
   save,
+  giftCarIds,
   championship,
   onRestart,
   onNextEvent,
@@ -37,7 +40,9 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   const hasMoreRounds = isChampActive && (championship?.roundIndex ?? 0) < totalChampRounds - 1;
 
   // Check car unlock / purchase readiness for reward feedback
-  const nextLockedOrUnownedCar = CARS.find((c) => !save.ownedCarIds.includes(c.id));
+  const nextGift = CARS.find(c => c.giftGoal && !save.ownedCarIds.includes(c.id));
+  const giftProgress = nextGift ? rallyGiftProgress(save, nextGift) : null;
+  const nextLockedOrUnownedCar = CARS.find((c) => c.price > 0 && !save.ownedCarIds.includes(c.id));
   let unlockCallout: string | null = null;
   if (nextLockedOrUnownedCar) {
     if (save.totalWins >= nextLockedOrUnownedCar.unlockWins && save.credits >= nextLockedOrUnownedCar.price) {
@@ -95,6 +100,19 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </p>
         )}
 
+        {giftCarIds.length > 0 && (
+          <div className="mt-4 rounded border border-amber-500/60 bg-amber-950/50 p-4" role="status">
+            <div className="text-xs font-bold uppercase text-amber-300">Rally gift delivered</div>
+            <p className="mt-1 font-display text-lg text-white">{giftCarIds.map(id => getCarById(id).name).join(' · ')}</p>
+            <p className="mt-1 text-sm text-slate-300">Ready to drive in your garage.</p>
+          </div>
+        )}
+        {nextGift && giftProgress && !openSession && summary.mode !== 'tutorial' && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-slate-700 bg-slate-900/60 p-3 text-xs">
+            <span className="font-bold text-amber-300">Next rally gift: {nextGift.name}</span>
+            <span className="font-mono-num text-slate-200">{giftProgress.count}/{giftProgress.target} {giftProgress.label}</span>
+          </div>
+        )}
         {unlockCallout && (
           <div className="mt-3 px-3.5 py-2 rounded bg-sky-500/12 border border-sky-500/40 text-xs font-semibold text-sky-300 flex items-center justify-between gap-2">
             <span>{unlockCallout}</span>
@@ -184,12 +202,12 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                   <td className="py-2 pr-3 font-display font-bold">P{row.position}</td>
                   <td className="py-2 pr-3">{row.name}</td>
                   <td className="py-2 pr-3 text-slate-400">{row.carName}</td>
-                  <td className="py-2 pr-3 font-mono-num">{fmt(row.rawTimeMs)}</td>
+                  <td className="py-2 pr-3 font-mono-num">{row.finished ? fmt(row.rawTimeMs) : '—'}</td>
                   <td className="py-2 pr-3 font-mono-num text-rose-400">
                     {row.penaltySeconds > 0 ? `+${row.penaltySeconds}s` : '—'}
                   </td>
                   <td className="py-2 pr-3 font-mono-num text-amber-300">
-                    {fmt(row.classifiedTimeMs)}
+                    {row.finished ? fmt(row.classifiedTimeMs) : <abbr title="Not classified">NC</abbr>}
                   </td>
                   <td className="py-2 pr-3 font-mono-num">{row.pitStops}</td>
                   {isChampActive && (

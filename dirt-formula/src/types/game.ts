@@ -3,6 +3,7 @@ export type SurfaceType = 'asphalt' | 'gravel' | 'dirt' | 'mud';
 export type ResolvedWeather = 'clear' | 'rain';
 
 export type WeatherMode = 'clear' | 'rain' | 'auto';
+export type SessionLight = 'venue' | 'day' | 'dusk' | 'night' | 'cycle';
 
 export type PaceMode = 'balanced' | 'overtake' | 'eco';
 
@@ -20,7 +21,7 @@ export type ModeAssistSetting = 'manual' | 'suggested' | 'automatic';
 
 export type RaceMode = 'quick_race' | 'championship' | 'time_trial' | 'free_run' | 'tutorial';
 
-export type TutorialLesson = 'hybrid_practice' | 'drifting' | 'pitting' | 'rejoining';
+export type TutorialLesson = 'first_drive' | 'hybrid_practice' | 'drifting' | 'pitting' | 'rejoining';
 
 export type CameraMode = 'near_chase' | 'far_chase' | 'cockpit' | 'driver' | 'nose';
 
@@ -82,6 +83,7 @@ export interface CarSpec {
   specialty: string;
   price: number;
   unlockWins: number;
+  giftGoal?: { amount: number; metric: 'podiums' | 'circuits' };
   silhouette: 'vanguard' | 'apex_aero' | 'terra_raid';
   defaultLiveryId: string;
   massKg: number;
@@ -253,6 +255,7 @@ export interface LastRaceSetup {
   carId: string;
   difficulty: Difficulty;
   weather: WeatherMode;
+  light?: SessionLight;
   laps: number;
   modeAssist: ModeAssistSetting;
   startingCompound: TyreCompound;
@@ -260,9 +263,11 @@ export interface LastRaceSetup {
 
 export interface SaveData {
   version: number;
+  driverName: string;
   credits: number;
   totalWins: number;
   totalRaces: number;
+  rallyProgress?: { cleanPodiums: number; podiumCircuitIds: string[] };
   medals: {
     gold: number;
     silver: number;
@@ -332,6 +337,9 @@ export interface RacerRaceState {
   pitStatus: PitStatus;
   pitTimer: number;
   pitTargetCompound: TyreCompound;
+  pitServiceDuration: number;
+  pitServiceCompound: TyreCompound | null;
+  pitServiceWing: boolean;
   pitMissedNotified: boolean;
   compound: TyreCompound;
   tyreWear: number; // 0 (fresh) .. 1 (worn)
@@ -345,11 +353,26 @@ export interface RacerRaceState {
   aiModeStrategy: 'early' | 'entry' | 'late';
 }
 
+export interface LiveStanding {
+  id: string;
+  name: string;
+  isPlayer: boolean;
+  position: number;
+  gapMs: number | null;
+  lapsBehind: number;
+  pitStatus: PitStatus;
+  compound: TyreCompound;
+  finished: boolean;
+  penaltySeconds: number;
+  bestLapMs: number | null;
+}
+
 export interface RaceHudSnapshot {
   phase: RacePhase;
   countdownLights: number; // 0..5 red lights, -1 = lights out / go
   position: number;
   totalCars: number;
+  standings: LiveStanding[];
   lap: number;
   totalLaps: number;
   speedKmh: number;
@@ -358,6 +381,9 @@ export interface RaceHudSnapshot {
   surface: SurfaceType;
   weather: ResolvedWeather;
   requestedWeather: WeatherMode;
+  trackWetness: number;
+  lightLabel: string;
+  weatherForecast: { weather: ResolvedWeather; seconds: number } | null;
   paceMode: PaceMode;
   ersEnergy: number; // 0..1
   indicator: IndicatorState;
@@ -382,6 +408,9 @@ export interface RaceHudSnapshot {
   pitStatus: PitStatus;
   pitRequested: boolean;
   pitTimer: number;
+  pitServiceDuration: number;
+  pitServiceCompound: TyreCompound | null;
+  pitServiceWing: boolean;
   pitSpeedLimitKmh: number;
   inPitLane: boolean;
   inPitBox: boolean;
@@ -431,6 +460,7 @@ export interface ClassificationRow {
   isPlayer: boolean;
   carName: string;
   position: number;
+  finished: boolean;
   rawTimeMs: number;
   penaltySeconds: number;
   classifiedTimeMs: number;

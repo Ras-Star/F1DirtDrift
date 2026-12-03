@@ -1,4 +1,5 @@
 import { AI_RIVAL_PROFILES, getCarById } from '../data/cars';
+import { normalizeDriverName } from '../data/driverProfile';
 import {
   ClassificationRow,
   Difficulty,
@@ -51,20 +52,22 @@ export function createInitialRaceRules(
   difficulty: Difficulty,
   weather: ResolvedWeather,
   tutorialLesson?: TutorialLesson,
-  startingCompound?: TyreCompound
+  startingCompound?: TyreCompound,
+  driverName?: string
 ): { rules: RaceSessionRules; physicsCars: CarPhysicsState[] } {
   const defaultCompound: TyreCompound =
     startingCompound ?? (weather === 'rain' ? 'wet_tread' : 'hybrid_medium');
   const racers: RacerRaceState[] = [];
   const physicsCars: CarPhysicsState[] = [];
   const isHybridPractice = mode === 'tutorial' && tutorialLesson === 'hybrid_practice';
+  const playerName = normalizeDriverName(driverName);
 
   const gridList =
     mode === 'time_trial' || mode === 'free_run' || mode === 'tutorial'
       ? [
           {
             id: 'player',
-            name: 'YOU',
+            name: playerName,
             isPlayer: true,
             carId: playerCarId,
             liveryId: playerLiveryId,
@@ -80,7 +83,7 @@ export function createInitialRaceRules(
           })),
           {
             id: 'player',
-            name: 'YOU',
+            name: playerName,
             isPlayer: true,
             carId: playerCarId,
             liveryId: playerLiveryId,
@@ -96,15 +99,18 @@ export function createInitialRaceRules(
     const row = Math.floor(gridIndex / 2);
     const col = gridIndex % 2;
     const backDist = 10 + row * 9.5;
+    const firstDrive = mode === 'tutorial' && tutorialLesson === 'first_drive';
     const gridS =
       mode === 'tutorial' && tutorialLesson === 'pitting'
         ? (((track.spec.pitEntryS - 0.06) % 1) + 1) % 1
-        : isHybridPractice
+        : firstDrive
+          ? 0.023
+          : isHybridPractice
           ? 0.08
           : (((1 - backDist / track.totalLength) % 1) + 1) % 1;
     const pt = getInterpolatedTrackPoint(track, gridS);
     const latOffset =
-      mode === 'tutorial' && (tutorialLesson === 'pitting' || tutorialLesson === 'hybrid_practice')
+      mode === 'tutorial' && (tutorialLesson === 'pitting' || tutorialLesson === 'hybrid_practice' || firstDrive)
         ? tutorialLesson === 'pitting'
           ? 2.2
           : 0
@@ -126,7 +132,7 @@ export function createInitialRaceRules(
       lastValidCheckpoint: -1,
       lastValidS: gridS,
       splineS: gridS,
-      totalProgress: isHybridPractice ? gridS : gridS - 1, // behind start line before race starts
+      totalProgress: isHybridPractice || firstDrive ? gridS : gridS - 1,
       finished: false,
       rawFinishTimeMs: null,
       currentLapStartMs: 0,
@@ -142,6 +148,9 @@ export function createInitialRaceRules(
       pitStatus: 'on_track',
       pitTimer: 0,
       pitTargetCompound: defaultCompound,
+      pitServiceDuration: 0,
+      pitServiceCompound: null,
+      pitServiceWing: false,
       pitMissedNotified: false,
       compound: defaultCompound,
       tyreWear: 0,
@@ -302,7 +311,7 @@ export function stepRaceRules(
       rules.countdownLights >= 2 &&
       rules.countdownTimer > 0.12 &&
       playerHoldingThrottleDuringCountdown &&
-      rules.mode !== 'tutorial'
+      (rules.mode === 'quick_race' || rules.mode === 'championship')
     ) {
       rules.jumpStartChecked = true;
       applyPenalty(rules, player, 'jump_start', 'Jump Start', 5);
@@ -454,23 +463,25 @@ export function stepRaceRules(
 
     // Start/finish crossing detection (works cleanly on track or via pit lane)
     if (prevS > 0.85 && newS < 0.15 && forwardDelta > 0) {
+      const crossingMs = rules.raceElapsedMs - dt * 1000 * Math.min(1, newS / forwardDelta);
       if (racer.totalProgress < 0) {
         racer.totalProgress = newS;
+        racer.currentLapStartMs = crossingMs;
       } else if (racer.nextCheckpoint >= cpFractions.length) {
-        const lapMs = rules.raceElapsedMs - racer.currentLapStartMs;
+        const lapMs = crossingMs - racer.currentLapStartMs;
         racer.lastLapMs = lapMs;
         if (racer.bestLapMs === null || lapMs < racer.bestLapMs) {
           racer.bestLapMs = lapMs;
         }
         racer.completedLaps += 1;
-        racer.currentLapStartMs = rules.raceElapsedMs;
+        racer.currentLapStartMs = crossingMs;
         racer.nextCheckpoint = 0;
         racer.currentSector = 0;
         racer.sectorTimesMs = [null, null, null];
 
         if (racer.completedLaps >= rules.totalLaps && rules.mode !== 'time_trial' && rules.mode !== 'free_run') {
           racer.finished = true;
-          racer.rawFinishTimeMs = rules.raceElapsedMs;
+          racer.rawFinishTimeMs = crossingMs;
           if (racer.isPlayer) playerFinishedJustNow = true;
         } else {
           racer.lap = racer.completedLaps + 1;
@@ -561,21 +572,20 @@ export function stepRaceRules(
 
       // Stationary stop check inside assigned pit service box
       if (phys.inPitBox && (racer.pitStatus === 'in_lane' || racer.pitStatus === 'queueing') && !anotherCarServicing) {
-        if (speedKmh < 6.5) {
+        if (speedKmh < 1.8) {
           racer.pitStatus = 'servicing';
-          const needsRepair =
-            racer.partDamage.frontWing > 0.08 ||
-            racer.partDamage.suspension > 0.08 ||
-            racer.partDamage.steering > 0.08;
-          racer.pitTimer = 2.4 + (needsRepair ? 1.1 : 0);
+          racer.pitServiceWing = racer.partDamage.frontWing > 0.08;
+          racer.pitServiceCompound = racer.pitTargetCompound;
+          racer.pitServiceDuration = 2.45 + (racer.pitServiceWing ? 2.4 : 0);
+          racer.pitTimer = racer.pitServiceDuration;
           phys.vx = 0;
           phys.vz = 0;
           phys.speed = 0;
           if (racer.isPlayer) {
             pitEvent = 'servicing';
             rules.activeNotice = {
-              text: needsRepair
-                ? 'PIT CREW: CHANGING TYRES & REPAIRING DAMAGE'
+              text: racer.pitServiceWing
+                ? 'PIT CREW: TYRES AND FRONT WING'
                 : 'PIT CREW: CHANGING TYRES',
               tone: 'info',
               ttl: 2.6,
@@ -599,14 +609,14 @@ export function stepRaceRules(
           racer.pitTimer = 0;
           racer.pitStatus = 'released';
           racer.tyreWear = 0;
-          racer.partDamage = { frontWing: 0, suspension: 0, steering: 0 };
-          racer.damage = 0;
-          racer.compound = racer.pitTargetCompound;
+          if (racer.pitServiceWing) racer.partDamage.frontWing = 0;
+          racer.damage = aggregateDamage(racer.partDamage);
+          racer.compound = racer.pitServiceCompound ?? racer.compound;
           rules.pitStopsByRacer[racer.id] = (rules.pitStopsByRacer[racer.id] ?? 0) + 1;
           if (racer.isPlayer) {
             pitEvent = 'released';
             rules.activeNotice = {
-              text: `RELEASED — FRESH ${racer.compound.replace('_', ' ').toUpperCase()} & REPAIRED`,
+              text: `PIT EXIT — FRESH ${racer.compound.replace('_', ' ').toUpperCase()}`,
               tone: 'good',
               ttl: 2.8,
             };
@@ -671,18 +681,12 @@ export function buildRaceSummary(
   track: CompiledTrack,
   previousBestLapMs: number | null
 ): RaceResultSummary {
-  // Estimate finish times for AI cars still on track when player crosses line
   const player = rules.racers.find((r) => r.isPlayer) ?? rules.racers[0];
   const playerRaw = player.rawFinishTimeMs ?? rules.raceElapsedMs;
   const competitive = rules.mode === 'quick_race' || rules.mode === 'championship';
 
-  const rows: ClassificationRow[] = rules.racers.map((r) => {
-    let raw = r.rawFinishTimeMs;
-    if (raw === null) {
-      const remainingLaps = Math.max(0.02, rules.totalLaps - r.totalProgress);
-      const avgLapMs = r.bestLapMs ?? Math.max(24000, rules.raceElapsedMs / Math.max(0.5, r.totalProgress));
-      raw = rules.raceElapsedMs + remainingLaps * avgLapMs;
-    }
+  const rows: ClassificationRow[] = getSortedStandings(rules.racers).map((r) => {
+    const raw = r.rawFinishTimeMs ?? rules.raceElapsedMs;
     const classified = raw + r.penaltySeconds * 1000;
     return {
       racerId: r.id,
@@ -690,6 +694,7 @@ export function buildRaceSummary(
       isPlayer: r.isPlayer,
       carName: getCarById(r.carId).name,
       position: 1,
+      finished: r.finished,
       rawTimeMs: Math.round(raw),
       penaltySeconds: r.penaltySeconds,
       classifiedTimeMs: Math.round(classified),
@@ -699,11 +704,10 @@ export function buildRaceSummary(
     };
   });
 
-  rows.sort((a, b) => a.classifiedTimeMs - b.classifiedTimeMs);
   const pointsTable = [25, 18, 15, 12, 10, 8];
   rows.forEach((row, idx) => {
     row.position = idx + 1;
-    row.points = competitive ? (pointsTable[idx] ?? 4) : 0;
+    row.points = competitive && row.finished ? (pointsTable[idx] ?? 4) : 0;
   });
 
   const playerRow = rows.find((r) => r.isPlayer) ?? rows[0];

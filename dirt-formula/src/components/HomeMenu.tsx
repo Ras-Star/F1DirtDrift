@@ -18,12 +18,14 @@ import {
   Wrench,
 } from 'lucide-react';
 import { getCarById } from '../data/cars';
+import { DriverProfile } from './DriverProfile';
 import { getTrackById, TRACKS } from '../data/tracks';
 import { RaceMode, SaveData, TutorialLesson } from '../types/game';
 import { requestLandscapeFullscreen, useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
 
 interface HomeMenuProps {
   save: SaveData;
+  onSaveDriverName: (name: string) => void;
   audioUnlocked: boolean;
   onUnlockAudio: () => void;
   saveRecoveryNotice?: string | null;
@@ -40,6 +42,7 @@ interface HomeMenuProps {
 
 export const HomeMenu: React.FC<HomeMenuProps> = ({
   save,
+  onSaveDriverName,
   audioUnlocked,
   onUnlockAudio,
   saveRecoveryNotice,
@@ -153,6 +156,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
           )}
 
           {/* Credits Display */}
+          <DriverProfile name={save.driverName} onSave={onSaveDriverName} />
           <div className="px-4 py-1.5 rounded bg-[#141B24] border border-amber-500/40 font-mono-num text-sm font-bold text-amber-400">
             {save.credits.toLocaleString()} CR
           </div>
@@ -201,7 +205,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
       {/* Main Race Hub Grid (Side-by-side on mobile landscape >= 640px, anchored lower so 3D Paddock shows clearly above) */}
       <div className="mt-auto mb-1 py-1.5 sm:py-2 md:py-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3.5 md:gap-4 items-end max-w-6xl w-full">
         {/* Primary Quick Race Focal Anchor */}
-        <div className="sm:col-span-5 bg-[#111720]/95 border border-slate-700/80 rounded-lg p-3 sm:p-4 md:p-6">
+        <div className="paddock-feature sm:col-span-5 bg-[#111720]/95 border border-slate-700/80 rounded-lg p-3 sm:p-4 md:p-6">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-widest text-amber-400">
               {save.totalRaces > 0 ? 'Last Race Weekend Setup' : 'Signature Hybrid Grand Prix'}
@@ -307,13 +311,17 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
 
           <button
             type="button"
-            onClick={() => onStartPractice('hybrid_practice')}
+            onClick={() => onStartPractice(save.totalRaces === 0 ? 'first_drive' : 'hybrid_practice')}
             className="flex flex-col justify-between p-2.5 sm:p-3 md:p-4 rounded-lg bg-[#111720]/90 hover:bg-[#192230] border border-slate-700 hover:border-sky-400/60 text-left transition-colors cursor-pointer min-h-[64px] sm:min-h-[76px] md:min-h-[100px]"
           >
             <Play className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400" />
             <div>
-              <div className="font-display text-xs sm:text-sm md:text-lg font-bold uppercase text-white leading-tight">Hybrid Practice</div>
-              <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">Tarmac ↔ Gravel Runs</div>
+              <div className="font-display text-xs sm:text-sm md:text-lg font-bold uppercase text-white leading-tight">
+                {save.totalRaces === 0 ? 'First Drive' : 'Hybrid Practice'}
+              </div>
+              <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">
+                {save.totalRaces === 0 ? 'Accelerate, steer & brake' : 'Tarmac ↔ Gravel Runs'}
+              </div>
             </div>
           </button>
 
@@ -353,12 +361,6 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
             </div>
           </button>
         </div>
-      </div>
-
-      {/* Bottom Controls Hint */}
-      <div className="text-[11px] sm:text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2 pt-1">
-        <span>Keys: WASD Drive · Q/E Gears · M Mode · O Overtake · H Horn · Z/X/G Lights · C Cam</span>
-        <span>Touch: Left Steer · Right Gas/Brake · Top Mode / ERS / Horn</span>
       </div>
 
       {showIOSGuide && (

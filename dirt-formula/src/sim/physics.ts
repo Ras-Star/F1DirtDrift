@@ -116,6 +116,8 @@ export interface CarPhysicsState {
   lastProj?: TrackProjection;
   lastPitProj?: PitProjection;
   aiTargetOffset: number;
+  aiLineOffset: number;
+  brakeDemand: number;
   aiSeed: number;
   // Track steering pull bias sign (+1 or -1) when steering damaged
   steerPullSign: number;
@@ -184,6 +186,8 @@ export function createInitialCarPhysics(
     pitLaneP: 0,
     stuckTimer: 0,
     pitLimiterActive: false,
+    aiLineOffset: 0,
+    brakeDemand: 0,
     aiTargetOffset: ((seed % 3) - 1) * 2.6,
     aiSeed: seed,
     steerPullSign: seed % 2 === 0 ? 1 : -1,
@@ -273,8 +277,6 @@ export function resolveWallAndObstacleConstraints(
 ): void {
   const nfx = Math.sin(car.yaw);
   const nfz = Math.cos(car.yaw);
-  const nrx = -nfz;
-  const nrz = nfx;
 
   const centerProj = projectOntoTrack(track, car.x, car.z, hintSampleIndex ?? car.lastProj?.sampleIndex);
   const centerPit = projectOntoPit(track, car.x, car.z);
@@ -291,47 +293,44 @@ export function resolveWallAndObstacleConstraints(
     damageScale: number,
     label: string
   ) => {
-    const rxArm = nfx * leverOffset;
-    const rzArm = nfz * leverOffset;
-    // Surface velocity at the contact sphere (including rotational velocity)
+    const rxArm = nfx * leverOffset - nx * CAR_HULL_RADIUS;
+    const rzArm = nfz * leverOffset - nz * CAR_HULL_RADIUS;
     const vContactX = car.vx + car.angularVel * rzArm;
     const vContactZ = car.vz - car.angularVel * rxArm;
     const vn = vContactX * nx + vContactZ * nz;
-    if (vn >= 0) return;
+    if (vn >= -0.001) return;
 
     const impactSpeed = -vn;
-    const speedMag = Math.hypot(car.vx, car.vz);
+    const incidence = impactSpeed / Math.max(0.001, Math.hypot(vContactX, vContactZ));
     const severity = Math.min(1, impactSpeed / 24);
-    const frontHit = Math.abs(nfx * nx + nfz * nz);
-    const sideHit = Math.abs(nrx * nx + nrz * nz);
-    const isGentleScrape = frontHit < 0.35 && impactSpeed < 7.5;
-    const bounce = isGentleScrape ? 1.02 : impactSpeed < 2.8 ? 1.04 : 1.2;
+    const isScrape = incidence < 0.26 && impactSpeed < 5.5;
+    const outerBarrier = label === 'outer_barrier';
+    const restitution = isScrape || impactSpeed < 4 ? 0 : outerBarrier ? 0.11 : 0.065;
+    const inverseInertia = 1 / 2.7; // yaw inertia per unit chassis mass in the X/Z plane
+    const normalArm = rzArm * nx - rxArm * nz;
+    const normalImpulse = (1 + restitution) * impactSpeed / (1 + normalArm ** 2 * inverseInertia);
+    car.vx += nx * normalImpulse;
+    car.vz += nz * normalImpulse;
+    car.angularVel += normalArm * normalImpulse * inverseInertia;
 
-    // Impulse along contact normal
-    car.vx -= nx * vn * bounce;
-    car.vz -= nz * vn * bounce;
+    // The wall removes tangential speed only up to its friction limit.
+    // Applying the same impulse to translation and yaw keeps an offset strike from adding energy.
+    const tx = -nz;
+    const tz = nx;
+    const tangentArm = rzArm * tx - rxArm * tz;
+    const tangentSpeed = car.vx * tx + car.vz * tz + car.angularVel * tangentArm;
+    const frictionLimit = normalImpulse * (outerBarrier ? 0.20 : 0.29);
+    const tangentImpulse = Math.max(-frictionLimit, Math.min(frictionLimit,
+      -tangentSpeed / (1 + tangentArm ** 2 * inverseInertia)));
+    car.vx += tx * tangentImpulse;
+    car.vz += tz * tangentImpulse;
+    car.angularVel = Math.max(-5.5, Math.min(5.5, car.angularVel + tangentArm * tangentImpulse * inverseInertia));
 
-    // Head-on impacts scrub substantial forward speed; shallow side scrapes glide cleanly
-    const dragScrub = isGentleScrape
-      ? Math.max(0.84, 0.965 - severity * 0.08)
-      : Math.max(0.42, 0.92 - severity * (0.14 + frontHit * 0.38));
-    car.vx *= dragScrub;
-    car.vz *= dragScrub;
+    const noseIntoWall = Math.max(0, -nfx * nx - nfz * nz);
+    const frontHit = Math.min(1, noseIntoWall + (leverOffset > 0.5 ? 0.18 : 0));
+    if (!isScrape) applyImpactDamage(nextDamage, severity * damageScale, frontHit, 1 - noseIntoWall);
 
-    // Lever arm yaw torque when nose or tail corner strikes barrier
-    const tangentTorque = Math.max(
-      -2.4,
-      Math.min(2.4, (rxArm * nz - rzArm * nx) * impactSpeed * 0.068)
-    );
-    const scrapeTorque = (nrx * nx + nrz * nz) * frontHit * 0.18;
-    car.angularVel = Math.max(
-      -5.5,
-      Math.min(5.5, car.angularVel + tangentTorque + scrapeTorque)
-    );
-
-    applyImpactDamage(nextDamage, severity * damageScale, frontHit, sideHit);
-
-    if (severity > 0.1 || (impactSpeed > 2.2 && speedMag > 8)) {
+    if (impactSpeed >= (isScrape ? 2.7 : 2.2)) {
       barrierEvents.push({
         type: 'barrier',
         carAId: car.id,
@@ -373,9 +372,9 @@ export function resolveWallAndObstacleConstraints(
         bestOuterHit = {
           nx: -spProj.rx * sign,
           nz: -spProj.rz * sign,
-          cx: sx - spProj.rx * sign * CAR_HULL_RADIUS,
+          cx: sx + spProj.rx * sign * CAR_HULL_RADIUS,
           cy: spProj.y + 0.45,
-          cz: sz - spProj.rz * sign * CAR_HULL_RADIUS,
+          cz: sz + spProj.rz * sign * CAR_HULL_RADIUS,
           sOff,
         };
       }
@@ -575,7 +574,8 @@ export function computeEffectiveGrip(
   rutDepth: number,
   offTrack: boolean,
   speedMs: number,
-  partDamage?: PartDamage
+  partDamage?: PartDamage,
+  wetness = weather === 'rain' ? 1 : 0
 ): number {
   const surfProf = SURFACE_PROFILES[surface];
   const compSpec = COMPOUND_SPECS[compound];
@@ -583,7 +583,8 @@ export function computeEffectiveGrip(
   const isAsphalt = surface === 'asphalt';
   const chassisGrip = isAsphalt ? stats.asphaltGrip : stats.looseGrip;
   const compoundMult = isAsphalt ? compSpec.asphaltMult : compSpec.looseMult;
-  const weatherBase = weather === 'rain' ? compSpec.wetMult * (isAsphalt ? 0.84 : 0.78) : 1.0;
+  const wetGrip = compSpec.wetMult * (isAsphalt ? 0.84 : 0.78);
+  const weatherBase = 1 + (wetGrip - 1) * Math.min(1, Math.max(0, wetness));
 
   // Front wing damage cuts high-speed aerodynamic downforce
   const wingHealth = partDamage ? Math.max(0.2, 1 - partDamage.frontWing * 0.8) : 1;
@@ -662,8 +663,10 @@ export function stepCarPhysics(
   dt: number,
   pitSpeedLimitKmh: number,
   allowMovement: boolean,
-  timeElapsed: number
+  timeElapsed: number,
+  wetness = weather === 'rain' ? 1 : 0
 ): { wearDelta: number; barrierEvents: CollisionEvent[]; newDamage: PartDamage } {
+  car.brakeDemand = input.brake;
   const proj = projectOntoTrack(track, car.x, car.z, car.lastProj?.sampleIndex);
   car.lastProj = proj;
   const pitProj = projectOntoPit(track, car.x, car.z);
@@ -737,7 +740,8 @@ export function stepCarPhysics(
     proj.rutDepth,
     car.offTrack,
     totalSpeed,
-    partDamage
+    partDamage,
+    wetness
   );
   // Subtle real electronic diff/suspension & drivetrain balance without breaking gameplay:
   // 4WD gives slight loose-surface traction confidence; 2WD gives nimble turn-in & slight top-end aero efficiency
@@ -784,7 +788,7 @@ export function stepCarPhysics(
       formulaWeight * Math.pow(input.throttle, 0.88) +
       rallyWeight * Math.pow(input.throttle, 1.24);
     let effThrottle = mappedThrottle;
-    if (assists.tractionAssist && (!isAsphalt || weather === 'rain')) {
+    if (assists.tractionAssist && (!isAsphalt || wetness > 0.35)) {
       // Gentle wheelspin modulation that keeps corners & launches lively
       const slipExcess = Math.max(0, Math.abs(lateralSpeed) - (4.8 + rallyWeight * 2.4));
       effThrottle *= Math.max(0.84, 1 - slipExcess * (0.02 - rallyWeight * 0.008));
@@ -843,7 +847,8 @@ export function stepCarPhysics(
   if (car.pitLimiterActive && (car.inPitLane || (car.inPitCorridor && pitProj.p > 0.14 && pitProj.p < 0.86))) {
     const limitMs = pitSpeedLimitKmh / 3.6;
     if (forwardSpeed > limitMs) {
-      accel = Math.min(accel, -22 * (forwardSpeed - limitMs));
+      // A limiter cuts power; it cannot brake a car instantly at the timing line.
+      accel = Math.min(accel, 0);
     }
   }
 
@@ -1071,6 +1076,7 @@ export function resolveCarCollisions(
       for (let j = i + 1; j < cars.length; j++) {
         const a = cars[i];
         const b = cars[j];
+        if (Math.abs(a.y - b.y) > 1.2) continue;
         const massA = getCarById(carIds[i] ?? 'vanguard').massKg;
         const massB = getCarById(carIds[j] ?? 'vanguard').massKg;
         const invMassA = 1 / massA;
@@ -1135,8 +1141,19 @@ export function resolveCarCollisions(
           if (velAlongNormal < 0) {
             const relImpactSpeed = -velAlongNormal;
             // Low restitution for light side scrapes so crowded packs never vibrate or launch
-            const restitution = relImpactSpeed < 2.6 ? 0.05 : 0.28;
-            const jScalar = (-(1 + restitution) * velAlongNormal) / totalInv;
+            const restitution = relImpactSpeed < 2.6 ? 0.035 : 0.16;
+            const contactX = (bestAx + bestBx) * 0.5;
+            const contactZ = (bestAz + bestBz) * 0.5;
+            const armAx = contactX - a.x;
+            const armAz = contactZ - a.z;
+            const armBx = contactX - b.x;
+            const armBz = contactZ - b.z;
+            const leverA = armAz * bestNx - armAx * bestNz;
+            const leverB = armBz * bestNx - armBx * bestNz;
+            const invInertiaA = invMassA / 2.2;
+            const invInertiaB = invMassB / 2.2;
+            const effectiveMass = totalInv + leverA * leverA * invInertiaA + leverB * leverB * invInertiaB;
+            const jScalar = (-(1 + restitution) * velAlongNormal) / effectiveMass;
             const ix = jScalar * bestNx;
             const iz = jScalar * bestNz;
 
@@ -1145,15 +1162,9 @@ export function resolveCarCollisions(
             b.vx += ix * invMassB;
             b.vz += iz * invMassB;
 
-            // Lever arm rotational spin torque for offset rear-quarter / corner hits (damped inertia + cap)
-            const rax = bestAx - a.x;
-            const raz = bestAz - a.z;
-            const rbx = bestBx - b.x;
-            const rbz = bestBz - b.z;
-            const crossA = rax * -iz - raz * -ix;
-            const crossB = rbx * iz - rbz * ix;
-            const dYawA = Math.max(-2.6, Math.min(2.6, (crossA / (massA * 1.45)) * 0.56));
-            const dYawB = Math.max(-2.6, Math.min(2.6, (crossB / (massB * 1.45)) * 0.56));
+            // Use the same lever in the rotational response as in the effective contact mass.
+            const dYawA = Math.max(-2.6, Math.min(2.6, -leverA * jScalar * invInertiaA));
+            const dYawB = Math.max(-2.6, Math.min(2.6, leverB * jScalar * invInertiaB));
             a.angularVel = Math.max(-5.5, Math.min(5.5, a.angularVel + dYawA));
             b.angularVel = Math.max(-5.5, Math.min(5.5, b.angularVel + dYawB));
 
@@ -1161,7 +1172,8 @@ export function resolveCarCollisions(
             const tx = -bestNz;
             const tz = bestNx;
             const vt = rvx * tx + rvz * tz;
-            const frictionJ = (-0.16 * vt) / totalInv;
+            const maxFriction = 0.26 * jScalar;
+            const frictionJ = Math.max(-maxFriction, Math.min(maxFriction, (-0.16 * vt) / totalInv));
             a.vx -= frictionJ * tx * invMassA;
             a.vz -= frictionJ * tz * invMassA;
             b.vx += frictionJ * tx * invMassB;
@@ -1218,7 +1230,9 @@ export function computeAiInput(
   difficulty: Difficulty,
   paceFactor: number,
   weather: ResolvedWeather,
-  needsPit: boolean
+  needsPit: boolean,
+  wetness = weather === 'rain' ? 1 : 0,
+  dt = 1 / 60
 ): ControlInput {
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
   const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z);
@@ -1229,7 +1243,8 @@ export function computeAiInput(
   // 1. Full AI pit-lane execution: leave racing line -> speed limit -> queue if box busy -> stop in box -> service -> rejoin!
   const approachingPit =
     needsPit &&
-    (proj.s >= track.spec.pitEntryS - 0.08 || car.inPitCorridor) &&
+    ((proj.s >= track.spec.pitEntryS - 0.055 && proj.s <= track.spec.pitEntryS + 0.015) ||
+      car.inPitCorridor) &&
     myPitStatus !== 'released';
   const activeInPit =
     myPitStatus === 'in_lane' ||
@@ -1269,9 +1284,17 @@ export function computeAiInput(
 
     // Exiting pit lane back onto main track
     if (myPitStatus === 'released') {
+      const merge = getPitPointAtP(track, 0.99);
+      const mergeBlocked = pitProj.p > 0.87 && allCars.some((other) => {
+        if (other === car || other.inPitLane) return false;
+        const dx = merge.x - other.x;
+        const dz = merge.z - other.z;
+        return Math.hypot(dx, dz) < 13 && dx * other.vx + dz * other.vz > 2;
+      });
+      const exitSpeed = mergeBlocked ? 4 : limitMs;
       return {
-        throttle: 0.92,
-        brake: 0,
+        throttle: speed < exitSpeed ? 0.78 : 0,
+        brake: speed > exitSpeed + 1.2 ? 0.45 : 0,
         steer,
         handbrake: false,
       };
@@ -1279,11 +1302,16 @@ export function computeAiInput(
 
     // Queue cleanly ~12m before box if another car is inside/ahead
     if (anotherCarBusyInBox && pitProj.p >= track.pitBoxP - 0.18 && pitProj.p < track.pitBoxP) {
+      const nearestAhead = allCars.reduce((closest, other) => {
+        if (other === car || !other.inPitCorridor || other.pitLaneP <= pitProj.p) return closest;
+        return Math.min(closest, Math.hypot(other.x - car.x, other.z - car.z));
+      }, Infinity);
+      const hold = nearestAhead < 7 || pitProj.p >= track.pitBoxP - 0.025;
       return {
-        throttle: speed < 1.8 ? 0.12 : 0,
-        brake: speed > 2.4 ? 0.85 : 0,
+        throttle: !hold && speed < 3 ? 0.16 : 0,
+        brake: speed > (hold ? 0.5 : 4) ? 0.85 : 0,
         steer,
-        handbrake: false,
+        handbrake: hold && speed < 0.5,
       };
     }
 
@@ -1321,64 +1349,67 @@ export function computeAiInput(
   car.targetDrivingMode =
     car.inPitCorridor || modeSample.surface === 'asphalt' ? 'formula' : 'rally';
 
-  // 2. Racing line + overtake avoidance
-  let avoidOffset = car.aiTargetOffset;
-  for (const other of allCars) {
-    if (other.id === car.id) continue;
+  const speed = Math.hypot(car.vx, car.vz);
+  const sampleSpacing = track.totalLength / track.samples.length;
+  const wetFactor = 1 - wetness * 0.24;
+  const brakingAccel = 10.5 * wetFactor;
+  let targetSpeed = 64 * targetPace;
+  // Back-propagate safe corner and surface speeds through the available braking distance.
+  for (const meters of [5, 16, 30, 48, 72, 105]) {
+    const sampleIndex = (proj.sampleIndex + Math.round(meters / sampleSpacing)) % track.samples.length;
+    const point = track.samples[sampleIndex];
+    const grip = SURFACE_PROFILES[point.surface].grip * wetFactor;
+    const cornerSpeed = Math.sqrt(17.5 * grip * targetPace / Math.max(0.0025, Math.abs(point.curvature)));
+    const surfaceSpeed = 65 * Math.sqrt(grip) * targetPace;
+    const safeSpeed = Math.min(cornerSpeed, surfaceSpeed);
+    targetSpeed = Math.min(targetSpeed, Math.sqrt(safeSpeed ** 2 + 2 * brakingAccel * meters));
+  }
+
+  const lookMeters = Math.min(34, 7 + speed * 0.43);
+  const look = getInterpolatedTrackPoint(track, proj.s + lookMeters / track.totalLength);
+  const laneLimit = Math.min(proj.halfWidth, look.width * 0.5) - 1.55;
+  let offset = car.aiTargetOffset * 0.48;
+  const traffic = allCars.flatMap((other) => {
+    if (other === car || other.inPitLane || Math.abs(other.y - car.y) > 1.2) return [];
     const dx = other.x - car.x;
     const dz = other.z - car.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 18) {
-      const fx = Math.sin(car.yaw);
-      const fz = Math.cos(car.yaw);
-      const ahead = dx * fx + dz * fz;
-      if (ahead > 0 && ahead < 16) {
-        const lat = dx * -fz + dz * fx;
-        if (Math.abs(lat) < 3.4) {
-          avoidOffset = lat >= 0 ? -4.2 : 4.2;
-        }
-      }
+    if (dx * dx + dz * dz > 75 * 75) return [];
+    return [{
+      ahead: dx * proj.tx + dz * proj.tz,
+      lateral: proj.lateralOffset + dx * proj.rx + dz * proj.rz,
+      speed: Math.max(0, other.vx * proj.tx + other.vz * proj.tz),
+    }];
+  });
+  const obstacle = traffic.reduce<typeof traffic[number] | null>((nearest, rival) => {
+    if (rival.ahead <= 0 || rival.ahead > 12 + speed * 0.85 ||
+        Math.abs(rival.lateral - proj.lateralOffset) > 2.8) return nearest;
+    return !nearest || rival.ahead < nearest.ahead ? rival : nearest;
+  }, null);
+
+  if (obstacle && speed + 3 > obstacle.speed) {
+    const options = [obstacle.lateral - 3.55, obstacle.lateral + 3.55]
+      .filter(lane => Math.abs(lane) <= laneLimit && traffic.every(rival =>
+        Math.abs(rival.lateral - lane) >= 2.4 || rival.ahead < -9 || rival.ahead > obstacle.ahead + 8));
+    options.sort((a, b) => Math.abs(a - car.aiLineOffset) - Math.abs(b - car.aiLineOffset));
+    if (options.length) offset = options[0];
+    if (Math.abs(obstacle.lateral - proj.lateralOffset) <= 2.2) {
+      const clearDistance = Math.max(0, obstacle.ahead - 5.5 - speed * 0.22);
+      targetSpeed = Math.min(targetSpeed, Math.sqrt(obstacle.speed ** 2 + 2 * brakingAccel * clearDistance));
     }
+  } else if (traffic.some(rival => Math.abs(rival.ahead) < 9 && Math.abs(rival.lateral - proj.lateralOffset) < 4)) {
+    offset = proj.lateralOffset;
   }
 
-  const lookAheadS = (proj.s + 0.032) % 1;
-  const farLookS = (proj.s + 0.068) % 1;
-  const lookPt = getInterpolatedTrackPoint(track, lookAheadS);
-  const farPt = getInterpolatedTrackPoint(track, farLookS);
-
-  const clampedOffset = Math.max(-lookPt.width * 0.34, Math.min(lookPt.width * 0.34, avoidOffset));
-  const targetX = lookPt.x + lookPt.rx * clampedOffset;
-  const targetZ = lookPt.z + lookPt.rz * clampedOffset;
-
-  const dx = targetX - car.x;
-  const dz = targetZ - car.z;
-  const targetYaw = Math.atan2(dx, dz);
-  let yawErr = targetYaw - car.yaw;
-  while (yawErr > Math.PI) yawErr -= Math.PI * 2;
-  while (yawErr < -Math.PI) yawErr += Math.PI * 2;
-
-  const steer = Math.max(-1, Math.min(1, yawErr * 2.1));
-
-  const turnAngle = Math.abs(
-    Math.atan2(lookPt.tx * farPt.tz - lookPt.tz * farPt.tx, lookPt.tx * farPt.tx + lookPt.tz * farPt.tz)
-  );
-  const surfMult = SURFACE_PROFILES[farPt.surface].grip * (weather === 'rain' ? 0.85 : 1.0);
-  const cornerMaxSpeed = Math.max(17, (58 - turnAngle * 55) * surfMult * targetPace);
-  const currentSpeed = Math.hypot(car.vx, car.vz);
-
-  let throttle = 1.0 * Math.min(1, targetPace);
-  let brake = 0;
-
-  if (currentSpeed > cornerMaxSpeed + 3) {
-    throttle = 0;
-    brake = Math.min(0.95, (currentSpeed - cornerMaxSpeed) * 0.08);
-  } else if (currentSpeed > cornerMaxSpeed) {
-    throttle = 0.25;
-  }
-
+  offset = Math.max(-laneLimit, Math.min(laneLimit, offset));
+  car.aiLineOffset += (offset - car.aiLineOffset) * (1 - Math.exp(-2.6 * dt));
+  const targetYaw = Math.atan2(look.x + look.rx * car.aiLineOffset - car.x, look.z + look.rz * car.aiLineOffset - car.z);
+  const yawError = targetYaw - car.yaw;
+  const steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(yawError), Math.cos(yawError)) * 2.05));
+  const error = targetSpeed - speed;
+  const facingForward = Math.sin(car.yaw) * proj.tx + Math.cos(car.yaw) * proj.tz;
   return {
-    throttle,
-    brake,
+    throttle: error >= -0.6 ? Math.min(facingForward < 0.35 ? 0.35 : targetPace, 0.14 + Math.max(0, error) * 0.16) : 0,
+    brake: Math.min(0.98, Math.max(0, (-error - 0.6) * 0.11)),
     steer,
     handbrake: false,
   };

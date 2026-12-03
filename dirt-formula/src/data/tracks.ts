@@ -1,4 +1,5 @@
 import { TrackSpec } from '../types/game';
+import { EXPANSION_TRACKS } from './expansionTracks';
 
 export const TRACKS: TrackSpec[] = [
   {
@@ -614,6 +615,8 @@ export const TRACKS: TrackSpec[] = [
     ],
   },
 ];
+
+TRACKS.push(...EXPANSION_TRACKS);
 
 export function getTrackById(trackId: string): TrackSpec {
   return TRACKS.find((t) => t.id === trackId) ?? TRACKS[0];

@@ -1,6 +1,6 @@
 import { CarBaseStats, CarSpec, EquippedSetup, LiverySpec, TyreCompound, UpgradeSpec } from '../types/game';
 
-export const CARS: CarSpec[] = [
+const FACTORY_CARS: CarSpec[] = [
   {
     id: 'vanguard',
     name: 'DF-01 Vanguard',
@@ -123,7 +123,37 @@ export const CARS: CarSpec[] = [
   },
 ];
 
+const rallyChassis = FACTORY_CARS[2];
+
+export const CARS: CarSpec[] = [
+  ...FACTORY_CARS,
+  {
+    ...rallyChassis,
+    id: 'rift_scout', name: 'DF-04 Rift Scout', code: 'DF-04',
+    tagline: 'Club Rally Works', specialty: 'Light chassis, sharp rotation on gravel',
+    price: 0, unlockWins: 0, giftGoal: { amount: 2, metric: 'podiums' },
+    defaultLiveryId: 'rift_works', massKg: 790, enginePitchBase: 57,
+    stats: { ...rallyChassis.stats, topSpeed: 62, acceleration: 28.7, driftControl: 1.25, suspensionTravel: 1.17 },
+  },
+  {
+    ...rallyChassis,
+    id: 'storm_raid', name: 'DF-05 Storm Raid', code: 'DF-05',
+    tagline: 'All-Weather Works', specialty: 'Stable in mud and ruts; trades straight-line pace for grip',
+    price: 0, unlockWins: 0, giftGoal: { amount: 4, metric: 'circuits' },
+    defaultLiveryId: 'storm_works', massKg: 860, enginePitchBase: 48,
+    stats: { ...rallyChassis.stats, topSpeed: 61.8, acceleration: 26, looseGrip: 1.26, suspensionTravel: 1.4, driftControl: 1.28 },
+  },
+];
+
 export const LIVERIES: LiverySpec[] = [
+  {
+    id: 'rift_works', name: 'Rift Works', team: 'Ngong Rally Works',
+    primary: '#F2BF42', secondary: '#192B23', accent: '#F5F8EA', number: '41', price: 0,
+  },
+  {
+    id: 'storm_works', name: 'Storm Works', team: 'Tidal Motorsport',
+    primary: '#096F96', secondary: '#101D31', accent: '#A7F3D0', number: '52', price: 0,
+  },
   {
     id: 'savanna_gold',
     name: 'Savanna Works',

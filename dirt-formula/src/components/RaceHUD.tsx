@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import { COMPOUND_SPECS } from '../data/cars';
 import { RaceTelemetry } from './RaceTelemetry';
+import { RaceTimingTower } from './RaceTimingTower';
+import { KeyboardControls } from './KeyboardControls';
+import { useTouchDrivingLayout } from '../pwa/useTouchDrivingLayout';
 import { getTrackById } from '../data/tracks';
 import { mapTouchWheelOffsetToSteer } from '../sim/controls';
 import { compileTrack } from '../sim/trackMath';
@@ -135,6 +138,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const [wheelSteer, setWheelSteer] = useState(0);
 
   const touchSettings = settings.touch;
+  const touchControls = useTouchDrivingLayout();
+  useEffect(() => {
+    if (!touchControls) onTouchInput({ steer: 0, throttle: 0, brake: 0, handbrake: false });
+  }, [touchControls, onTouchInput]);
   const cameraMode = settings.cameraMode;
   const modeKeyLabel = formatKeyCodeShort(settings.modeToggleKey || 'KeyM');
 
@@ -299,8 +306,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   }`}
                 >
                   {hud.weather === 'rain' ? <CloudRain className="w-2.5 h-2.5" /> : <Sun className="w-2.5 h-2.5" />}
-                  {hud.weather.toUpperCase()}
-                  {hud.requestedWeather === 'auto' ? '·A' : ''}
+                  {hud.weather === 'rain' ? 'RAIN' : hud.trackWetness > 0.05 ? 'DRYING' : 'DRY'}
                 </span>
               </div>
               <div className="font-mono-num text-base md:text-xl font-bold text-white leading-tight">
@@ -316,6 +322,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 </div>
               )}
             </div>
+          </div>
+
+          {hud.phase !== 'paused' && <RaceTimingTower rows={hud.standings} />}
+          <div className="race-weather-strip" aria-label="Track conditions">
+            <span>{hud.lightLabel}</span>
+            {hud.trackWetness > 0.05 && <span>{Math.round(hud.trackWetness * 100)}% wet</span>}
+            {hud.weatherForecast && (
+              <span>{hud.weatherForecast.weather === 'rain' ? 'Rain' : 'Clearing'} in {hud.weatherForecast.seconds}s</span>
+            )}
           </div>
 
           {(hud.penaltySeconds > 0 || showDamageChip) && (
@@ -337,7 +352,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   className="px-2.5 py-1 rounded bg-[#0B0F14]/92 border border-amber-500/70 flex flex-col justify-center"
                 >
                   <div className="text-[9px] font-bold uppercase tracking-widest text-amber-400">
-                    DAMAGE (PIT TO REPAIR)
+                      CAR DAMAGE
                   </div>
                   <div className="flex items-center gap-2 text-[10px] md:text-[11px] font-mono-num font-bold mt-0.5">
                     <span className={partLabelClass(hud.partDamage.frontWing)}>
@@ -367,7 +382,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   {surfMeta.text}
                 </span>
                 <span className="text-[11px] font-mono-num text-slate-300 mt-0.5">
-                  {COMPOUND_SPECS[hud.compound].short} · {wearPct}% GRIP
+                  {COMPOUND_SPECS[hud.compound].short} · {wearPct}% TYRE LIFE
                 </span>
               </div>
             )}
@@ -536,21 +551,23 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
         {hud.phase === 'racing' && hud.inPitLane && hud.pitStatus !== 'servicing' && (
           <div className="px-4 py-1.5 rounded bg-amber-500 text-slate-950 font-display font-bold uppercase tracking-wider text-xs text-center">
-            {hud.inPitBox && hud.speedKmh >= 7
+            {hud.inPitBox && hud.speedKmh >= 2 && hud.pitStatus !== 'released'
               ? 'INSIDE PIT BOX — BRAKE TO A FULL STOP!'
               : `PIT LANE LIMIT: ${hud.pitSpeedLimitKmh} KM/H (${hud.speedKmh} KM/H)`}
           </div>
         )}
 
         {hud.pitStatus === 'servicing' && (
-          <div className="px-5 py-3 rounded bg-[#0B0F14]/95 border border-amber-500 text-center">
-            <div className="font-display text-sm font-bold uppercase text-amber-400">
-              PIT SERVICE IN PROGRESS
-            </div>
-            <div className="font-mono-num text-2xl font-bold text-white mt-0.5">
-              {hud.pitTimer.toFixed(1)}s
-            </div>
+          <div className="race-pit-service">
+            <span>{COMPOUND_SPECS[hud.pitServiceCompound ?? hud.compound].name}{hud.pitServiceWing ? ' + front wing' : ''}</span>
+            <strong>{hud.pitTimer.toFixed(1)}s</strong>
+            <progress aria-label="Pit service progress" max={hud.pitServiceDuration || 1}
+              value={Math.max(0, hud.pitServiceDuration - hud.pitTimer)} />
           </div>
+        )}
+
+        {hud.phase === 'finished' && (
+          <div className="race-finish-banner"><Flag className="w-4 h-4" /> Chequered flag · Finalizing results</div>
         )}
 
         {hud.activeNotice && hud.pitStatus !== 'servicing' && (
@@ -570,11 +587,16 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         )}
 
         {hud.tutorialHint && (
-          <div className="px-4 py-2 rounded bg-[#0B0F14]/95 border border-amber-500/70 text-[11px] text-slate-100 text-center">
-            <span className="text-amber-400 font-bold uppercase mr-1.5">
-              Coach ({hud.tutorialCompletedSteps}/{hud.tutorialTotalSteps}):
-            </span>
-            {hud.tutorialHint}
+          <div className="race-coach" role="status">
+            <div className="race-coach-progress" aria-label={`${hud.tutorialCompletedSteps} of ${hud.tutorialTotalSteps} steps complete`}>
+              {Array.from({ length: hud.tutorialTotalSteps }, (_, i) => (
+                <span key={i} data-complete={i < hud.tutorialCompletedSteps} />
+              ))}
+            </div>
+            <p>{hud.tutorialHint}</p>
+            {hud.tutorialCompletedSteps >= hud.tutorialTotalSteps && (
+              <button type="button" onClick={onExitToMenu}>Return to paddock</button>
+            )}
           </div>
         )}
       </div>
@@ -583,17 +605,18 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       {hud.phase !== 'intro_cam' && hud.phase !== 'paused' && (
         <div
           className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
-          style={{ bottom: `${12 + touchSettings.bottomOffset}px` }}
+          data-layout={touchControls ? 'touch' : 'keyboard'}
+          style={{ bottom: `${12 + (touchControls ? touchSettings.bottomOffset : 0)}px` }}
         >
           {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
-          <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${sizeScale}`}>
+          <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${touchControls ? sizeScale : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
               {mode !== 'time_trial' && (
                 <button
                   type="button"
                   onClick={() => onRequestPit(selectedCompound)}
                   className={`flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] font-bold uppercase cursor-pointer min-h-[36px] ${
-                    hud.pitRequested || hud.recommendedPitNow || hud.damage > 0.35
+                    hud.pitRequested || hud.recommendedPitNow
                       ? 'bg-amber-500 border-amber-300 text-slate-950'
                       : 'bg-[#0B0F14]/88 border-slate-700 text-slate-200'
                   }`}
@@ -601,15 +624,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   <Wrench className="w-3 h-3" />
                   {hud.pitRequested
                     ? 'Box'
-                    : hud.damage > 0.35
-                      ? 'Repair'
+                    : hud.partDamage.frontWing > 0.3
+                      ? 'Box: Wing'
                       : hud.recommendedPitNow
                         ? 'Box Lap'
                         : 'Pit'}
                 </button>
               )}
 
-              <button
+              {touchControls && <><button
                 type="button"
                 data-testid="hud-horn-btn"
                 aria-label="Horn"
@@ -676,7 +699,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 >
                   ▶
                 </button>
-              </div>
+              </div></>}
 
               {(hud.offTrack || hud.wrongWay || hud.stuckOrOverturned) && (
                 <button
@@ -690,7 +713,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               )}
             </div>
 
-            {(hud.pitRequested || hud.inPitLane) && (
+            {(hud.pitRequested || hud.inPitLane) && hud.pitStatus !== 'servicing' && hud.pitStatus !== 'released' && (
               <div className="flex items-center gap-1 bg-[#0B0F14]/92 border border-slate-700 rounded p-1">
                 {(['hybrid_medium', 'gravel_knobby', 'wet_tread'] as TyreCompound[]).map((comp) => (
                   <button
@@ -712,7 +735,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            {touchSettings.steeringMode === 'pad' && (
+            {touchControls && touchSettings.steeringMode === 'pad' && (
               <div
                 ref={steerPadRef}
                 role="slider"
@@ -737,7 +760,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            {touchSettings.steeringMode === 'buttons' && (
+            {touchControls && touchSettings.steeringMode === 'buttons' && (
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -772,7 +795,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            {touchSettings.steeringMode === 'wheel' && (
+            {touchControls && touchSettings.steeringMode === 'wheel' && (
               <div
                 ref={wheelRef}
                 role="slider"
@@ -801,7 +824,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            {touchSettings.steeringMode === 'tilt' && (
+            {touchControls && touchSettings.steeringMode === 'tilt' && (
               <div className="w-40 p-2 rounded-xl bg-[#0B0F14]/86 border border-slate-600/80 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-bold uppercase text-amber-400">
                   <span className="flex items-center gap-1">
@@ -844,7 +867,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     {hud.speedKmh} <span className="text-[9px] text-slate-400 font-sans">KM/H</span>
                   </span>
                   <span className="w-px h-3.5 bg-slate-700" />
-                  {hud.transmission === 'manual' && (
+                  {touchControls && hud.transmission === 'manual' && (
                     <button
                       type="button"
                       onClick={() => onShiftGear(-1)}
@@ -865,7 +888,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   >
                     {hud.gear === 0 ? 'R' : hud.gear < 0 ? 'N' : `G${hud.gear}`}
                   </span>
-                  {hud.transmission === 'manual' && (
+                  {touchControls && hud.transmission === 'manual' && (
                     <button
                       type="button"
                       onClick={() => onShiftGear(1)}
@@ -904,7 +927,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   </div>
                 </div>
               ) : (
-                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} onShiftGear={onShiftGear} onCyclePaceMode={onCyclePaceMode} />
+                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} onShiftGear={onShiftGear} onCyclePaceMode={onCyclePaceMode} touchControls={touchControls} />
               )}
             </div>
           ) : (
@@ -926,6 +949,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           )}
 
           {/* Right-Thumb Pedals + Stacked Mode Toggle & Handbrake */}
+          {touchControls ? (
           <div className={`race-controls-right flex items-end gap-1.5 sm:gap-2 pointer-events-auto origin-bottom-right ${sizeScale}`}>
             <div className="flex flex-col gap-1.5">
               <button
@@ -995,6 +1019,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               GAS
             </button>
           </div>
+          ) : (
+            <KeyboardControls modeKey={modeKeyLabel} manualTransmission={hud.transmission === 'manual'} />
+          )}
         </div>
       )}
 
@@ -1013,7 +1040,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   Session Paused
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Lap {hud.lap}/{hud.totalLaps} · {surfMeta.text} · {hud.drivingMode.toUpperCase()} · {cameraMode.replace('_', ' ')} · Input: {touchSettings.steeringMode.toUpperCase()}
+                  Lap {hud.lap}/{hud.totalLaps} · {surfMeta.text} · {hud.drivingMode.toUpperCase()} · {cameraMode.replace('_', ' ')} · {touchControls ? touchSettings.steeringMode.toUpperCase() : 'KEYBOARD / GAMEPAD'}
                 </p>
               </div>
               <button
@@ -1115,7 +1142,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   )}
                 </div>
 
-                <div>
+                {touchControls ? <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">
                     Steering Mode
                   </div>
@@ -1166,7 +1193,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                       </div>
                     </div>
                   )}
-                </div>
+                </div> : (
+                  <KeyboardControls modeKey={modeKeyLabel} manualTransmission={hud.transmission === 'manual'} expanded />
+                )}
 
                 <label className="flex items-center justify-between text-xs text-slate-300 pt-1">
                   <span className="flex items-center gap-1.5">

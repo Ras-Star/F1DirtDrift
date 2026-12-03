@@ -14,6 +14,7 @@ import {
   SurfaceType,
   TransmissionMode,
   TutorialLesson,
+  SessionLight,
   TyreCompound,
   WeatherMode,
 } from '../types/game';
@@ -30,6 +31,7 @@ interface RaceSetupModalProps {
     carId: string;
     difficulty: Difficulty;
     weather: WeatherMode;
+    light?: SessionLight;
     laps: number;
     showGhost: boolean;
     modeAssist: ModeAssistSetting;
@@ -44,6 +46,14 @@ const SURFACE_HEX: Record<SurfaceType, string> = {
   gravel: '#A8A29E',
   mud: '#92400E',
 };
+
+const LIGHT_OPTIONS: Array<{ value: SessionLight; label: string }> = [
+  { value: 'venue', label: 'Venue' },
+  { value: 'day', label: 'Day' },
+  { value: 'dusk', label: 'Dusk' },
+  { value: 'night', label: 'Night' },
+  { value: 'cycle', label: 'Day → Night' },
+];
 
 function formatMs(ms: number): string {
   const sec = ms / 1000;
@@ -70,7 +80,10 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   );
   const [carId, setCarId] = useState(initialCarId);
   const [difficulty, setDifficulty] = useState<Difficulty>(save.lastRaceSetup.difficulty);
-  const [weather, setWeather] = useState<WeatherMode>(save.lastRaceSetup.weather);
+  const [weather, setWeather] = useState<WeatherMode>(
+    mode === 'time_trial' && save.lastRaceSetup.weather === 'auto' ? 'clear' : save.lastRaceSetup.weather
+  );
+  const [light, setLight] = useState<SessionLight>(save.lastRaceSetup.light ?? 'venue');
   const [laps, setLaps] = useState(save.lastRaceSetup.laps);
   const [showGhost, setShowGhost] = useState(save.settings.showGhost);
   const [modeAssist, setModeAssist] = useState<ModeAssistSetting>(
@@ -79,9 +92,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   const [startingCompound, setStartingCompound] = useState<TyreCompound>(
     save.lastRaceSetup.startingCompound ?? 'hybrid_medium'
   );
-  const [tutorialLesson, setTutorialLesson] = useState<TutorialLesson>('hybrid_practice');
+  const [tutorialLesson, setTutorialLesson] = useState<TutorialLesson>('first_drive');
 
-  const activeTrackId = mode === 'championship' ? TRACKS[0].id : trackId;
+  const activeTrackId = mode === 'championship' || mode === 'tutorial' ? TRACKS[0].id : trackId;
   const selectedTrack = getTrackById(activeTrackId);
   const effectiveStats = useMemo(
     () => computeEffectiveCarStats(carId, getEquippedForCar(save, carId)),
@@ -158,6 +171,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
       carId,
       difficulty,
       weather,
+      light: mode === 'tutorial' ? 'day' : light,
       laps: mode === 'time_trial' || mode === 'free_run' ? 99 : mode === 'tutorial' ? 2 : laps,
       showGhost,
       modeAssist,
@@ -260,6 +274,11 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
               <div className="space-y-2.5">
                 {(
                   [
+                    {
+                      id: 'first_drive',
+                      title: 'First Drive: launch, turn and stop',
+                      desc: 'Start on a quiet stretch of tarmac. Learn to get moving, make a small steering correction, then stop under control.',
+                    },
                     {
                       id: 'hybrid_practice',
                       title: '1. Hybrid Sector Practice (Asphalt ↔ Gravel)',
@@ -449,7 +468,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                     Weather
                   </div>
                   <div className="flex rounded bg-[#161E29] p-1 border border-slate-700">
-                    {(['auto', 'clear', 'rain'] as WeatherMode[]).map((w) => (
+                    {(mode === 'time_trial' ? ['clear', 'rain'] as const : ['auto', 'clear', 'rain'] as const).map((w) => (
                       <button
                         key={w}
                         type="button"
@@ -466,6 +485,23 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              <fieldset>
+                <legend className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Session light</legend>
+                <div className="flex flex-wrap rounded bg-[#161E29] p-1 gap-1 border border-slate-700">
+                  {LIGHT_OPTIONS.map(({ value, label }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={light === value}
+                      onClick={() => setLight(value)}
+                      className={`flex-1 min-w-12 px-2 py-2 text-xs font-semibold rounded cursor-pointer ${light === value ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               {mode !== 'time_trial' && mode !== 'free_run' && (
                 <div>

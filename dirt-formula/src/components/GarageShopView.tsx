@@ -7,7 +7,7 @@ import {
   computeEffectiveCarStats,
   getCarById,
 } from '../data/cars';
-import { getEquippedForCar } from '../storage/saveSystem';
+import { getEquippedForCar, rallyGiftProgress } from '../storage/saveSystem';
 import {
   CarBaseStats,
   EquippedSetup,
@@ -102,6 +102,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
 
   const carSpec = getCarById(inspectCarId);
   const isCarOwned = save.ownedCarIds.includes(inspectCarId);
+  const inspectedGift = rallyGiftProgress(save, carSpec);
   const isSelected = save.selectedCarId === inspectCarId;
 
   const statRows: Array<{ label: string; key: keyof CarBaseStats; max: number }> = [
@@ -209,7 +210,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">
-                {carSpec.code} · {isCarOwned ? 'In Garage' : `${carSpec.price} CR`}
+                {carSpec.code} · {isCarOwned ? 'In Garage' : inspectedGift ? 'Rally gift' : `${carSpec.price} CR`}
               </div>
               <h2 className="font-display text-lg sm:text-xl font-bold uppercase text-white">
                 {carSpec.name}
@@ -232,6 +233,10 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
               >
                 {isSelected ? 'Active' : 'Select Car'}
               </button>
+            ) : inspectedGift ? (
+              <span className="text-right text-xs text-amber-300">
+                {inspectedGift.count}/{inspectedGift.target} {inspectedGift.label}
+              </span>
             ) : (
               <button
                 type="button"
@@ -608,9 +613,10 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {(shopFilter === 'all' || shopFilter === 'cars') &&
-                  CARS.filter((c) => c.price > 0).map((c) => {
+                  CARS.filter((c) => c.price > 0 || c.giftGoal).map((c) => {
                     const owned = save.ownedCarIds.includes(c.id);
                     const lockedWins = save.totalWins < c.unlockWins;
+                    const gift = rallyGiftProgress(save, c);
                     return (
                       <div
                         key={c.id}
@@ -630,6 +636,10 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
                         {owned ? (
                           <span className="flex items-center gap-1 text-xs font-bold text-emerald-400 whitespace-nowrap shrink-0">
                             <Check className="w-3.5 h-3.5" /> Owned
+                          </span>
+                        ) : gift ? (
+                          <span className="max-w-30 text-right text-xs text-amber-300">
+                            {gift.count}/{gift.target} {gift.label}
                           </span>
                         ) : (
                           <button

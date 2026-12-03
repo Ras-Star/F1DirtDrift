@@ -27,9 +27,11 @@ import {
   recordBestTimeTrialLap,
   saveActiveChampionship,
   setCameraForCar,
+  setDriverName,
   updateLastRaceSetup,
 } from './storage/saveSystem';
 import { EngineRaceLaunchConfig, RaceEngine } from './three/RaceEngine';
+import type { ControlInput } from './sim/physics';
 import {
   CameraMode,
   ChampionshipState,
@@ -41,6 +43,7 @@ import {
   RaceMode,
   RaceResultSummary,
   SaveData,
+  SessionLight,
   SteeringWheelType,
   TutorialLesson,
   TyreCompound,
@@ -55,6 +58,7 @@ const GoogleDriveSyncModal = lazy(() =>
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RaceEngine | null>(null);
+  const handleTouchInput = useCallback((input: Partial<ControlInput>) => engineRef.current?.setTouchInput(input), []);
 
   const initialLoadRef = useRef<ReturnType<typeof loadSaveDataWithStatus> | null>(null);
   if (!initialLoadRef.current) {
@@ -72,6 +76,7 @@ export default function App() {
   const [hud, setHud] = useState<RaceHudSnapshot | null>(null);
   const [lastConfig, setLastConfig] = useState<EngineRaceLaunchConfig | null>(null);
   const [results, setResults] = useState<RaceResultSummary | null>(null);
+  const [giftCarIds, setGiftCarIds] = useState<string[]>([]);
   const [championship, setChampionship] = useState<ChampionshipState | null>(
     () => initialLoadRef.current!.save.activeChampionship
   );
@@ -229,6 +234,7 @@ export default function App() {
 
   const handleRaceComplete = useCallback(
     (summary: RaceResultSummary) => {
+      setGiftCarIds(applyRaceRewardToSave(saveRef.current, summary).giftCarIds);
       const champ = championshipRef.current;
       let nextChampState: ChampionshipState | null = null;
       if (summary.mode === 'championship' && champ?.active) {
@@ -237,6 +243,7 @@ export default function App() {
           if (!row) return s;
           return {
             ...s,
+            name: s.isPlayer ? row.name : s.name,
             points: s.points + row.points,
             wins: s.wins + (row.position === 1 ? 1 : 0),
           };
@@ -324,6 +331,7 @@ export default function App() {
         mode: 'quick_race',
         trackId: TRACKS[0].id,
         carId: currentSave.selectedCarId,
+        driverName: currentSave.driverName,
         equipped: eq,
         laps: 2,
         difficulty: 'pro',
@@ -362,6 +370,7 @@ export default function App() {
       carId: string;
       difficulty: Difficulty;
       weather: WeatherMode;
+      light?: SessionLight;
       laps: number;
       showGhost?: boolean;
       modeAssist?: ModeAssistSetting;
@@ -390,7 +399,7 @@ export default function App() {
           standings: [
             {
               racerId: 'player',
-              name: 'YOU',
+              name: currentSave.driverName,
               isPlayer: true,
               carId: opts.carId,
               liveryId: getEquippedForCar(currentSave, opts.carId).liveryId,
@@ -450,6 +459,7 @@ export default function App() {
               carId: opts.carId,
               difficulty: opts.difficulty,
               weather: opts.weather,
+              light: opts.light,
               laps: opts.mode === 'time_trial' || opts.mode === 'free_run' ? next.lastRaceSetup.laps : opts.laps,
               modeAssist: resolvedAssist,
               startingCompound: resolvedCompound,
@@ -470,10 +480,12 @@ export default function App() {
         mode: opts.mode,
         trackId: opts.trackId,
         carId: opts.carId,
+        driverName: currentSave.driverName,
         equipped: eq,
         laps: opts.laps,
         difficulty: opts.difficulty,
         weather: opts.weather,
+        light: opts.light,
         startingCompound: resolvedCompound,
         modeAssist: resolvedAssist,
         ghostFrames: opts.mode === 'time_trial' ? bestRec?.ghost : undefined,
@@ -501,6 +513,7 @@ export default function App() {
       carId,
       difficulty: last.difficulty,
       weather: last.weather,
+      light: last.light,
       laps: last.laps,
       modeAssist: last.modeAssist,
       startingCompound: last.startingCompound,
@@ -554,6 +567,7 @@ export default function App() {
       carId: lastConfig.carId,
       difficulty: lastConfig.difficulty,
       weather: lastConfig.weather,
+      light: lastConfig.light,
       laps: lastConfig.laps,
       modeAssist: lastConfig.modeAssist,
       startingCompound: lastConfig.startingCompound,
@@ -573,7 +587,10 @@ export default function App() {
       carId: lastConfig?.carId ?? saveRef.current.selectedCarId,
       difficulty: lastConfig?.difficulty ?? last.difficulty,
       weather: lastConfig?.weather ?? last.weather,
-      laps: lastConfig?.mode === 'time_trial' ? 99 : (lastConfig?.laps ?? last.laps),
+      light: lastConfig?.light ?? last.light,
+      laps: lastConfig?.mode === 'time_trial' ? 99
+        : lastConfig?.mode === 'free_run' || lastConfig?.mode === 'tutorial' ? last.laps
+        : lastConfig?.laps ?? last.laps,
       modeAssist: lastConfig?.modeAssist ?? last.modeAssist,
       startingCompound: lastConfig?.startingCompound ?? last.startingCompound,
     });
@@ -666,6 +683,13 @@ export default function App() {
       {screen === 'home' && (
         <HomeMenu
           save={save}
+          onSaveDriverName={(value) => {
+            updateSave(previous => setDriverName(previous, value));
+            setChampionship(previous => previous ? {
+              ...previous,
+              standings: previous.standings.map(row => row.isPlayer ? { ...row, name: value } : row),
+            } : previous);
+          }}
           audioUnlocked={audioUnlocked}
           onUnlockAudio={() => {
             unlockAudioOnce();
@@ -807,7 +831,7 @@ export default function App() {
           }
           onEnableTilt={handleEnableTilt}
           onCalibrateTilt={handleCalibrateTilt}
-          onTouchInput={(input) => engineRef.current?.setTouchInput(input)}
+          onTouchInput={handleTouchInput}
           onToggleDrivingMode={() => engineRef.current?.toggleDrivingMode()}
           onCyclePaceMode={() => engineRef.current?.cyclePaceMode()}
           onHorn={(down) => engineRef.current?.setHornPressed(down)}
@@ -842,6 +866,7 @@ export default function App() {
       {screen === 'results' && results && (
         <ResultsModal
           summary={results}
+          giftCarIds={giftCarIds}
           save={save}
           championship={championship}
           onRestart={handleRestartRace}

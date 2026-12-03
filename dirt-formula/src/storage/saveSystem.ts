@@ -1,6 +1,8 @@
 import { CARS, LIVERIES, UPGRADES, getCarById } from '../data/cars';
+import { DEFAULT_DRIVER_NAME, normalizeDriverName } from '../data/driverProfile';
 import {
   CameraMode,
+  CarSpec,
   ChampionshipState,
   EquippedSetup,
   GameSettings,
@@ -79,9 +81,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
 export function createDefaultSaveData(): SaveData {
   return {
     version: 1,
+    driverName: DEFAULT_DRIVER_NAME,
     credits: 450,
     totalWins: 0,
     totalRaces: 0,
+    rallyProgress: { cleanPodiums: 0, podiumCircuitIds: [] },
     medals: { gold: 0, silver: 0, bronze: 0 },
     selectedCarId: 'vanguard',
     ownedCarIds: ['vanguard'],
@@ -126,6 +130,7 @@ export function loadSaveDataWithStatus(
       save: {
         ...fallback,
         ...parsed,
+        driverName: normalizeDriverName(parsed.driverName),
         medals: { ...fallback.medals, ...(parsed.medals ?? {}) },
         equippedByCar: { ...fallback.equippedByCar, ...(parsed.equippedByCar ?? {}) },
         cameraByCar: { ...(parsed.cameraByCar ?? {}) },
@@ -161,6 +166,19 @@ export function updateLastRaceSetup(save: SaveData, patch: Partial<LastRaceSetup
       ...save.lastRaceSetup,
       ...patch,
     },
+  };
+}
+
+export function setDriverName(save: SaveData, value: string): SaveData {
+  const driverName = normalizeDriverName(value);
+  const championship = save.activeChampionship;
+  return {
+    ...save,
+    driverName,
+    activeChampionship: championship ? {
+      ...championship,
+      standings: championship.standings.map(row => row.isPlayer ? { ...row, name: driverName } : row),
+    } : null,
   };
 }
 
@@ -228,10 +246,22 @@ export function resetInCarCameraSettings(settings: GameSettings): GameSettings {
   };
 }
 
-export function applyRaceRewardToSave(save: SaveData, summary: RaceResultSummary): { save: SaveData; applied: boolean } {
+export function rallyGiftProgress(save: SaveData, car: CarSpec) {
+  const goal = car.giftGoal;
+  if (!goal) return null;
+  const progress = save.rallyProgress;
+  const count = goal.metric === 'podiums' ? progress?.cleanPodiums ?? 0 : progress?.podiumCircuitIds.length ?? 0;
+  return {
+    count: Math.min(count, goal.amount),
+    target: goal.amount,
+    label: goal.metric === 'podiums' ? 'clean race podiums' : 'circuits with a clean podium',
+  };
+}
+
+export function applyRaceRewardToSave(save: SaveData, summary: RaceResultSummary): { save: SaveData; applied: boolean; giftCarIds: string[] } {
   // Prevent duplicate payouts on results reload
   if (save.rewardedRaceIds.includes(summary.raceId)) {
-    return { save, applied: false };
+    return { save, applied: false, giftCarIds: [] };
   }
 
   const competitive = summary.mode === 'quick_race' || summary.mode === 'championship';
@@ -249,7 +279,25 @@ export function applyRaceRewardToSave(save: SaveData, summary: RaceResultSummary
     rewardedRaceIds: [...save.rewardedRaceIds.slice(-30), summary.raceId],
   };
 
-  return { save: next, applied: true };
+  const giftCarIds: string[] = [];
+  const qualifies = competitive && summary.playerPosition <= 3 && summary.cleanRace &&
+    summary.penaltySeconds === 0 && summary.bestLapMs !== null &&
+    summary.classification.some(row => row.isPlayer && row.finished);
+  if (qualifies) {
+    const progress = save.rallyProgress ?? { cleanPodiums: 0, podiumCircuitIds: [] };
+    next.rallyProgress = {
+      cleanPodiums: progress.cleanPodiums + 1,
+      podiumCircuitIds: [...new Set([...progress.podiumCircuitIds, summary.trackId])],
+    };
+    for (const car of CARS) {
+      const gift = rallyGiftProgress(next, car);
+      if (!gift || gift.count < gift.target || next.ownedCarIds.includes(car.id)) continue;
+      giftCarIds.push(car.id);
+      next.ownedCarIds = [...next.ownedCarIds, car.id];
+      next.ownedLiveryIds = [...new Set([...next.ownedLiveryIds, car.defaultLiveryId])];
+    }
+  }
+  return { save: next, applied: true, giftCarIds };
 }
 
 export function recordBestTimeTrialLap(
@@ -286,6 +334,7 @@ export function purchaseCar(save: SaveData, carId: string): { save: SaveData; ok
   }
   const car = CARS.find((c) => c.id === carId);
   if (!car) return { save, ok: false, error: 'Car not found' };
+  if (car.giftGoal) return { save, ok: false, error: 'Earn the career objective to unlock this gift.' };
   if (save.totalWins < car.unlockWins) {
     return { save, ok: false, error: `Requires ${car.unlockWins} race win(s)` };
   }

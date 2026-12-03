@@ -55,8 +55,8 @@ import { PartDamage, PitStatus } from '../types/game';
 
 const ZERO_DAMAGE: PartDamage = { frontWing: 0, suspension: 0, steering: 0 };
 
-test('All 8 circuits compile smoothly (>1500m) with connected pit corridor, box, and exit', () => {
-  assert.ok(TRACKS.length >= 8, `Expected at least 8 tracks, got ${TRACKS.length}`);
+test('All 10 circuits compile smoothly (>1500m) with connected pit corridor, box, and exit', () => {
+  assert.ok(TRACKS.length >= 10, `Expected at least 10 tracks, got ${TRACKS.length}`);
   for (const spec of TRACKS) {
     const compiled = compileTrack(spec);
     assert.ok(compiled.totalLength > 1500, `${spec.id} length (${compiled.totalLength.toFixed(0)}m) should exceed 1500m`);
@@ -292,14 +292,15 @@ test('Race rules require stationary stop in box, repair part damage, detect miss
   const aiCmd = computeAiInput(ai1Phys, physicsCars, pitStatuses, track, 'pro', 0.95, 'clear', true);
   assert.ok(aiCmd.brake > 0.5, 'Queueing AI rival must brake before occupied box');
 
-  // Complete player service -> fresh tyres + repaired damage!
-  for (let i = 0; i < 250; i++) {
+  // The crew commits to the selected set on arrival, and can replace only the wing.
+  player.pitTargetCompound = 'wet_tread';
+  for (let i = 0; i < 330; i++) {
     stepRaceRules(rules, track, physicsCars, 0.016, false);
   }
   assert.equal(player.pitStatus, 'released');
   assert.equal(player.tyreWear, 0);
-  assert.equal(player.damage, 0);
-  assert.deepEqual(player.partDamage, { frontWing: 0, suspension: 0, steering: 0 });
+  assert.ok(player.damage > 0, 'Structural damage should remain after pit service');
+  assert.deepEqual(player.partDamage, { frontWing: 0, suspension: 0.4, steering: 0.5 });
   assert.equal(player.compound, 'gravel_knobby');
 
   // Missed pit entry guidance check

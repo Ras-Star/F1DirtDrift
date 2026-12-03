@@ -4,12 +4,13 @@ import type { RaceHudSnapshot } from '../types/game';
 interface Props {
   hud: RaceHudSnapshot;
   surfaceLabel: string;
+  touchControls: boolean;
   onShiftGear: (delta: 1 | -1) => void;
   onCyclePaceMode: () => void;
 }
 
 /** A compact instrument cluster: speed first, with gear, shift lights and energy in one sight line. */
-export function RaceTelemetry({ hud, surfaceLabel, onShiftGear, onCyclePaceMode }: Props) {
+export function RaceTelemetry({ hud, surfaceLabel, touchControls, onShiftGear, onCyclePaceMode }: Props) {
   const rally = hud.drivingMode === 'rally';
   const energy = Math.round(Math.max(0, Math.min(1, hud.ersEnergy)) * 100);
   const manual = hud.transmission === 'manual';
@@ -29,9 +30,9 @@ export function RaceTelemetry({ hud, surfaceLabel, onShiftGear, onCyclePaceMode 
           <span>KM/H</span>
         </div>
         <div className="race-dash-gear">
-          {manual && <button type="button" onClick={() => onShiftGear(-1)} aria-label="Shift down">−</button>}
+          {manual && touchControls && <button type="button" onClick={() => onShiftGear(-1)} aria-label="Shift down">−</button>}
           <div><strong>{gear}</strong><span>{manual ? 'MANUAL' : 'AUTO'}</span></div>
-          {manual && <button type="button" onClick={() => onShiftGear(1)} aria-label="Shift up">+</button>}
+          {manual && touchControls && <button type="button" onClick={() => onShiftGear(1)} aria-label="Shift up">+</button>}
         </div>
         <div className="race-dash-mode" data-testid="hud-mode-indicator">
           <strong>{rally ? 'RALLY' : 'FORMULA'}</strong>

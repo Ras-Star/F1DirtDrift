@@ -11,7 +11,7 @@ import {
   projectOntoPit,
   terrainHeightAt,
 } from '../sim/trackMath';
-import { SurfaceType } from '../types/game';
+import { SessionLight, SurfaceType } from '../types/game';
 import {
   createBrakingBoardTexture,
   createPitSignTexture,
@@ -28,21 +28,22 @@ export interface TrackSceneObjects {
   pitBoxHighlight: THREE.Mesh;
   racingLineMesh: THREE.Mesh;
   floodlightPools: THREE.PointLight[];
-  setAtmosphereMood: (isRain: boolean) => void;
+  setAtmosphereMood: (wetness: number, raining: boolean, sunset: number, darkness: number, venueLight: boolean) => void;
   dispose: () => void;
 }
 
 export function buildTrackScene(
   track: CompiledTrack,
   textures: ProceduralTextureSet,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  light: SessionLight = 'venue'
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
   const samples = track.samples;
   const n = samples.length;
-  const isNight = track.spec.lighting === 'floodlit_night';
+  const isNight = light === 'night' || (light === 'venue' && track.spec.lighting === 'floodlit_night');
 
   const isClearOfPit = (x: number, z: number, minDist = 6.8): boolean =>
     projectOntoPit(track, x, z).distance > minDist;
@@ -53,6 +54,9 @@ export function buildTrackScene(
   const skyColors = new Float32Array(skyPos.count * 3);
   const topCol = new THREE.Color(track.spec.skyTopColor);
   const horizonCol = new THREE.Color(track.spec.skyHorizonColor);
+  const moodTop = new THREE.Color();
+  const moodHorizon = new THREE.Color();
+  const tint = new THREE.Color();
   const tmpCol = new THREE.Color();
   for (let i = 0; i < skyPos.count; i++) {
     const py = skyPos.getY(i);
@@ -1055,8 +1059,62 @@ export function buildTrackScene(
   }
 
   // 12. Venue-Specific Scenic Landmarks
+  if (track.spec.id === 'ngong_ridge') {
+    const mastGeometry = new THREE.CylinderGeometry(0.35, 0.9, 22, 8);
+    const bladeGeometry = new THREE.BoxGeometry(0.55, 9.4, 0.24);
+    const hubGeometry = new THREE.SphereGeometry(1.1, 10, 6);
+    const paint = new THREE.MeshStandardMaterial({ color: 0xe8eeeb, roughness: 0.71 });
+    const bladePaint = new THREE.MeshStandardMaterial({ color: 0xcad7dd, roughness: 0.75 });
+    for (const [index, fraction] of [0.39, 0.46, 0.53, 0.6, 0.66].entries()) {
+      const point = getInterpolatedTrackPoint(track, fraction);
+      const x = point.x + point.rx * 43;
+      const z = point.z + point.rz * 43;
+      const y = terrainHeightAt(track, x, z);
+      const turbine = new THREE.Group();
+      turbine.position.set(x, y, z);
+      turbine.rotation.y = 0.55;
+      const mast = new THREE.Mesh(mastGeometry, paint);
+      mast.position.y = 11;
+      const rotor = new THREE.Group();
+      rotor.position.set(0, 21, 0.9);
+      rotor.rotation.z = index * 0.42;
+      rotor.add(new THREE.Mesh(hubGeometry, paint));
+      for (let blade = 0; blade < 3; blade++) {
+        const arm = new THREE.Group();
+        arm.rotation.z = blade * Math.PI * 2 / 3;
+        const mesh = new THREE.Mesh(bladeGeometry, bladePaint);
+        mesh.position.y = 5.5;
+        arm.add(mesh);
+        rotor.add(arm);
+      }
+      turbine.add(mast, rotor);
+      group.add(turbine);
+    }
+    disposables.push(mastGeometry, bladeGeometry, hubGeometry, paint, bladePaint);
+  } else if (track.spec.id === 'maputo_harbor') {
+    const geometry = new THREE.BoxGeometry(11.8, 2.7, 2.5);
+    const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.14 });
+    const containers = new THREE.InstancedMesh(geometry, material, 30);
+    const dummy = new THREE.Object3D();
+    const containerColors = [0x27495a, 0x963d29, 0x3e6b60, 0xa67929, 0x6e7a88];
+    for (let i = 0; i < containers.count; i++) {
+      const row = Math.floor(i / 6);
+      const point = getInterpolatedTrackPoint(track, 0.22 + row * 0.027);
+      const lateral = point.width * 0.5 + 17 + Math.floor((i % 6) / 2) * 3.2;
+      const x = point.x - point.rx * lateral;
+      const z = point.z - point.rz * lateral;
+      dummy.position.set(x, terrainHeightAt(track, x, z) + 1.35 + (i % 2) * 2.7, z);
+      dummy.rotation.y = point.yaw + Math.PI / 2;
+      dummy.updateMatrix();
+      containers.setMatrixAt(i, dummy.matrix);
+      containers.setColorAt(i, tint.setHex(containerColors[(i + row) % containerColors.length]));
+    }
+    containers.computeBoundingSphere();
+    group.add(containers);
+    disposables.push(geometry, material);
+  }
   const floodlightPools: THREE.PointLight[] = [];
-  if (isNight) {
+  if (isNight || light === 'cycle') {
     const towerPoleGeo = new THREE.CylinderGeometry(0.25, 0.4, 16, 8);
     const towerHeadGeo = new THREE.BoxGeometry(3.2, 1.1, 0.8);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
@@ -1327,23 +1385,40 @@ export function buildTrackScene(
     pitBoxHighlight,
     racingLineMesh,
     floodlightPools,
-    setAtmosphereMood: (isRain: boolean) => {
-      // Match the visible surface to its wet-weather handling, without rebuilding the circuit.
-      surfaceMaterials.asphalt.roughness = isRain ? 0.28 : 0.72;
-      surfaceMaterials.dirt.roughness = isRain ? 0.68 : 0.92;
-      surfaceMaterials.gravel.roughness = isRain ? 0.76 : 0.95;
-      surfaceMaterials.mud.roughness = isRain ? 0.18 : 0.34;
+    setAtmosphereMood: (wetness, raining, sunset, darkness, venueLight) => {
+      surfaceMaterials.asphalt.roughness = THREE.MathUtils.lerp(0.72, 0.26, wetness);
+      surfaceMaterials.dirt.roughness = THREE.MathUtils.lerp(0.92, 0.68, wetness);
+      surfaceMaterials.gravel.roughness = THREE.MathUtils.lerp(0.95, 0.76, wetness);
+      surfaceMaterials.mud.roughness = THREE.MathUtils.lerp(0.34, 0.18, wetness);
       for (const surface of surfaceTypes) {
-        surfaceMaterials[surface].color.setHex(isRain ? 0xb9c2ce : 0xffffff);
+        surfaceMaterials[surface].color.setHex(0xffffff).lerp(tint.setHex(0xb9c2ce), wetness);
       }
-      pitMat.roughness = isRain ? 0.3 : 0.72;
-      puddleMat.opacity = isRain ? 0.86 : 0.58;
-      if (isRain && !isNight) {
-        skyMat.color.setHex(0x8899aa);
-        celestialMat.opacity = 0.18;
-      } else {
-        skyMat.color.setHex(0xffffff);
-        celestialMat.opacity = isNight ? 0.85 : 0.92;
+      pitMat.roughness = THREE.MathUtils.lerp(0.72, 0.3, wetness);
+      puddleMat.opacity = THREE.MathUtils.lerp(0.58, 0.86, wetness);
+      moodTop.copy(topCol);
+      moodHorizon.copy(horizonCol);
+      if (!venueLight && track.spec.lighting === 'floodlit_night') {
+        moodTop.setHex(0x376ab4);
+        moodHorizon.setHex(0xe0d4b8);
+      }
+      moodTop.lerp(tint.setHex(0x445184), sunset).lerp(tint.setHex(0x071326), darkness);
+      moodHorizon.lerp(tint.setHex(0xf1a26f), sunset).lerp(tint.setHex(0x263b60), darkness);
+      if (raining) {
+        moodTop.lerp(tint.setHex(0x6d7f96), 0.58 * (1 - darkness * 0.7));
+        moodHorizon.lerp(tint.setHex(0xb1bec4), 0.6 * (1 - darkness * 0.7));
+      }
+      for (let i = 0; i < skyPos.count; i++) {
+        const t = Math.max(0, Math.min(1, (skyPos.getY(i) + 25) / 520));
+        tmpCol.copy(moodHorizon).lerp(moodTop, Math.pow(t, 0.72)).toArray(skyColors, i * 3);
+      }
+      skyGeo.attributes.color.needsUpdate = true;
+      celestialMat.opacity = raining ? 0.16 : 0.86;
+      celestialMat.color.setHex(0xffedb1).lerp(tint.setHex(0xffa163), sunset).lerp(tint.setHex(0xd3e5ff), darkness);
+      celestial.position.y = 230 - sunset * 158 - darkness * 20;
+      celestial.lookAt(0, 0, 0);
+      for (const floodlight of floodlightPools) {
+        floodlight.visible = darkness > 0.3;
+        floodlight.intensity = (isSoftwareGl ? 18 : 26) * darkness;
       }
     },
     dispose: () => {
