@@ -19,9 +19,10 @@ import {
 } from 'lucide-react';
 import { getCarById } from '../data/cars';
 import { DriverProfile } from './DriverProfile';
+import { nextChampionshipEvent } from '../sim/championship';
 import { getTrackById, TRACKS } from '../data/tracks';
 import { RaceMode, SaveData, TutorialLesson } from '../types/game';
-import { requestLandscapeFullscreen, useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
+import { useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
 
 interface HomeMenuProps {
   save: SaveData;
@@ -35,6 +36,7 @@ interface HomeMenuProps {
   onContinueChampionship: () => void;
   onStartPractice: (lesson: TutorialLesson) => void;
   onOpenGarage: () => void;
+  onOpenRewards: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
   onOpenDriveSync: () => void;
@@ -52,6 +54,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
   onContinueChampionship,
   onStartPractice,
   onOpenGarage,
+  onOpenRewards,
   onOpenShop,
   onOpenSettings,
   onOpenDriveSync,
@@ -73,10 +76,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
   const lastSetup = save.lastRaceSetup;
   const lastTrack = getTrackById(lastSetup.trackId);
   const lastCar = getCarById(lastSetup.carId);
-  const hasSavedChamp = Boolean(
-    save.activeChampionship?.active &&
-      (save.activeChampionship?.roundIndex ?? 0) < (save.activeChampionship?.trackIds.length ?? 5)
-  );
+  const nextChampionship = save.activeChampionship && nextChampionshipEvent(save.activeChampionship);
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4 md:p-8 safe-area-inset bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-[#0B0F14]/25 overflow-y-auto touch-pan-y">
@@ -227,7 +227,6 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               type="button"
               data-start="true"
               onClick={() => {
-                void requestLandscapeFullscreen();
                 onQuickLaunchNow();
               }}
               className="flex-1 min-w-[120px] flex items-center justify-center gap-1.5 px-3 sm:px-4 md:px-5 py-2 sm:py-2.5 md:py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase tracking-wider text-xs sm:text-sm rounded cursor-pointer transition-colors"
@@ -244,17 +243,16 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               Event Setup
             </button>
           </div>
-          {hasSavedChamp && save.activeChampionship && (
+          {nextChampionship && (
             <button
               type="button"
               onClick={() => {
-                void requestLandscapeFullscreen();
                 onContinueChampionship();
               }}
               className="mt-2.5 w-full flex items-center justify-between px-3.5 py-2 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-200 text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               <span>
-                Resume Championship · Round {save.activeChampionship.roundIndex + 1}/{save.activeChampionship.trackIds.length}
+                Resume Championship · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
               </span>
               <Play className="w-3.5 h-3.5 text-sky-400" />
             </button>
@@ -335,6 +333,13 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               <div className="font-display text-xs sm:text-sm md:text-lg font-bold uppercase text-white leading-tight">3D Garage</div>
               <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">Inspect &amp; Equip</div>
             </div>
+          </button>
+
+          <button type="button" onClick={onOpenRewards}
+            className="flex min-h-[64px] flex-col justify-between rounded-lg border border-amber-400/50 bg-amber-950/80 p-2.5 text-left hover:bg-amber-950 sm:p-3 md:min-h-[100px] md:p-4">
+            <Award className="w-5 h-5 text-amber-300" />
+            <div><div className="font-display text-sm font-bold uppercase text-white md:text-lg">Rally Rewards</div>
+              <div className="text-xs text-amber-100/80">Earn cars &amp; works liveries</div></div>
           </button>
 
           <button

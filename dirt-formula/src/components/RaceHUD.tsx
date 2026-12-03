@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import { COMPOUND_SPECS } from '../data/cars';
 import { RaceTelemetry } from './RaceTelemetry';
+import { TouchShifterSelector } from './TouchShifterSelector';
+import { MobileShiftRail } from './MobileShiftRail';
+import { formatRaceTime as formatLapTime } from '../sim/raceTiming';
 import { RaceTimingTower } from './RaceTimingTower';
 import { KeyboardControls } from './KeyboardControls';
 import { useTouchDrivingLayout } from '../pwa/useTouchDrivingLayout';
@@ -61,6 +64,8 @@ interface RaceHUDProps {
   onSetCamera: (mode: CameraMode) => void;
   onTogglePause: () => void;
   onResume: () => void;
+  onFullscreen?: () => void;
+  fullscreenNotice?: string;
   onRestart: () => void;
   onExitToMenu: () => void;
   onRequestPit: (compound: TyreCompound) => void;
@@ -69,13 +74,6 @@ interface RaceHUDProps {
   onSkipIntro: () => void;
   onFinishTimeTrialEarly: () => void;
   onFinishFreeRun: () => void;
-}
-
-function formatLapTime(ms: number): string {
-  const centiseconds = Math.floor(Math.max(0, ms) / 10);
-  const minutes = Math.floor(centiseconds / 6000);
-  const seconds = String(Math.floor(centiseconds / 100) % 60).padStart(2, '0');
-  return `${minutes}:${seconds}.${String(centiseconds % 100).padStart(2, '0')}`;
 }
 
 function formatKeyCodeShort(code: string): string {
@@ -121,6 +119,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onSetCamera,
   onTogglePause,
   onResume,
+  onFullscreen,
+  fullscreenNotice,
   onRestart,
   onExitToMenu,
   onRequestPit,
@@ -318,7 +318,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
               {hud.bestLapMs !== null && !hud.practiceTelemetry?.active && (
                 <div className="font-mono-num text-[10px] md:text-[11px] text-sky-400">
-                  BEST {formatLapTime(hud.bestLapMs)}
+                  <span className="block">BEST {formatLapTime(hud.bestLapMs)}</span>
+                  <span className="block text-slate-300">LAST {formatLapTime(hud.lastLapMs)}</span>
                 </div>
               )}
             </div>
@@ -383,6 +384,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 </span>
                 <span className="text-[11px] font-mono-num text-slate-300 mt-0.5">
                   {COMPOUND_SPECS[hud.compound].short} · {wearPct}% TYRE LIFE
+                  {hud.tyreTemperatureC !== undefined && <span className="ml-1 font-mono-num text-slate-300">{hud.tyreTemperatureC}°C</span>}
                 </span>
               </div>
             )}
@@ -567,7 +569,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         )}
 
         {hud.phase === 'finished' && (
-          <div className="race-finish-banner"><Flag className="w-4 h-4" /> Chequered flag · Finalizing results</div>
+          <div className="race-finish-banner" role="status"><Flag className="w-4 h-4" /> Chequered flag · Finalizing results{hud.classificationSeconds ? ' · ' + hud.classificationSeconds + 's' : ''}</div>
         )}
 
         {hud.activeNotice && hud.pitStatus !== 'servicing' && (
@@ -602,11 +604,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       </div>
 
       {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
-      {hud.phase !== 'intro_cam' && hud.phase !== 'paused' && (
+      {hud.phase !== 'intro_cam' && hud.phase !== 'paused' && hud.phase !== 'finished' && (
         <div
           className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
           data-layout={touchControls ? 'touch' : 'keyboard'}
-          style={{ bottom: `${12 + (touchControls ? touchSettings.bottomOffset : 0)}px` }}
+          style={{ bottom: touchControls ? `calc(${12 + touchSettings.bottomOffset}px + env(safe-area-inset-bottom, 0px))` : '12px' }}
         >
           {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
           <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${touchControls ? sizeScale : ''}`}>
@@ -867,16 +869,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     {hud.speedKmh} <span className="text-[9px] text-slate-400 font-sans">KM/H</span>
                   </span>
                   <span className="w-px h-3.5 bg-slate-700" />
-                  {touchControls && hud.transmission === 'manual' && (
-                    <button
-                      type="button"
-                      onClick={() => onShiftGear(-1)}
-                      aria-label="Shift down"
-                      className="min-w-[30px] h-7 px-1.5 rounded bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-600 text-slate-100 text-[10px] font-bold cursor-pointer"
-                    >
-                      ▼Q
-                    </button>
-                  )}
                   <span
                     className={`font-display text-sm font-bold leading-none ${
                       hud.gear === 0
@@ -888,16 +880,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   >
                     {hud.gear === 0 ? 'R' : hud.gear < 0 ? 'N' : `G${hud.gear}`}
                   </span>
-                  {touchControls && hud.transmission === 'manual' && (
-                    <button
-                      type="button"
-                      onClick={() => onShiftGear(1)}
-                      aria-label="Shift up"
-                      className="min-w-[30px] h-7 px-1.5 rounded bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-600 text-slate-100 text-[10px] font-bold cursor-pointer"
-                    >
-                      ▲E
-                    </button>
-                  )}
                   <span className="w-px h-3.5 bg-slate-700" />
                   <div
                     data-testid="hud-mode-indicator"
@@ -927,7 +909,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   </div>
                 </div>
               ) : (
-                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} onShiftGear={onShiftGear} onCyclePaceMode={onCyclePaceMode} touchControls={touchControls} />
+                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} onCyclePaceMode={onCyclePaceMode} />
               )}
             </div>
           ) : (
@@ -948,28 +930,13 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             </div>
           )}
 
-          {/* Right-Thumb Pedals + Stacked Mode Toggle & Handbrake */}
+          {/* Right-thumb controls: independent shift rail and pedals. */}
           {touchControls ? (
-          <div className={`race-controls-right flex items-end gap-1.5 sm:gap-2 pointer-events-auto origin-bottom-right ${sizeScale}`}>
+          <div className={`race-controls-right relative flex items-end gap-1.5 sm:gap-2 pointer-events-auto origin-bottom-right ${sizeScale}`}>
+            <MobileShiftRail mode={hud.drivingMode} manual={hud.transmission === 'manual'} gear={hud.gear}
+              shifterStyle={touchSettings.shifterStyle}
+              onMode={onToggleDrivingMode} onShift={onShiftGear} />
             <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                data-testid="hud-mode-toggle"
-                aria-label={`Switch driving mode (current ${hud.drivingMode})`}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  onToggleDrivingMode();
-                }}
-                className={`w-15 sm:w-16 h-11 rounded-xl border font-display font-bold text-[10px] uppercase cursor-pointer touch-none flex flex-col items-center justify-center leading-tight ${
-                  isRallyMode
-                    ? 'bg-amber-500/90 border-amber-300 text-slate-950'
-                    : 'bg-sky-500/90 border-sky-300 text-slate-950'
-                }`}
-              >
-                <span>{isRallyMode ? 'R: RALLY' : 'F: FRMLA'}</span>
-                <span className="text-[8px] opacity-80">[{modeKeyLabel}]</span>
-              </button>
-
               <button
                 type="button"
                 aria-label="Handbrake"
@@ -981,7 +948,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 onPointerUp={() => onTouchInput({ handbrake: false })}
                 onPointerCancel={() => onTouchInput({ handbrake: false })}
                 onLostPointerCapture={() => onTouchInput({ handbrake: false })}
-                className="w-15 sm:w-16 h-11 rounded-xl bg-[#141B24]/90 active:bg-rose-600 border border-slate-600 text-slate-200 font-display font-bold text-xs uppercase touch-none cursor-pointer"
+                className="race-handbrake w-15 sm:w-16 h-11 rounded-xl bg-[#141B24]/90 active:bg-rose-600 border border-slate-600 text-slate-200 font-display font-bold text-xs uppercase touch-none cursor-pointer"
               >
                 HB
               </button>
@@ -998,7 +965,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               onPointerUp={() => onTouchInput({ brake: 0 })}
               onPointerCancel={() => onTouchInput({ brake: 0 })}
               onLostPointerCapture={() => onTouchInput({ brake: 0 })}
-              className="w-15 sm:w-16 h-20 rounded-xl bg-rose-950/85 active:bg-rose-600 border border-rose-500/70 text-white font-display font-bold text-xs uppercase touch-none cursor-pointer"
+              className="race-pedal-brake w-15 sm:w-16 h-20 rounded-xl bg-rose-950/85 active:bg-rose-600 border border-rose-500/70 text-white font-display font-bold text-xs uppercase touch-none cursor-pointer"
             >
               BRAKE
             </button>
@@ -1014,7 +981,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               onPointerUp={() => onTouchInput({ throttle: 0 })}
               onPointerCancel={() => onTouchInput({ throttle: 0 })}
               onLostPointerCapture={() => onTouchInput({ throttle: 0 })}
-              className="w-16 sm:w-18 h-24 rounded-xl bg-emerald-950/85 active:bg-emerald-500 active:text-slate-950 border border-emerald-500/80 text-white font-display font-bold text-xs uppercase touch-none cursor-pointer"
+              className="race-pedal-throttle w-16 sm:w-18 h-24 rounded-xl bg-emerald-950/85 active:bg-emerald-500 active:text-slate-950 border border-emerald-500/80 text-white font-display font-bold text-xs uppercase touch-none cursor-pointer"
             >
               GAS
             </button>
@@ -1052,6 +1019,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </button>
             </div>
 
+            {onFullscreen && <button type="button" onClick={onFullscreen} className="mt-3 rounded border border-slate-600 px-3 py-2 text-xs font-bold text-slate-100">Enter fullscreen</button>}
+            {fullscreenNotice && <p role="status" className="mt-2 text-xs text-slate-300">{fullscreenNotice}</p>}
             <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Left column: Camera, Steering Mode, Audio, Graphics */}
               <div className="space-y-3">
@@ -1167,6 +1136,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                       </button>
                     ))}
                   </div>
+                  <TouchShifterSelector value={touchSettings.shifterStyle} onChange={(shifterStyle) =>
+                    onUpdateSettings({ ...settings, touch: { ...settings.touch, shifterStyle } })} />
                   {touchSettings.steeringMode === 'tilt' && (
                     <div className="mt-2 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
@@ -1350,13 +1321,14 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                             key={t}
                             type="button"
                             onClick={() => onUpdateSettings({ ...settings, transmission: t })}
+                            aria-pressed={settings.transmission === t}
                             className={`py-1 rounded text-[10px] font-bold uppercase cursor-pointer ${
                               settings.transmission === t
                                 ? 'bg-amber-500 text-slate-950'
                                 : 'bg-[#161E29] text-slate-300'
                             }`}
                           >
-                            {t === 'automatic' ? 'Auto' : 'Man'}
+                            {t === 'automatic' ? 'Auto' : 'Manual'}
                           </button>
                         ))}
                       </div>

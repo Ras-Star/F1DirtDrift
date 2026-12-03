@@ -1,3 +1,4 @@
+import { freshTyreTemperature, stepTyreStint, tyreTemperatureGrip } from './tyres';
 import { COMPOUND_SPECS, getCarById } from '../data/cars';
 import {
   AssistSettings,
@@ -99,6 +100,7 @@ export interface CarPhysicsState {
   roll: number;
   suspensionBounce: number;
   grime: number; // 0..1
+  tyreTemperatureC: number;
   speed: number; // m/s signed forward
   gear: number;
   rpmRatio: number;
@@ -172,6 +174,7 @@ export function createInitialCarPhysics(
     roll: 0,
     suspensionBounce: 0,
     grime: 0,
+    tyreTemperatureC: freshTyreTemperature('hybrid_medium'),
     speed: 0,
     gear: 1,
     rpmRatio: 0.2,
@@ -590,8 +593,9 @@ export function computeEffectiveGrip(
   const wingHealth = partDamage ? Math.max(0.2, 1 - partDamage.frontWing * 0.8) : 1;
   const aeroBonus = 1 + stats.aeroDownforce * wingHealth * Math.min(0.45, (speedMs / 65) * 0.34);
 
-  // Tyre wear reduces grip up to 28%
-  const wearFactor = 1 - Math.min(0.28, tyreWear * 0.28);
+  const degradation = Math.max(0, Math.min(1, tyreWear));
+  const cliff = Math.max(0, (degradation - 0.65) / 0.35);
+  const wearFactor = 1 - degradation * 0.16 - cliff * cliff * 0.12;
 
   // Suspension damage reduces rough/loose surface mechanical grip
   const suspPenalty = partDamage && !isAsphalt ? 1 - partDamage.suspension * 0.22 : 1 - (partDamage?.suspension ?? 0) * 0.08;
@@ -742,7 +746,7 @@ export function stepCarPhysics(
     totalSpeed,
     partDamage,
     wetness
-  );
+  ) * tyreTemperatureGrip(compound, car.tyreTemperatureC);
   // Subtle real electronic diff/suspension & drivetrain balance without breaking gameplay:
   // 4WD gives slight loose-surface traction confidence; 2WD gives nimble turn-in & slight top-end aero efficiency
   const is4wd = car.drivetrain === '4wd';
@@ -1047,10 +1051,13 @@ export function stepCarPhysics(
     addRutWear(track, finalProj.sampleIndex, finalProj.lateralOffset, finalProj.halfWidth, dt * (usefulDrift ? 0.018 : 0.004));
   }
 
-  const paceWearMult = car.paceMode === 'eco' ? 0.8 : car.paceMode === 'overtake' ? 1.15 : 1.0;
-  const wearBase = COMPOUND_SPECS[compound].wearRate * surfProf.wearMult * paceWearMult;
-  const slipWear = usefulDrift ? 2.1 : 1.0;
-  const wearDelta = (finalTotalSpeed / 55) * wearBase * slipWear * dt;
+  const tyres = stepTyreStint({
+    compound, surface: effectiveSurface, abrasiveness: surfProf.wearMult, paceMode: car.paceMode,
+    temperatureC: car.tyreTemperatureC, wetness, speedMs: finalTotalSpeed,
+    slipAngle, brakeDemand: input.brake, dt,
+  });
+  car.tyreTemperatureC = tyres.temperatureC;
+  const wearDelta = tyres.wearDelta;
 
   return { wearDelta, barrierEvents, newDamage: nextDamage };
 }

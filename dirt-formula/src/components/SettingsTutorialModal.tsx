@@ -1,3 +1,4 @@
+import { TouchShifterSelector } from './TouchShifterSelector';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Cloud, Compass, Download, Play } from 'lucide-react';
 import { useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
@@ -469,6 +470,8 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
                   ))}
                 </div>
               </div>
+
+              <TouchShifterSelector value={settings.touch.shifterStyle} onChange={(shifterStyle) => updateTouch({ shifterStyle })} />
 
               {settings.touch.steeringMode === 'tilt' && (
                 <div className="p-3 rounded bg-[#0E141D] border border-slate-700/80 space-y-2.5">

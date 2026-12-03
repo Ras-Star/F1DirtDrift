@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Lock, ShoppingBag, Wrench } from 'lucide-react';
+import { ArrowLeft, Check, Gift, Lock, ShoppingBag, Wrench } from 'lucide-react';
 import {
   CARS,
   LIVERIES,
   UPGRADES,
   computeEffectiveCarStats,
   getCarById,
+  getLiveryById,
 } from '../data/cars';
 import { getEquippedForCar, rallyGiftProgress } from '../storage/saveSystem';
 import {
@@ -23,7 +24,7 @@ interface PurchaseOutcome {
 }
 
 interface GarageShopViewProps {
-  initialTab: 'garage' | 'shop';
+  initialTab: 'garage' | 'shop' | 'rewards';
   save: SaveData;
   onPreviewCar: (carId: string, liveryId: string, equipped?: EquippedSetup) => void;
   onSelectCar: (carId: string) => void;
@@ -58,7 +59,9 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
   onEquipUpgrade,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'garage' | 'shop'>(initialTab);
+  const [tab, setTab] = useState(initialTab);
+  const rewards = CARS.filter((car) => car.giftGoal);
+  const [rewardId, setRewardId] = useState(rewards[0].id);
   const [inspectCarId, setInspectCarId] = useState<string>(save.selectedCarId);
   const [hoveredUpgrade, setHoveredUpgrade] = useState<UpgradeSpec | null>(null);
   const [shopFilter, setShopFilter] = useState<'all' | 'cars' | 'upgrades' | 'liveries'>('all');
@@ -69,11 +72,18 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
   const [previewLiveryId, setPreviewLiveryId] = useState<string>(equipped.liveryId);
 
   useEffect(() => {
+    if (tab === 'rewards') {
+      const reward = getCarById(rewardId);
+      onPreviewCar(reward.id, reward.defaultLiveryId, getEquippedForCar(save, reward.id));
+      return;
+    }
     const eq = getEquippedForCar(save, inspectCarId);
     setPreviewLiveryId(eq.liveryId);
     onPreviewCar(inspectCarId, eq.liveryId, eq);
   }, [
     inspectCarId,
+    tab,
+    rewardId,
     equipped.liveryId,
     equipped.tyresUpgradeId,
     equipped.suspensionUpgradeId,
@@ -104,6 +114,47 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
   const isCarOwned = save.ownedCarIds.includes(inspectCarId);
   const inspectedGift = rallyGiftProgress(save, carSpec);
   const isSelected = save.selectedCarId === inspectCarId;
+
+  if (tab === 'rewards') {
+    const earned = rewards.filter((car) => save.ownedCarIds.includes(car.id)).length;
+    return (
+      <section className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none overflow-hidden safe-area-inset" aria-label="Rally Rewards">
+        <header className="mx-3 mt-3 flex flex-wrap items-center gap-2 sm:mx-6 sm:mt-6">
+          <button className="pointer-events-auto rounded border border-slate-600 bg-slate-950/90 px-3 py-2 text-xs font-bold" onClick={onBack}>← Paddock</button>
+          <button className="pointer-events-auto rounded border border-slate-600 bg-slate-950/90 px-3 py-2 text-xs font-bold" onClick={() => setTab('garage')}>3D Garage</button>
+          <h2 className="ml-auto flex items-center gap-2 rounded bg-slate-950/90 px-3 py-2 text-sm font-bold text-amber-300"><Gift size={16} /> Rally Rewards · {earned}/{rewards.length}</h2>
+        </header>
+        <div className="pointer-events-auto max-h-[50dvh] overflow-y-auto touch-pan-y bg-slate-950/90 px-3 pb-3 pt-2 backdrop-blur sm:mx-auto sm:mb-5 sm:max-w-4xl sm:rounded-xl sm:border sm:border-slate-700 sm:p-4">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {rewards.map((car) => {
+              const owned = save.ownedCarIds.includes(car.id);
+              const progress = rallyGiftProgress(save, car)!;
+              const livery = getLiveryById(car.defaultLiveryId);
+              return (
+                <article key={car.id} className={car.id === rewardId ? 'rounded-lg border border-amber-400 bg-slate-900 p-3' : 'rounded-lg border border-slate-700 bg-slate-900 p-3'}>
+                  <button className="w-full text-left" onClick={() => setRewardId(car.id)} aria-pressed={car.id === rewardId}>
+                    <span className="flex items-center justify-between gap-2 text-sm font-display font-bold text-white">{car.name} {owned ? <Check size={16} /> : <Lock size={15} />}</span>
+                    <span className="mt-1 flex items-center gap-1.5 text-xs text-slate-300">
+                      {[livery.primary, livery.secondary, livery.accent].map((color) => <span key={color} className="size-3 rounded-full border border-white/30" style={{ backgroundColor: color }} />)}
+                      {livery.name} · #{livery.number}
+                    </span>
+                  </button>
+                  <p className="mt-2 text-xs text-slate-300">{owned ? car.specialty : progress.count + '/' + progress.target + ' ' + progress.label}</p>
+                  {owned ? (
+                    <button className="mt-2 rounded bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 disabled:bg-slate-700 disabled:text-slate-300" disabled={save.selectedCarId === car.id && save.equippedByCar[car.id]?.liveryId === livery.id}
+                      onClick={() => { setRewardId(car.id); onSelectCar(car.id); onEquipLivery(car.id, livery.id); }}>
+                      {save.selectedCarId === car.id && save.equippedByCar[car.id]?.liveryId === livery.id ? 'Equipped' : 'Equip car & livery'}
+                    </button>
+                  ) : <progress aria-label={car.name + ' unlock progress'} value={progress.count} max={progress.target} className="mt-2 block h-1.5 w-full accent-amber-400" />}
+                </article>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Preview either car. Earn the car and its works livery together with penalty-free podiums in Quick Race or Championship.</p>
+        </div>
+      </section>
+    );
+  }
 
   const statRows: Array<{ label: string; key: keyof CarBaseStats; max: number }> = [
     { label: 'Top Speed', key: 'topSpeed', max: 76 },
@@ -149,6 +200,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
               <ShoppingBag className="w-3.5 h-3.5" />
               Shop
             </button>
+            <button type="button" onClick={() => setTab('rewards')} className="flex items-center gap-1 rounded px-2 text-xs font-bold uppercase text-amber-300 hover:text-amber-100"><Gift size={14} /> Rally Rewards</button>
           </div>
         </div>
 
@@ -613,10 +665,9 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {(shopFilter === 'all' || shopFilter === 'cars') &&
-                  CARS.filter((c) => c.price > 0 || c.giftGoal).map((c) => {
+                  CARS.filter((c) => c.price > 0).map((c) => {
                     const owned = save.ownedCarIds.includes(c.id);
                     const lockedWins = save.totalWins < c.unlockWins;
-                    const gift = rallyGiftProgress(save, c);
                     return (
                       <div
                         key={c.id}
@@ -636,10 +687,6 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
                         {owned ? (
                           <span className="flex items-center gap-1 text-xs font-bold text-emerald-400 whitespace-nowrap shrink-0">
                             <Check className="w-3.5 h-3.5" /> Owned
-                          </span>
-                        ) : gift ? (
-                          <span className="max-w-30 text-right text-xs text-amber-300">
-                            {gift.count}/{gift.target} {gift.label}
                           </span>
                         ) : (
                           <button

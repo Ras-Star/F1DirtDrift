@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { CHAMPIONSHIP_AI } from '../sim/championship';
+import type { ChampionshipStanding } from '../types/game';
 import { AI_RIVAL_PROFILES, computeEffectiveCarStats, getCarById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { soundEngine } from '../audio/soundEngine';
@@ -70,8 +72,10 @@ import {
 import { buildDirtFormulaCar, CarMeshRig, disposeCarRig, updateCarRigAnimation } from './carBuilder';
 import { createProceduralTextureSet, ProceduralTextureSet } from './proceduralTextures';
 import { buildTrackScene, TrackSceneObjects } from './trackBuilder';
+import { buildPodiumScene } from './podiumBuilder';
 import { disposeResources } from './disposeResources';
 
+const CLASSIFICATION_WINDOW_MS = 12_000;
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
@@ -97,6 +101,7 @@ export interface EngineRaceLaunchConfig {
   trackId: string;
   carId: string;
   driverName?: string;
+  championshipGrid?: ChampionshipStanding[];
   equipped: EquippedSetup;
   laps: number;
   difficulty: Difficulty;
@@ -123,7 +128,9 @@ export class RaceEngine {
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
 
-  private activeMode: 'menu_flyover' | 'garage' | 'race' = 'menu_flyover';
+  private activeMode: 'menu_flyover' | 'garage' | 'race' | 'podium' = 'menu_flyover';
+  private podium: ReturnType<typeof buildPodiumScene> | null = null;
+  private podiumStarted = 0;
   private settings: GameSettings;
 
   // Scene objects
@@ -144,6 +151,7 @@ export class RaceEngine {
   private physicsCars: CarPhysicsState[] = [];
   private racePhase: RacePhase = 'intro_cam';
   private phaseBeforePause: RacePhase = 'racing';
+  private orientationBlocked = false;
   private introCamTimer = 0;
   private playerFinishMs: number | null = null;
   private resultsSent = false;
@@ -398,6 +406,8 @@ export class RaceEngine {
 
   private attachEvents(): void {
     window.addEventListener('resize', this.handleResize);
+    window.visualViewport?.addEventListener('resize', this.handleResize);
+    document.addEventListener('fullscreenchange', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
@@ -631,8 +641,13 @@ export class RaceEngine {
     this.onCameraChange?.(mode);
   }
 
+  public setOrientationBlocked(blocked: boolean): void {
+    this.orientationBlocked = blocked;
+    if (blocked) this.setPaused(true);
+  }
+
   public setPaused(paused: boolean): void {
-    if (this.activeMode !== 'race') return;
+    if (this.activeMode !== 'race' || (!paused && this.orientationBlocked)) return;
     if (paused && this.racePhase !== 'finished' && this.racePhase !== 'paused') {
       this.accumulator = 0;
       this.phaseBeforePause = this.racePhase;
@@ -869,6 +884,11 @@ export class RaceEngine {
   }
 
   private clearActiveSceneContent(): void {
+    if (this.podium) {
+      this.scene.remove(this.podium.group);
+      disposeResources(this.podium.group);
+      this.podium = null;
+    }
     this.playerFinishMs = null;
     this.resultsSent = false;
     this.raceTiming = null;
@@ -923,6 +943,45 @@ export class RaceEngine {
     }
     this.dustCursor = 0;
     this.skidCursor = 0;
+  }
+
+  public enterPodium(summary: RaceResultSummary): void {
+    const rows = summary.classification.filter((row) => row.finished && row.classified !== false && row.position <= 3);
+    if (!rows.length) return;
+    const liveries = new Map(this.rules?.racers.map((racer) => [racer.id, racer.liveryId]));
+    this.clearActiveSceneContent();
+    this.activeMode = 'podium';
+    this.podium = buildPodiumScene(rows, liveries);
+    this.podiumStarted = this.elapsedTotal;
+    this.scene.add(this.podium.group);
+    this.scene.background = new THREE.Color('#08111e');
+    this.scene.fog = null;
+    this.hemiLight.color.setHex(0xc8dcff);
+    this.hemiLight.groundColor.setHex(0x384158);
+    this.hemiLight.intensity = 1.58;
+    this.keyLight.color.setHex(0xffebc6);
+    this.keyLight.position.set(4, 9, 8);
+    this.keyLight.target.position.set(0, 1, 0);
+    this.keyLight.intensity = 2.7;
+    this.rimLight.color.setHex(0x67cdfb);
+    this.rimLight.intensity = 1.3;
+    this.camera.near = 0.1;
+    this.camera.fov = 44;
+    this.updatePodium();
+    if (!this.contextLost && !this.disposed) this.renderer.render(this.scene, this.camera);
+    soundEngine.playCrowdCheer();
+  }
+
+  private updatePodium(): void {
+    if (!this.podium) return;
+    const time = this.settings.reducedMotion ? 0 : this.elapsedTotal - this.podiumStarted;
+    const distance = Math.max(11.0, 11.3 / Math.max(0.67, this.camera.aspect));
+    this.camera.position.set(Math.sin(time * 0.46) * 0.88, 3.95, distance);
+    this.camera.lookAt(0, 1.8, 0);
+    this.camera.updateProjectionMatrix();
+    this.podium.raisedArms.forEach((arm, index) => {
+      arm.rotation.z = arm.userData.restAngle + Math.sin(time * 6 - index) * Math.min(time, 1) * 0.12;
+    });
   }
 
   private applyTrackAtmosphere(
@@ -1184,7 +1243,8 @@ export class RaceEngine {
       this.resolvedWeather,
       config.tutorialLesson,
       config.startingCompound,
-      config.driverName
+      config.driverName,
+      config.championshipGrid
     );
     const playerPhysInit = physicsCars.find((c) => c.isPlayer);
     if (playerPhysInit) {
@@ -1206,7 +1266,8 @@ export class RaceEngine {
         this.textures,
         false,
         racer.isPlayer ? config.equipped : undefined,
-        racer.isPlayer
+        racer.isPlayer,
+        config.championshipGrid?.find((driver) => driver.racerId === racer.id)?.raceNumber
       );
       this.scene.add(rig.root);
       this.carRigs.set(racer.id, rig);
@@ -1307,8 +1368,10 @@ export class RaceEngine {
       this.updateMenuFlyover(wallDt);
     } else if (this.activeMode === 'garage') {
       this.updateGarageShowroom(wallDt);
-    } else if (this.activeMode === 'race') {
+    } else if (this.activeMode === 'race' && !this.orientationBlocked) {
       this.updateRaceFrame(wallDt, now);
+    } else if (this.activeMode === 'podium') {
+      this.updatePodium();
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1493,7 +1556,10 @@ export class RaceEngine {
       return;
     }
 
-    this.accumulator = advanceSimulation(this.accumulator, dt, (step) => this.stepSimulation(step));
+    this.accumulator = advanceSimulation(this.accumulator, dt, (step) => {
+      if (this.activeMode === 'race') this.stepSimulation(step);
+    });
+    if (this.activeMode !== 'race') return;
 
     // Indicator blink cadence (0.42s) + automatic right blinker when boxing for pit lane
     const playerPhysForInd = this.physicsCars.find((c) => c.isPlayer);
@@ -1584,10 +1650,10 @@ export class RaceEngine {
           }
           phys.pitLimiterActive = phys.inPitLane || (this.pitRequested && phys.inPitCorridor);
         } else {
-          const aiProfile = AI_RIVAL_PROFILES.find((a) => a.id === racer.id);
+          const aiProfile = CHAMPIONSHIP_AI.find((a) => a.id === racer.id);
           const wantsWet = wetness > 0.6 && racer.compound !== 'wet_tread';
           const wantsDry = wetness < 0.2 && rules.weather === 'clear' && racer.compound === 'wet_tread';
-          const worn = racer.tyreWear > 0.48 + (phys.aiSeed % 4) * 0.045;
+          const worn = racer.tyreWear > 0.61 + (phys.aiSeed % 4) * 0.036;
           const needsPit = !racer.finished && racer.lap < rules.totalLaps &&
             (wantsWet || wantsDry || worn || racer.partDamage.frontWing > 0.42);
           if (needsPit && racer.pitStatus === 'on_track') {
@@ -1923,7 +1989,7 @@ export class RaceEngine {
     if (this.playerFinishMs !== null) {
       const elapsed = rules.raceElapsedMs - this.playerFinishMs;
       const remaining = rules.racers.filter(racer => !racer.finished).length;
-      if (elapsed >= 12000 || (remaining === 0 && elapsed >= 1400)) {
+      if (elapsed >= CLASSIFICATION_WINDOW_MS || (remaining === 0 && elapsed >= 1400)) {
         this.resultsSent = true;
         soundEngine.silenceLooping();
         this.onRaceFinished?.(buildRaceSummary(
@@ -2151,8 +2217,21 @@ export class RaceEngine {
       }
     });
 
-    const anyServicing = this.rules.racers.some((r) => r.pitStatus === 'servicing');
-    const player = this.rules.racers.find((r) => r.isPlayer);
+    const servicing = this.rules.racers.find((r) => r.pitStatus === 'servicing');
+    const serviceTime = servicing ? servicing.pitServiceDuration - servicing.pitTimer : 0;
+    const busy = Boolean(servicing);
+    this.trackScene.pitReleaseLamp.material.color.setHex(busy ? 0xf43f45 : 0x52ec81);
+    this.trackScene.pitCrew.forEach((member, index) => {
+      const side = index % 2 === 0 ? -1 : 1;
+      const axle = index < 2 ? -1.35 : 1.35;
+      const entry = busy ? Math.min(serviceTime * 3.5, (servicing?.pitTimer ?? 0) * 3.5, 1) : 0;
+      const working = this.settings.reducedMotion ? entry : entry * (0.85 + 0.15 * Math.sin(serviceTime * 16 + index));
+      member.position.x = THREE.MathUtils.lerp(-4.7, side * 1.42, entry);
+      member.position.y = 0.06 - working * 0.29;
+      member.position.z = THREE.MathUtils.lerp(-3.2 + index * 2.1, axle, entry);
+      member.rotation.y = busy ? (side < 0 ? 0 : Math.PI) : Math.PI / 2;
+      member.rotation.z = side * 0.24 * working;
+    });
     const playerPhys = this.physicsCars.find((c) => c.isPlayer);
 
     // Animate pit box highlight pulse when pit stop requested or in corridor
@@ -2172,16 +2251,7 @@ export class RaceEngine {
           0.05 +
           Math.abs(Math.sin(this.elapsedTotal * 5 + idx)) * 0.18;
       });
-      const crewBaseY = this.compiledTrack?.pitBoxPos.y ?? 0;
-      this.trackScene.pitCrew.forEach((member, idx) => {
-        if (anyServicing) {
-          member.position.y = crewBaseY + Math.abs(Math.sin(this.elapsedTotal * 12 + idx)) * 0.16;
-        } else {
-          member.position.y =
-            crewBaseY +
-            (player?.pitStatus === 'requested' ? Math.abs(Math.sin(this.elapsedTotal * 4 + idx)) * 0.06 : 0);
-        }
-      });
+
     }
     void dt;
   }
@@ -2408,7 +2478,7 @@ export class RaceEngine {
     const recommendedPitNow =
       this.launchConfig.mode !== 'time_trial' &&
       this.launchConfig.mode !== 'tutorial' &&
-      (player.tyreWear > 0.46 || player.partDamage.frontWing > 0.3 ||
+      (player.tyreWear > 0.60 || player.partDamage.frontWing > 0.3 ||
         ((this.conditions?.wetness ?? 0) > 0.58 && player.compound !== 'wet_tread') ||
         ((this.conditions?.wetness ?? 0) < 0.18 && this.resolvedWeather === 'clear' && player.compound === 'wet_tread'));
 
@@ -2448,7 +2518,10 @@ export class RaceEngine {
       transmission: this.settings.transmission,
       drivetrain: this.settings.drivetrain,
       elapsedMs: this.rules.raceElapsedMs,
-      currentLapMs: Math.max(0, this.rules.raceElapsedMs - player.currentLapStartMs),
+      classificationSeconds: this.playerFinishMs === null ? undefined :
+        Math.max(0, Math.ceil((CLASSIFICATION_WINDOW_MS - this.rules.raceElapsedMs + this.playerFinishMs) / 1000)),
+      currentLapMs: player.finished ? player.lastLapMs ?? 0 : Math.max(0, this.rules.raceElapsedMs - player.currentLapStartMs),
+      lastLapMs: player.lastLapMs,
       bestLapMs: player.bestLapMs,
       penaltySeconds: player.penaltySeconds,
       cutWarnings: player.cutWarnings,
@@ -2458,6 +2531,7 @@ export class RaceEngine {
       isDrifting: player.isDrifting,
       driftScore: Math.round(player.driftScore),
       tyreWear: player.tyreWear,
+      tyreTemperatureC: Math.round(phys.tyreTemperatureC),
       compound: player.compound,
       damage: player.damage,
       partDamage: { ...player.partDamage },
@@ -2649,6 +2723,8 @@ export class RaceEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     window.removeEventListener('resize', this.handleResize);
+    window.visualViewport?.removeEventListener('resize', this.handleResize);
+    document.removeEventListener('fullscreenchange', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);

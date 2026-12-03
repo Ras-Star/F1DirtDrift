@@ -104,7 +104,8 @@ export function buildDirtFormulaCar(
   textures: ProceduralTextureSet,
   isGhost = false,
   equipped?: EquippedSetup,
-  enableLiveTelemetry = false
+  enableLiveTelemetry = false,
+  raceNumber?: string
 ): CarMeshRig {
   const spec = getCarById(carId);
   const livery = getLiveryById(liveryId);
@@ -287,7 +288,7 @@ export function buildDirtFormulaCar(
 
   // 2. Number plate decal on nose (+Z)
   if (!isGhost) {
-    const plateTex = createNumberPlateTexture(livery.number, livery.primary, livery.accent);
+    const plateTex = createNumberPlateTexture(raceNumber ?? livery.number, livery.primary, livery.accent);
     disposableTextures.push(plateTex);
     const plateMat = new THREE.MeshStandardMaterial({
       map: plateTex,
@@ -445,6 +446,40 @@ export function buildDirtFormulaCar(
     );
     lightPod.position.set(0, 0.83, -0.33);
     bodyGroup.add(lightPod);
+  }
+
+  // Works kits share the mechanical platform, not the bodywork.
+  if (spec.giftGoal) {
+    const scout = spec.id === 'rift_scout';
+    const marker = isGhost ? accentMat : new THREE.MeshStandardMaterial({
+      color: scout ? 0xffeca3 : 0xafebff, emissive: scout ? 0xa4600c : 0x146681, emissiveIntensity: 0.65,
+    });
+    const lampGeo = new THREE.CylinderGeometry(scout ? 0.115 : 0.085, scout ? 0.115 : 0.085, 0.17, 12);
+    const lampCount = scout ? 4 : 6;
+    for (let index = 0; index < lampCount; index++) {
+      const lamp = new THREE.Mesh(lampGeo, marker);
+      lamp.rotation.x = Math.PI / 2;
+      lamp.position.set((index - (lampCount - 1) / 2) * (scout ? 0.25 : 0.185), scout ? 0.37 : 1.02, scout ? 1.73 : -0.47);
+      bodyGroup.add(lamp);
+    }
+    const archGeo = new THREE.TorusGeometry(wheelRadius + 0.096, scout ? 0.052 : 0.084, 6, 20, Math.PI);
+    const mountGeo = new THREE.BoxGeometry(0.46, 0.075, 0.23);
+    for (const side of [-1, 1]) {
+      for (const axle of [-1.30, 1.38]) {
+        const arch = new THREE.Mesh(archGeo, scout ? accentMat : paintMat);
+        arch.rotation.y = Math.PI / 2;
+        arch.position.set(side * (trackWidth / 2 + 0.13), wheelRadius - rideHeight, axle);
+        const mount = new THREE.Mesh(mountGeo, carbonMat);
+        mount.position.set(side * 0.83, wheelRadius * 2 + 0.05 - rideHeight, axle);
+        bodyGroup.add(arch, mount);
+      }
+    }
+    if (!scout) {
+      const spare = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.095, 7, 16), accentMat);
+      spare.rotation.x = Math.PI / 2;
+      spare.position.set(0, 0.76, -1.38);
+      bodyGroup.add(spare);
+    }
   }
 
   // 5. Cockpit Safety Frame: Formula Halo OR Rally Roll Cage

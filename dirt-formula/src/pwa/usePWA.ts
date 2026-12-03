@@ -117,43 +117,58 @@ export function useOfflineReadiness() {
   return { isOnline, offlineReady };
 }
 
-function checkIsMobilePortrait(): boolean {
+export function isTouchPrimaryDevice(): boolean {
   if (typeof window === 'undefined') return false;
-  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  return window.innerHeight > window.innerWidth && (isTouch || window.innerWidth < 900);
+  const mobileAgent = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const touchIPad = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return mobileAgent || touchIPad || window.matchMedia('(pointer: coarse)').matches;
+}
+
+function checkIsMobilePortrait(): boolean {
+  return isTouchPrimaryDevice() && window.matchMedia('(orientation: portrait)').matches;
 }
 
 export function useIsPortrait(): boolean {
-  const [portrait, setPortrait] = useState<boolean>(checkIsMobilePortrait);
-
+  const [portrait, setPortrait] = useState(checkIsMobilePortrait);
   useEffect(() => {
-    const check = () => {
-      setPortrait(checkIsMobilePortrait());
-    };
-    window.addEventListener('resize', check);
-    window.addEventListener('orientationchange', check);
+    const orientation = window.matchMedia('(orientation: portrait)');
+    const pointer = window.matchMedia('(pointer: coarse)');
+    const check = () => setPortrait(checkIsMobilePortrait());
+    orientation.addEventListener('change', check);
+    pointer.addEventListener('change', check);
+    check();
     return () => {
-      window.removeEventListener('resize', check);
-      window.removeEventListener('orientationchange', check);
+      orientation.removeEventListener('change', check);
+      pointer.removeEventListener('change', check);
     };
   }, []);
-
   return portrait;
 }
 
-export async function requestLandscapeFullscreen(): Promise<void> {
-  try {
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    if (!isTouch) return;
-    const docEl = document.documentElement;
-    if (docEl.requestFullscreen && !document.fullscreenElement) {
-      await docEl.requestFullscreen().catch(() => {});
+export function canRequestFullscreen(): boolean {
+  return Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+}
+
+export type FullscreenStatus = 'landscape' | 'fullscreen' | 'unavailable';
+
+export async function requestLandscapeFullscreen(): Promise<FullscreenStatus> {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches;
+  if (!document.fullscreenElement && !standalone) {
+    if (!canRequestFullscreen()) return 'unavailable';
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch {
+      return 'unavailable';
     }
-    const orient = screen.orientation as unknown as { lock?: (o: string) => Promise<void> };
-    if (orient?.lock) {
-      await orient.lock('landscape').catch(() => {});
-    }
-  } catch {
-    // Gracefully fallback to RotateDeviceGuard if refused
   }
+  const orientation = screen.orientation as ScreenOrientation & { lock?: (type: 'landscape') => Promise<void> };
+  if (orientation?.lock) {
+    try {
+      await orientation.lock('landscape');
+      return 'landscape';
+    } catch {
+      // Fullscreen and rotation permission are independent.
+    }
+  }
+  return 'fullscreen';
 }

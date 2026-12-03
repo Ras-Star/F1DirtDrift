@@ -1,6 +1,7 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AI_RIVAL_PROFILES } from './data/cars';
-import { TRACKS } from './data/tracks';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createChampionshipGrid, nextChampionshipEvent, scoreChampionshipRound, worldRaceLaps } from './sim/championship';
+import { getTrackById, TRACKS } from './data/tracks';
+import { PodiumCeremony } from './components/PodiumCeremony';
 import { soundEngine } from './audio/soundEngine';
 import { GarageShopView } from './components/GarageShopView';
 import { HomeMenu } from './components/HomeMenu';
@@ -10,7 +11,7 @@ import { RaceSetupModal } from './components/RaceSetupModal';
 import { ResultsModal } from './components/ResultsModal';
 import { RotateDeviceGuard } from './components/RotateDeviceGuard';
 import { SettingsTutorialModal } from './components/SettingsTutorialModal';
-import { requestLandscapeFullscreen, useIsPortrait } from './pwa/usePWA';
+import { canRequestFullscreen, isTouchPrimaryDevice, requestLandscapeFullscreen, useIsPortrait } from './pwa/usePWA';
 import { useTiltControls } from './pwa/useTiltControls';
 import {
   applyRaceRewardToSave,
@@ -31,9 +32,11 @@ import {
   updateLastRaceSetup,
 } from './storage/saveSystem';
 import { EngineRaceLaunchConfig, RaceEngine } from './three/RaceEngine';
+import { compileTrack } from './sim/trackMath';
 import type { ControlInput } from './sim/physics';
 import {
   CameraMode,
+  ChampionshipFormat,
   ChampionshipState,
   Difficulty,
   GameScreen,
@@ -49,6 +52,7 @@ import {
   TyreCompound,
   UpgradeCategory,
   WeatherMode,
+  WorldRaceDistance,
 } from './types/game';
 
 const GoogleDriveSyncModal = lazy(() =>
@@ -87,6 +91,13 @@ export default function App() {
   const [showDriveModal, setShowDriveModal] = useState(false);
 
   const isPortrait = useIsPortrait();
+  const [fullscreenNotice, setFullscreenNotice] = useState('');
+  const enableFullscreen = useCallback(async () => {
+    const status = await requestLandscapeFullscreen();
+    setFullscreenNotice(status === 'landscape' ? 'Landscape fullscreen is on.' : status === 'fullscreen'
+      ? 'Rotate your device manually if needed.'
+      : 'Fullscreen isn’t available in this browser. Turn your device sideways to continue.');
+  }, []);
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -213,46 +224,33 @@ export default function App() {
       screen === 'setup' ||
       screen === 'garage' ||
       screen === 'shop' ||
+      screen === 'rewards' ||
       screen === 'settings'
     ) {
       document.body.dataset.state = 'title';
     } else if (screen === 'race') {
       document.body.dataset.state = hud?.phase === 'paused' || isPortrait ? 'paused' : 'playing';
-    } else if (screen === 'results') {
+    } else if (screen === 'results' || screen === 'podium') {
       document.body.dataset.state = 'gameover';
     }
   }, [screen, hud?.phase, isPortrait]);
 
-  // Pause racing safely when device rotates to portrait
-  useEffect(() => {
-    if (screen === 'race' && engineRef.current) {
-      if (isPortrait) {
-        engineRef.current.setPaused(true);
-      }
-    }
-  }, [isPortrait, screen]);
+  useLayoutEffect(() => {
+    engineRef.current?.setOrientationBlocked(isPortrait);
+  }, [isPortrait, screen, engineMountKey]);
 
   const handleRaceComplete = useCallback(
     (summary: RaceResultSummary) => {
-      setGiftCarIds(applyRaceRewardToSave(saveRef.current, summary).giftCarIds);
       const champ = championshipRef.current;
       let nextChampState: ChampionshipState | null = null;
       if (summary.mode === 'championship' && champ?.active) {
-        const updatedStandings = champ.standings.map((s) => {
-          const row = summary.classification.find((r) => r.racerId === s.racerId);
-          if (!row) return s;
-          return {
-            ...s,
-            name: s.isPlayer ? row.name : s.name,
-            points: s.points + row.points,
-            wins: s.wins + (row.position === 1 ? 1 : 0),
-          };
-        });
-        updatedStandings.sort((a, b) => b.points - a.points || b.wins - a.wins);
-        nextChampState = { ...champ, standings: updatedStandings };
+        nextChampState = scoreChampionshipRound(champ, summary);
+        if (nextChampState === champ) return;
+        championshipRef.current = nextChampState;
         setChampionship(nextChampState);
       }
 
+      setGiftCarIds(applyRaceRewardToSave(saveRef.current, summary).giftCarIds);
       updateSave((prev) => {
         let nextSave = applyRaceRewardToSave(prev, summary).save;
         if (nextChampState) {
@@ -266,7 +264,10 @@ export default function App() {
       });
 
       setResults(summary);
-      setScreen('results');
+      const hasPodium = (summary.mode === 'championship' || summary.mode === 'quick_race') &&
+        summary.classification.some((row) => row.finished && row.classified !== false && row.position === 1);
+      if (hasPodium) engineRef.current?.enterPodium(summary);
+      setScreen(hasPodium ? 'podium' : 'results');
     },
     [updateSave]
   );
@@ -378,10 +379,13 @@ export default function App() {
       tutorialLesson?: TutorialLesson;
       skipIntro?: boolean;
       keepChamp?: boolean;
+      championshipFormat?: ChampionshipFormat;
+      championshipDistance?: WorldRaceDistance;
     }) => {
       unlockAudioOnce();
       soundEngine.stopIntroMusic();
-      void requestLandscapeFullscreen();
+      setFullscreenNotice('');
+      if (isTouchPrimaryDevice() && !isPortrait && !document.fullscreenElement) void requestLandscapeFullscreen();
 
       const currentSave = saveRef.current;
       const resolvedAssist = opts.modeAssist ?? currentSave.settings.assists.modeAssist;
@@ -396,27 +400,17 @@ export default function App() {
           trackIds: TRACKS.map((t) => t.id),
           difficulty: opts.difficulty,
           carId: opts.carId,
-          standings: [
-            {
-              racerId: 'player',
-              name: currentSave.driverName,
-              isPlayer: true,
-              carId: opts.carId,
-              liveryId: getEquippedForCar(currentSave, opts.carId).liveryId,
-              points: 0,
-              wins: 0,
-            },
-            ...AI_RIVAL_PROFILES.map((a) => ({
-              racerId: a.id,
-              name: a.name,
-              isPlayer: false,
-              carId: a.carId,
-              liveryId: a.liveryId,
-              points: 0,
-              wins: 0,
-            })),
-          ],
+          format: opts.championshipFormat ?? 'world',
+          distance: opts.championshipDistance,
+          laps: opts.laps,
+          opener: { weather: opts.weather, light: opts.light },
+          completedRounds: 0,
+          standings: createChampionshipGrid(opts.championshipFormat ?? 'world', {
+            name: currentSave.driverName, carId: opts.carId,
+            liveryId: getEquippedForCar(currentSave, opts.carId).liveryId,
+          }),
         };
+        championshipRef.current = freshChamp;
         setChampionship(freshChamp);
         nextChampForSave = freshChamp;
       } else if (opts.mode !== 'championship') {
@@ -460,7 +454,8 @@ export default function App() {
               difficulty: opts.difficulty,
               weather: opts.weather,
               light: opts.light,
-              laps: opts.mode === 'time_trial' || opts.mode === 'free_run' ? next.lastRaceSetup.laps : opts.laps,
+              laps: opts.mode === 'time_trial' || opts.mode === 'free_run' || opts.mode === 'championship'
+                ? next.lastRaceSetup.laps : opts.laps,
               modeAssist: resolvedAssist,
               startingCompound: resolvedCompound,
             }),
@@ -481,6 +476,8 @@ export default function App() {
         trackId: opts.trackId,
         carId: opts.carId,
         driverName: currentSave.driverName,
+        championshipGrid: opts.mode === 'championship' && championshipRef.current?.format === 'world'
+          ? championshipRef.current.standings : undefined,
         equipped: eq,
         laps: opts.laps,
         difficulty: opts.difficulty,
@@ -498,7 +495,7 @@ export default function App() {
       setScreen('race');
       engineRef.current?.startRace(cfg);
     },
-    [unlockAudioOnce, updateSave]
+    [isPortrait, unlockAudioOnce, updateSave]
   );
 
   const handleQuickRaceNow = useCallback(() => {
@@ -520,28 +517,31 @@ export default function App() {
     });
   }, [launchRace]);
 
-  const handleContinueChampionship = useCallback(() => {
-    const activeChamp = saveRef.current.activeChampionship;
-    if (!activeChamp || !activeChamp.active || activeChamp.roundIndex >= activeChamp.trackIds.length) {
-      return;
-    }
-    setChampionship(activeChamp);
-    const roundTrackId = activeChamp.trackIds[activeChamp.roundIndex] ?? TRACKS[0].id;
+  const resumeChampionship = useCallback((state: ChampionshipState | null) => {
+    const event = state && nextChampionshipEvent(state);
+    if (!event) return;
+    championshipRef.current = event;
+    setChampionship(event);
+    updateSave((prev) => saveActiveChampionship(prev, event));
+    const round = event.roundIndex;
+    const trackId = event.trackIds[round];
+    const laps = event.format === 'world' && event.distance
+      ? worldRaceLaps(compileTrack(getTrackById(trackId)).totalLength, event.distance) : event.laps ?? 2;
     launchRace({
       mode: 'championship',
-      trackId: roundTrackId,
-      carId: activeChamp.carId,
-      difficulty: activeChamp.difficulty,
-      weather:
-        activeChamp.roundIndex === 1
-          ? 'rain'
-          : activeChamp.roundIndex >= 3
-            ? 'auto'
-            : 'clear',
-      laps: 2,
+      trackId,
+      carId: event.carId,
+      difficulty: event.difficulty,
+      weather: round === 0 ? event.opener?.weather ?? 'clear' : round === 1 ? 'rain' : round >= 3 ? 'auto' : 'clear',
+      light: round === 0 ? event.opener?.light ?? 'venue' : round % 3 === 2 ? 'cycle' : 'venue',
+      laps,
       keepChamp: true,
     });
-  }, [launchRace]);
+  }, [launchRace, updateSave]);
+
+  const handleContinueChampionship = useCallback(() => {
+    resumeChampionship(saveRef.current.activeChampionship);
+  }, [resumeChampionship]);
 
   const handleStartPractice = useCallback(
     (lesson: TutorialLesson) => {
@@ -597,22 +597,8 @@ export default function App() {
   }, [lastConfig, launchRace]);
 
   const handleNextChampionshipRound = useCallback(() => {
-    if (!championship || championship.roundIndex >= championship.trackIds.length - 1) return;
-    const nextRound = championship.roundIndex + 1;
-    const nextTrackId = championship.trackIds[nextRound];
-    const updatedChamp: ChampionshipState = { ...championship, roundIndex: nextRound };
-    setChampionship(updatedChamp);
-    updateSave((prev) => saveActiveChampionship(prev, updatedChamp));
-    launchRace({
-      mode: 'championship',
-      trackId: nextTrackId,
-      carId: championship.carId,
-      difficulty: championship.difficulty,
-      weather: nextRound === 1 ? 'rain' : nextRound >= 3 ? 'auto' : 'clear',
-      laps: 2,
-      keepChamp: true,
-    });
-  }, [championship, launchRace, updateSave]);
+    resumeChampionship(championshipRef.current);
+  }, [resumeChampionship]);
 
   const openGarage = useCallback(() => {
     unlockAudioOnce();
@@ -622,6 +608,12 @@ export default function App() {
     setResults(null);
     engineRef.current?.enterGarageShowroom(currentSave.selectedCarId, eq.liveryId, eq);
     setScreen('garage');
+  }, [unlockAudioOnce]);
+
+  const openRewards = useCallback(() => {
+    unlockAudioOnce();
+    soundEngine.playMenuClick();
+    setScreen('rewards');
   }, [unlockAudioOnce]);
 
   const returnToHome = useCallback(() => {
@@ -637,14 +629,16 @@ export default function App() {
 
   // Predictable Escape key navigation from menus back to Home
   useEffect(() => {
-    if (screen !== 'setup' && screen !== 'garage' && screen !== 'shop' && screen !== 'settings') {
+    if (screen !== 'setup' && screen !== 'garage' && screen !== 'shop' && screen !== 'settings' && screen !== 'rewards' && screen !== 'podium') {
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Escape' || e.defaultPrevented) return;
+      if (isPortrait || e.code !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
       soundEngine.playMenuClick();
-      if (screen === 'garage' || screen === 'shop') {
+      if (screen === 'podium') {
+        setScreen('results');
+      } else if (screen === 'garage' || screen === 'shop' || screen === 'rewards') {
         returnToHome();
       } else {
         setScreen('home');
@@ -652,15 +646,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [returnToHome, screen]);
+  }, [isPortrait, returnToHome, screen]);
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-[#0B0F14]">
+    <main className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]">
+      <div inert={isPortrait} className="absolute inset-0">
       {/* Dedicated WebGL Mount Container */}
       <div
         ref={canvasMountRef}
         data-testid="game-canvas-container"
-        className="fixed inset-0 z-0 w-full h-full"
+        className="absolute inset-0 z-0 w-full h-full"
       />
 
       {screen === 'intro' && (
@@ -707,6 +702,7 @@ export default function App() {
             setScreen('setup');
           }}
           onOpenGarage={openGarage}
+          onOpenRewards={openRewards}
           onOpenShop={() => {
             unlockAudioOnce();
             soundEngine.playMenuClick();
@@ -740,9 +736,9 @@ export default function App() {
         />
       )}
 
-      {(screen === 'garage' || screen === 'shop') && (
+      {(screen === 'garage' || screen === 'shop' || screen === 'rewards') && (
         <GarageShopView
-          initialTab={screen === 'shop' ? 'shop' : 'garage'}
+          initialTab={screen}
           save={save}
           onPreviewCar={(carId, liveryId, equipped) => {
             engineRef.current?.enterGarageShowroom(carId, liveryId, equipped);
@@ -817,7 +813,7 @@ export default function App() {
         />
       )}
 
-      {screen === 'race' && hud && lastConfig && (
+      {screen === 'race' && !isPortrait && hud && lastConfig && (
         <RaceHUD
           hud={hud}
           mode={lastConfig.mode}
@@ -848,6 +844,8 @@ export default function App() {
             engineRef.current?.setPaused(hud.phase !== 'paused');
           }}
           onResume={() => engineRef.current?.setPaused(false)}
+          onFullscreen={isTouchPrimaryDevice() && canRequestFullscreen() ? enableFullscreen : undefined}
+          fullscreenNotice={fullscreenNotice}
           onRestart={handleRestartRace}
           onExitToMenu={returnToHome}
           onRequestPit={(compound: TyreCompound) =>
@@ -863,6 +861,11 @@ export default function App() {
         />
       )}
 
+      {screen === 'podium' && results && (
+        <PodiumCeremony summary={results} venue={getTrackById(results.trackId).name}
+          reducedMotion={save.settings.reducedMotion} onResults={() => setScreen('results')} />
+      )}
+
       {screen === 'results' && results && (
         <ResultsModal
           summary={results}
@@ -873,6 +876,7 @@ export default function App() {
           onNextEvent={handleNextEvent}
           onNextChampRound={handleNextChampionshipRound}
           onOpenGarage={openGarage}
+          onOpenRewards={openRewards}
           onExitMenu={returnToHome}
         />
       )}
@@ -934,13 +938,12 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Root-level Landscape Enforcement on Mobile Portrait */}
+      </div>
       {isPortrait && (
         <RotateDeviceGuard
-          isRacing={screen === 'race'}
-          onForceLandscape={() => {
-            void requestLandscapeFullscreen();
-          }}
+          onForceLandscape={canRequestFullscreen() ? enableFullscreen : undefined}
+          status={fullscreenNotice}
+          racing={screen === 'race'}
         />
       )}
     </main>

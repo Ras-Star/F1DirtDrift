@@ -22,6 +22,33 @@
   }
 }
 
+.game-viewport {
+  height: 100%;
+  height: 100dvh;
+}
+
+html, body {
+  overscroll-behavior: none;
+}
+
+.podium-confetti {
+  position: absolute;
+  top: -16px;
+  width: 6px;
+  height: 11px;
+  animation: podium-confetti-fall ease-in 2 both;
+}
+
+@keyframes podium-confetti-fall {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0); }
+  14% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(24px, 92dvh, 0) rotate(660deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .podium-confetti { display: none; }
+}
+
 .touch-pan-y {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
@@ -188,11 +215,25 @@ select:focus-visible,
 }
 .timing-tower-caption { color: #aabccf; font: 600 8px var(--font-mono); }
 .timing-tower-expand { display: none; }
-.timing-tower table { width: 100%; font: 600 11px var(--font-mono); font-variant-numeric: tabular-nums; }
+.timing-fastest-row { display: flex; justify-content: space-between; gap: 5px; border-top: 1px solid #65528e; background: #282041; padding: 4px 7px; color: #e2ccff; font: 700 10px var(--font-mono); }
+.timing-fastest-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timing-tower-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; touch-action: pan-y; }
+.timing-tower[data-large-grid="true"] .timing-tower-scroll { max-height: min(42dvh, 19rem); }
+@media (max-height: 540px) {
+  .timing-tower[data-large-grid="true"] .timing-tower-expand {
+    display: inline-block;
+    pointer-events: auto;
+    color: #fbd34b;
+    font-size: 0.7rem;
+  }
+  .timing-tower[data-large-grid="true"][data-expanded="false"] tr[data-compact="false"] { display: none; }
+}
+.timing-tower table { width: 100%; table-layout: fixed; font: 600 11px var(--font-mono); font-variant-numeric: tabular-nums; }
 .timing-tower th, .timing-tower td { padding: 3px 5px; white-space: nowrap; }
-.timing-tower th { text-align: left; max-width: 80px; overflow: hidden; text-overflow: ellipsis; }
-.timing-tower td:first-child { padding-left: 8px; color: #aabccf; width: 1%; }
-.timing-tower td:last-child { width: 1%; text-align: right; padding-right: 8px; color: #b8d5e9; }
+.timing-tower th { text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.timing-tower td:first-child { padding-left: 7px; color: #aabccf; width: 25px; }
+.timing-tower td:nth-child(3) { width: 22px; padding-inline: 2px; }
+.timing-tower td:last-child { width: 49px; text-align: right; padding-right: 6px; color: #b8d5e9; }
 .timing-tower tr + tr { border-top: 1px solid #273546; }
 .timing-tower tr[data-player="true"] { color: #fff4ce; background: #4c371c; }
 .timing-tower tr[data-player="true"] td:first-child { color: #fbd34b; }
@@ -289,6 +330,77 @@ select:focus-visible,
 .driver-profile-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
 .driver-profile-actions button { padding: .45rem .8rem; border-radius: 5px; background: #26374a; cursor: pointer; }
 .driver-profile-actions button[type="submit"] { background: #f7be4b; color: #171a1e; font-weight: 700; }
+
+.race-controls[data-layout="touch"] {
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+}
+.touch-shift-rail {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: end;
+  gap: 6px;
+}
+.touch-mode-shift {
+  min-width: 64px;
+  min-height: 48px;
+  padding: 2px 5px;
+  border: 1px solid #70dcff;
+  border-radius: 9px;
+  background: #164660;
+  color: #dff7ff;
+  font: 700 12px var(--font-display);
+  text-transform: uppercase;
+}
+.touch-mode-shift[data-rally="true"] {
+  border-color: #f3bf63;
+  background: #71481c;
+  color: #fff3d4;
+}
+.touch-mode-shift small { display: block; font-size: 9px; }
+.touch-gear-control {
+  display: grid;
+  width: 52px;
+}
+.touch-gear-buttons { display: grid; gap: 3px; }
+.touch-gear-buttons button, .touch-gear-stick {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border: 1px solid #7892ae;
+  border-radius: 8px;
+  color: #effaff;
+  background: #12243a;
+  touch-action: none;
+}
+.touch-gear-buttons button:active, .touch-gear-stick:active { background: #275377; }
+.touch-gear-stick { position: relative; overflow: hidden; min-height: 91px; }
+.touch-gear-stick::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: calc(50% - 4px);
+  width: 8px;
+  border-radius: 5px;
+  background: #070f1b;
+  content: "";
+}
+.touch-gear-knob {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 30px;
+  border-radius: 45%;
+  border: 1px solid #90abc4;
+  background: linear-gradient(#416c8d, #1c3047);
+  box-shadow: 0 3px 7px #000a;
+  font: 800 15px var(--font-mono);
+  transition: transform 110ms ease-out;
+}
+.touch-gear-stick:active .touch-gear-knob { transition: none; }
 
 .race-controls[data-layout="keyboard"] {
   display: grid;

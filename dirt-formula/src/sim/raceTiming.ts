@@ -1,5 +1,18 @@
 import type { LiveStanding, RacerRaceState } from '../types/game';
 
+export function formatRaceTime(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '—';
+  const time = Math.round(Math.max(0, ms));
+  const minutes = Math.floor(time / 60_000);
+  const seconds = String(Math.floor(time / 1_000) % 60).padStart(2, '0');
+  return minutes + ':' + seconds + '.' + String(time % 1_000).padStart(3, '0');
+}
+
+export function fastestTimedLap<T extends { bestLapMs: number | null }>(rows: T[]): T | null {
+  return rows.reduce<T | null>((best, row) =>
+    row.bestLapMs !== null && row.bestLapMs > 0 && (!best || row.bestLapMs < best.bestLapMs!) ? row : best, null);
+}
+
 /** Compare cars at the same measured position, rather than dividing separation by current speed. */
 export class RaceTiming {
   private readonly gatesPerLap: number;
@@ -23,7 +36,16 @@ export class RaceTiming {
       let times = this.crossings.get(racer.id);
       if (!times) this.crossings.set(racer.id, times = new Map());
       const end = Math.floor(progress * this.gatesPerLap);
-      for (let gate = Math.max(0, Math.floor(prev.progress * this.gatesPerLap) + 1); gate <= end; gate++) {
+      const start = Math.max(0, Math.floor(prev.progress * this.gatesPerLap) + 1);
+      if (end >= start) {
+        // Gaps only compare cars on the same lap. Keep a spare lap of gates for live timing.
+        const oldestUsefulGate = end - 2 * this.gatesPerLap;
+        for (const gate of times.keys()) {
+          if (gate >= oldestUsefulGate) break;
+          times.delete(gate);
+        }
+      }
+      for (let gate = start; gate <= end; gate++) {
         if (!times.has(gate)) {
           const fraction = (gate / this.gatesPerLap - prev.progress) / distance;
           times.set(gate, prev.time + (time - prev.time) * fraction);

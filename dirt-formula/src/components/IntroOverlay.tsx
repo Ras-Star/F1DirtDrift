@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { ChevronRight, Volume2, VolumeX } from 'lucide-react';
-import { requestLandscapeFullscreen } from '../pwa/usePWA';
 
 interface IntroOverlayProps {
   audioUnlocked: boolean;
@@ -63,7 +62,6 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
           <button
             type="button"
             onClick={() => {
-              void requestLandscapeFullscreen();
               onEnter();
             }}
             className="px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 bg-[#141B24] border border-slate-700 rounded hover:border-amber-500 transition-colors cursor-pointer"
@@ -86,7 +84,6 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
             type="button"
             data-start="true"
             onClick={() => {
-              void requestLandscapeFullscreen();
               onQuickRace();
             }}
             className="flex items-center gap-2 px-5 sm:px-7 py-2.5 sm:py-3.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase tracking-wider text-sm sm:text-base rounded shadow-lg transition-colors cursor-pointer"
@@ -97,7 +94,6 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
           <button
             type="button"
             onClick={() => {
-              void requestLandscapeFullscreen();
               onEnter();
             }}
             className="px-5 sm:px-6 py-2.5 sm:py-3.5 bg-[#141B24] hover:bg-[#1C2532] text-slate-100 border border-slate-600 font-display font-bold uppercase tracking-wider text-sm sm:text-base rounded transition-colors cursor-pointer"

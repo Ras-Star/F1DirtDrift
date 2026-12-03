@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Flag, Lock, MapPin, Play, Sliders, Wrench } from 'lucide-react';
 import { CARS, COMPOUND_SPECS, computeEffectiveCarStats } from '../data/cars';
 import { getTrackById, TRACKS } from '../data/tracks';
+import { WORLD_RACE_DISTANCE_KM, worldRaceLaps } from '../sim/championship';
 import { compileTrack, getInterpolatedTrackPoint } from '../sim/trackMath';
 import { getEquippedForCar } from '../storage/saveSystem';
 import {
+  ChampionshipFormat,
   Difficulty,
   DrivetrainMode,
   GameSettings,
@@ -17,6 +19,7 @@ import {
   SessionLight,
   TyreCompound,
   WeatherMode,
+  WorldRaceDistance,
 } from '../types/game';
 
 interface RaceSetupModalProps {
@@ -33,6 +36,8 @@ interface RaceSetupModalProps {
     weather: WeatherMode;
     light?: SessionLight;
     laps: number;
+    championshipFormat?: ChampionshipFormat;
+    championshipDistance?: WorldRaceDistance;
     showGhost: boolean;
     modeAssist: ModeAssistSetting;
     startingCompound: TyreCompound;
@@ -84,6 +89,8 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
     mode === 'time_trial' && save.lastRaceSetup.weather === 'auto' ? 'clear' : save.lastRaceSetup.weather
   );
   const [light, setLight] = useState<SessionLight>(save.lastRaceSetup.light ?? 'venue');
+  const [championshipFormat, setChampionshipFormat] = useState<ChampionshipFormat>('world');
+  const [championshipDistance, setChampionshipDistance] = useState<WorldRaceDistance>('quarter');
   const [laps, setLaps] = useState(save.lastRaceSetup.laps);
   const [showGhost, setShowGhost] = useState(save.settings.showGhost);
   const [modeAssist, setModeAssist] = useState<ModeAssistSetting>(
@@ -96,6 +103,10 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
 
   const activeTrackId = mode === 'championship' || mode === 'tutorial' ? TRACKS[0].id : trackId;
   const selectedTrack = getTrackById(activeTrackId);
+  const worldSeason = mode === 'championship' && championshipFormat === 'world';
+  const seasonLengths = useMemo(() => mode === 'championship'
+    ? new Map(TRACKS.map((track) => [track.id, compileTrack(track).totalLength])) : new Map<string, number>(), [mode]);
+  const worldLaps = worldSeason ? worldRaceLaps(seasonLengths.get(activeTrackId)!, championshipDistance) : null;
   const effectiveStats = useMemo(
     () => computeEffectiveCarStats(carId, getEquippedForCar(save, carId)),
     [carId, save]
@@ -155,7 +166,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
 
   const modeTitle =
     mode === 'championship'
-      ? `World Championship (${TRACKS.length} Rounds)`
+      ? `Championship (${TRACKS.length} Rounds)`
       : mode === 'time_trial'
         ? 'Time Trial & Ghost Attack'
         : mode === 'free_run'
@@ -172,7 +183,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
       difficulty,
       weather,
       light: mode === 'tutorial' ? 'day' : light,
-      laps: mode === 'time_trial' || mode === 'free_run' ? 99 : mode === 'tutorial' ? 2 : laps,
+      laps: worldLaps ?? (mode === 'time_trial' || mode === 'free_run' ? 99 : mode === 'tutorial' ? 2 : laps),
+      championshipDistance: worldSeason ? championshipDistance : undefined,
+      championshipFormat: mode === 'championship' ? championshipFormat : undefined,
       showGhost,
       modeAssist,
       startingCompound,
@@ -383,6 +396,18 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">
                     {TRACKS.length}-Round Championship Calendar
                   </div>
+                  <div className="my-3 grid grid-cols-2 gap-2" aria-label="Championship format">
+                    {(['world', 'club'] as const).map((format) => (
+                      <button type="button" key={format} aria-pressed={championshipFormat === format}
+                        onClick={() => setChampionshipFormat(format)}
+                        className={championshipFormat === format
+                          ? 'rounded border border-amber-400 bg-amber-400/15 p-2 text-left text-amber-200'
+                          : 'rounded border border-slate-600 p-2 text-left text-slate-300'}>
+                        <span className="block font-bold">{format === 'world' ? 'World Championship' : 'Club Championship'}</span>
+                        <span className="text-xs">{format === 'world' ? '12 cars · 6 teams · Constructors’ title' : 'Classic 6-car grid · Drivers’ title'}</span>
+                      </button>
+                    ))}
+                  </div>
                   <div className="mt-2 sm:mt-3 space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
                     {TRACKS.map((t, i) => (
                       <div
@@ -393,7 +418,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                           <div className="font-display font-bold text-sm text-white">
                             Round {i + 1}: {t.name}
                           </div>
-                          <div className="text-xs text-slate-400">{t.surfaceMixLabel}</div>
+                          <div className="text-xs text-slate-400">{t.surfaceMixLabel}{worldSeason ? ' · ' + worldRaceLaps(seasonLengths.get(t.id)!, championshipDistance) + ' laps' : ''}</div>
                         </div>
                         <Flag className="w-4 h-4 text-amber-400" />
                       </div>
@@ -508,7 +533,21 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                     Race Distance
                   </div>
-                  <div className="flex gap-2">
+                  {worldSeason ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-2">
+                        {([['quarter', '25%'], ['half', '50%'], ['full', 'Full GP']] as const).map(([distance, label]) => (
+                          <button type="button" key={distance} aria-pressed={championshipDistance === distance}
+                            onClick={() => setChampionshipDistance(distance)}
+                            className={championshipDistance === distance ? 'rounded border border-amber-400 bg-amber-400/15 px-2 py-2 text-sm font-bold text-amber-200' : 'rounded border border-slate-700 px-2 py-2 text-sm text-slate-200'}>
+                            <span className="block">{label}</span>
+                            <span className="block text-[11px]">{WORLD_RACE_DISTANCE_KM[distance]} km</span>
+                          </button>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-xs text-slate-300">Round one: <strong>{worldLaps} laps</strong>. Each venue uses its own lap count to meet the selected distance.</p>
+                    </>
+                  ) : <div className="flex gap-2">
                     {[2, 3, 5].map((count) => (
                       <button
                         key={count}
@@ -523,7 +562,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                         {count} Laps {count >= 3 ? '(Pit Recommended)' : ''}
                       </button>
                     ))}
-                  </div>
+                  </div>}
                 </div>
               )}
             </div>
@@ -937,7 +976,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   {selectedTrack.pitSummary}
                 </div>
                 <div className="text-xs font-mono-num text-slate-200 bg-[#0E141D] px-3 py-1.5 rounded border border-slate-700">
-                  {COMPOUND_SPECS[startingCompound].short} · {weather.toUpperCase()} · {mode === 'free_run' || mode === 'time_trial' ? 'OPEN' : `${laps}L`} · {save.settings.transmission.toUpperCase()} · {save.settings.drivetrain.toUpperCase()}
+                  {COMPOUND_SPECS[startingCompound].short} · {weather.toUpperCase()} · {mode === 'free_run' || mode === 'time_trial' ? 'OPEN' : `${worldLaps ?? laps}L`} · {save.settings.transmission.toUpperCase()} · {save.settings.drivetrain.toUpperCase()}
                 </div>
               </div>
             </div>

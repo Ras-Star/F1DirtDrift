@@ -43,7 +43,9 @@ export type GameScreen =
   | 'shop'
   | 'settings'
   | 'race'
-  | 'results';
+  | 'results'
+  | 'rewards'
+  | 'podium';
 
 export type RacePhase = 'intro_cam' | 'grid' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -174,9 +176,12 @@ export interface TiltSettings {
   smoothing: number; // 0 .. 0.85
 }
 
+export type TouchShifterStyle = 'buttons' | 'stick';
+
 export interface TouchLayoutSettings {
   size: 'compact' | 'standard' | 'large';
   steeringMode: SteeringMode;
+  shifterStyle: TouchShifterStyle;
   steeringSensitivity: number; // 0.6 .. 1.6
   bottomOffset: number; // px safe adjustment 0..32
 }
@@ -392,7 +397,9 @@ export interface RaceHudSnapshot {
   transmission: TransmissionMode;
   drivetrain: DrivetrainMode;
   elapsedMs: number;
+  classificationSeconds?: number;
   currentLapMs: number;
+  lastLapMs?: number | null;
   bestLapMs: number | null;
   penaltySeconds: number;
   cutWarnings: number;
@@ -402,6 +409,7 @@ export interface RaceHudSnapshot {
   isDrifting: boolean;
   driftScore: number;
   tyreWear: number;
+  tyreTemperatureC?: number;
   compound: TyreCompound;
   damage: number;
   partDamage: PartDamage;
@@ -461,6 +469,8 @@ export interface ClassificationRow {
   carName: string;
   position: number;
   finished: boolean;
+  lapsCompleted?: number;
+  classified?: boolean;
   rawTimeMs: number;
   penaltySeconds: number;
   classifiedTimeMs: number;
@@ -491,7 +501,12 @@ export interface RaceResultSummary {
   penalties: PenaltyRecord[];
 }
 
+export type ChampionshipFormat = 'club' | 'world';
+export type WorldRaceDistance = 'quarter' | 'half' | 'full';
+
 export interface ChampionshipStanding {
+  teamId?: string;
+  raceNumber?: string;
   racerId: string;
   name: string;
   isPlayer: boolean;
@@ -499,11 +514,17 @@ export interface ChampionshipStanding {
   liveryId: string;
   points: number;
   wins: number;
+  finishes?: number[];
 }
 
 export interface ChampionshipState {
   active: boolean;
-  roundIndex: number; // 0, 1, 2
+  roundIndex: number;
+  completedRounds?: number;
+  format?: ChampionshipFormat;
+  distance?: WorldRaceDistance;
+  laps?: number;
+  opener?: { weather: WeatherMode; light?: SessionLight };
   trackIds: string[];
   difficulty: Difficulty;
   carId: string;

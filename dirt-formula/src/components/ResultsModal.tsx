@@ -1,5 +1,8 @@
 import React from 'react';
 import { Award, ArrowRight, Home, RotateCcw, Trophy, Wrench } from 'lucide-react';
+import { fastestTimedLap, formatRaceTime as fmt } from '../sim/raceTiming';
+import { getConstructorStandings } from '../sim/championship';
+import { getTrackById } from '../data/tracks';
 import { CARS, getCarById } from '../data/cars';
 import { rallyGiftProgress } from '../storage/saveSystem';
 import { ChampionshipState, RaceResultSummary, SaveData } from '../types/game';
@@ -13,14 +16,8 @@ interface ResultsModalProps {
   onNextEvent: () => void;
   onNextChampRound: () => void;
   onOpenGarage: () => void;
+  onOpenRewards: () => void;
   onExitMenu: () => void;
-}
-
-function fmt(ms: number): string {
-  const s = Math.max(0, ms / 1000);
-  const m = Math.floor(s / 60);
-  const rem = (s % 60).toFixed(2).padStart(5, '0');
-  return `${m}:${rem}`;
 }
 
 export const ResultsModal: React.FC<ResultsModalProps> = ({
@@ -32,12 +29,18 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   onNextEvent,
   onNextChampRound,
   onOpenGarage,
+  onOpenRewards,
   onExitMenu,
 }) => {
   const isChampActive = summary.mode === 'championship' && Boolean(championship?.active);
   const openSession = summary.mode === 'free_run' || summary.mode === 'time_trial';
   const totalChampRounds = championship?.trackIds.length ?? 5;
   const hasMoreRounds = isChampActive && (championship?.roundIndex ?? 0) < totalChampRounds - 1;
+
+  const fastest = fastestTimedLap(summary.classification);
+  const winningLaps = summary.classification[0]?.lapsCompleted ?? 0;
+  const constructors = championship ? getConstructorStandings(championship.standings) : [];
+  const nextTrack = championship && hasMoreRounds ? getTrackById(championship.trackIds[championship.roundIndex + 1]) : null;
 
   // Check car unlock / purchase readiness for reward feedback
   const nextGift = CARS.find(c => c.giftGoal && !save.ownedCarIds.includes(c.id));
@@ -176,6 +179,12 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </div>
         )}
 
+        {!openSession && fastest && (
+          <div className="mt-4 flex flex-wrap gap-2 rounded border border-violet-400/45 bg-violet-950/45 px-3 py-2 text-sm text-violet-200">
+            <strong>Fastest lap</strong><span>{fastest.name}</span><time className="ml-auto font-mono-num">{fmt(fastest.bestLapMs)}</time>
+          </div>
+        )}
+
         {/* Classification Table */}
         <div className="mt-5 overflow-x-auto" hidden={openSession}>
           <table className="w-full text-left border-collapse text-xs">
@@ -187,6 +196,8 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 <th className="py-2 pr-3">Raw</th>
                 <th className="py-2 pr-3">Pen</th>
                 <th className="py-2 pr-3">Classified</th>
+                <th className="py-2 pr-3">Laps</th>
+                <th className="py-2 pr-3">Best lap</th>
                 <th className="py-2 pr-3">Pits</th>
                 {isChampActive && <th className="py-2">Pts</th>}
               </tr>
@@ -207,8 +218,11 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                     {row.penaltySeconds > 0 ? `+${row.penaltySeconds}s` : '—'}
                   </td>
                   <td className="py-2 pr-3 font-mono-num text-amber-300">
-                    {row.finished ? fmt(row.classifiedTimeMs) : <abbr title="Not classified">NC</abbr>}
+                    {!row.finished || row.classified === false ? <abbr title="Not classified">NC</abbr>
+                      : (row.lapsCompleted ?? winningLaps) < winningLaps ? '+' + (winningLaps - row.lapsCompleted!) + 'L' : fmt(row.classifiedTimeMs)}
                   </td>
+                  <td className="py-2 pr-3 font-mono-num">{row.lapsCompleted ?? '—'}</td>
+                  <td className={row.racerId === fastest?.racerId ? 'py-2 pr-3 font-mono-num text-violet-300' : 'py-2 pr-3 font-mono-num'}>{fmt(row.bestLapMs)}</td>
                   <td className="py-2 pr-3 font-mono-num">{row.pitStops}</td>
                   {isChampActive && (
                     <td className="py-2 font-mono-num text-emerald-400">+{row.points}</td>
@@ -244,6 +258,20 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </div>
         )}
 
+        {isChampActive && constructors.length > 0 && (
+          <section className="mt-4 rounded-lg border border-slate-700 bg-slate-900 p-4">
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-amber-300">Constructors’ standings</h3>
+            <ol className="grid gap-2 sm:grid-cols-2">
+              {constructors.map((team, index) => (
+                <li key={team.id} className={team.isPlayer ? 'flex justify-between rounded bg-amber-400/15 px-3 py-2 text-sm' : 'flex justify-between rounded bg-slate-950 px-3 py-2 text-sm'}>
+                  <span>{index + 1}. {team.name}</span><span className="font-mono-num">{team.points} pts</span>
+                </li>
+              ))}
+            </ol>
+            {!hasMoreRounds && <p className="mt-3 text-sm text-amber-200">{championship?.standings[0]?.name} wins the drivers’ title · {constructors[0].name} wins the constructors’ title</p>}
+          </section>
+        )}
+
         {/* Footer Actions */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -266,14 +294,15 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
+            {(nextGift || giftCarIds.length > 0) && <button type="button" onClick={onOpenRewards} className="rounded border border-amber-500/50 px-4 py-2.5 text-sm font-bold text-amber-200">Rally Rewards</button>}
+            {!isChampActive && <button
               type="button"
               onClick={onRestart}
               className="flex items-center gap-2 px-4 py-2.5 rounded bg-[#1A222E] hover:bg-[#253041] border border-slate-600 text-slate-100 font-display font-bold uppercase text-sm cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               Retry
-            </button>
+            </button>}
 
             {hasMoreRounds ? (
               <button
@@ -282,7 +311,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 onClick={onNextChampRound}
                 className="flex items-center gap-2 px-6 py-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase text-sm cursor-pointer"
               >
-                Next Round
+                Next: {nextTrack?.name ?? 'Round'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : !isChampActive ? (

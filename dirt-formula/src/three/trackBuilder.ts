@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { disposeResources } from './disposeResources';
+import { addVenuePaddock, addVenueHorizon } from './venueScenery';
+import { getVenueDesign } from '../data/venueDesign';
 import { getSponsorsForVenue } from '../data/sponsors';
 import {
   BARRIER_HALF_DEPTH,
@@ -25,6 +27,7 @@ export interface TrackSceneObjects {
   startLights: THREE.Mesh[];
   cheeringSpectators: THREE.Group[];
   pitCrew: THREE.Group[];
+  pitReleaseLamp: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
   pitBoxHighlight: THREE.Mesh;
   racingLineMesh: THREE.Mesh;
   floodlightPools: THREE.PointLight[];
@@ -41,6 +44,8 @@ export function buildTrackScene(
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
+  const venue = getVenueDesign(track.spec.id);
+  addVenueHorizon(group, track, venue, isSoftwareGl);
   const samples = track.samples;
   const n = samples.length;
   const isNight = light === 'night' || (light === 'venue' && track.spec.lighting === 'floodlit_night');
@@ -579,7 +584,7 @@ export function buildTrackScene(
 
   const boxSignMat = new THREE.MeshStandardMaterial({
     map: createPitSignTexture('box', track.spec.pitSpeedLimitKmh),
-    emissive: 0x332200,
+    emissive: venue.trim,
     emissiveIntensity: 0.45,
   });
   const boxSignMesh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 0.14), boxSignMat);
@@ -588,59 +593,17 @@ export function buildTrackScene(
   pitBoxGroup.add(boxSignMesh);
   disposables.push(boxSignMat);
 
-  const garageBody = new THREE.Mesh(
-    new THREE.BoxGeometry(8.5, 5.4, 36),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7, metalness: 0.25 })
+  addVenuePaddock(pitBoxGroup, venue);
+  const pitReleaseLamp = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.25, 0.72),
+    new THREE.MeshBasicMaterial({ color: 0x52ec81 })
   );
-  garageBody.position.set(-10.2, 2.7, 0);
-  garageBody.castShadow = true;
-  garageBody.receiveShadow = true;
-  pitBoxGroup.add(garageBody);
-
-  const garageTrim = new THREE.Mesh(
-    new THREE.BoxGeometry(8.8, 0.75, 36.4),
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.3 })
-  );
-  garageTrim.position.set(-10.2, 5.4, 0);
-  pitBoxGroup.add(garageTrim);
-
-  // Paddock Club Canopy Awnings, Concrete Apron & Hospitality Tents behind the Pit Garages (outer +rx side)
-  const paddockApron = new THREE.Mesh(
-    new THREE.PlaneGeometry(24, 48),
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.1 })
-  );
-  paddockApron.rotation.x = -Math.PI / 2;
-  paddockApron.position.set(-18.5, 0.04, 0);
-  paddockApron.receiveShadow = true;
-  pitBoxGroup.add(paddockApron);
-
-  const paddockCanopy = new THREE.Mesh(
-    new THREE.BoxGeometry(4.2, 0.18, 34),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.45 })
-  );
-  paddockCanopy.position.set(-4.5, 4.15, 0);
-  pitBoxGroup.add(paddockCanopy);
-
-  const tentColors = [0xd97706, 0x0284c7, 0xdc2626, 0x059669];
-  tentColors.forEach((hex, idx) => {
-    const tentZ = -13.5 + idx * 9;
-    const tentRoof = new THREE.Mesh(
-      new THREE.ConeGeometry(3.4, 1.8, 4),
-      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.65 })
-    );
-    tentRoof.position.set(-20.5, 4.3, tentZ);
-    tentRoof.rotation.y = Math.PI / 4;
-    const tentBody = new THREE.Mesh(
-      new THREE.BoxGeometry(4.6, 3.4, 4.6),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.75 })
-    );
-    tentBody.position.set(-20.5, 1.7, tentZ);
-    pitBoxGroup.add(tentRoof, tentBody);
-  });
+  pitReleaseLamp.position.set(-4.1, 2.4, 3.65);
+  pitBoxGroup.add(pitReleaseLamp);
 
   // Pit crew mechanics standing cleanly on the outer garage apron (clear of pit lane traffic)
   const pitCrew: THREE.Group[] = [];
-  const crewSuitMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.65 });
+  const crewSuitMat = new THREE.MeshStandardMaterial({ color: venue.trim, roughness: 0.65 });
   const crewHelmetMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
   for (let c = 0; c < 4; c++) {
     const mech = new THREE.Group();
@@ -652,6 +615,7 @@ export function buildTrackScene(
     gun.position.set(0.32, 0.85, 0);
     mech.add(torso, head, gun);
     mech.position.set(-4.7, 0.06, -3.2 + c * 2.1);
+    mech.rotation.y = Math.PI / 2;
     pitBoxGroup.add(mech);
     pitCrew.push(mech);
   }
@@ -1382,6 +1346,7 @@ export function buildTrackScene(
     startLights,
     cheeringSpectators,
     pitCrew,
+    pitReleaseLamp,
     pitBoxHighlight,
     racingLineMesh,
     floodlightPools,

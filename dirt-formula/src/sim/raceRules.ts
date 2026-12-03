@@ -1,6 +1,9 @@
 import { AI_RIVAL_PROFILES, getCarById } from '../data/cars';
+import { getVenueDesign } from '../data/venueDesign';
+import { freshTyreTemperature } from './tyres';
 import { normalizeDriverName } from '../data/driverProfile';
 import {
+  ChampionshipStanding,
   ClassificationRow,
   Difficulty,
   PenaltyRecord,
@@ -39,6 +42,7 @@ export interface RaceSessionRules {
   countdownLights: number; // 0..5, -1 when racing
   jumpStartChecked: boolean;
   raceElapsedMs: number;
+  checkeredFlagMs: number | null;
   practice: HybridPracticeState | null;
   activeNotice: { text: string; tone: 'info' | 'warn' | 'penalty' | 'good'; ttl: number } | null;
 }
@@ -53,7 +57,8 @@ export function createInitialRaceRules(
   weather: ResolvedWeather,
   tutorialLesson?: TutorialLesson,
   startingCompound?: TyreCompound,
-  driverName?: string
+  driverName?: string,
+  championshipGrid?: ChampionshipStanding[]
 ): { rules: RaceSessionRules; physicsCars: CarPhysicsState[] } {
   const defaultCompound: TyreCompound =
     startingCompound ?? (weather === 'rain' ? 'wet_tread' : 'hybrid_medium');
@@ -63,7 +68,15 @@ export function createInitialRaceRules(
   const playerName = normalizeDriverName(driverName);
 
   const gridList =
-    mode === 'time_trial' || mode === 'free_run' || mode === 'tutorial'
+    mode === 'championship' && championshipGrid?.length
+      ? championshipGrid.map((driver) => ({
+          id: driver.racerId,
+          name: driver.isPlayer ? playerName : driver.name,
+          isPlayer: driver.isPlayer,
+          carId: driver.isPlayer ? playerCarId : driver.carId,
+          liveryId: driver.isPlayer ? playerLiveryId : driver.liveryId,
+        }))
+      : mode === 'time_trial' || mode === 'free_run' || mode === 'tutorial'
       ? [
           {
             id: 'player',
@@ -164,9 +177,9 @@ export function createInitialRaceRules(
       aiModeStrategy: strategies[gridIndex % strategies.length],
     });
 
-    physicsCars.push(
-      createInitialCarPhysics(entry.id, entry.isPlayer, x, pt.y, z, pt.yaw, gridIndex)
-    );
+    const physics = createInitialCarPhysics(entry.id, entry.isPlayer, x, pt.y, z, pt.yaw, gridIndex);
+    physics.tyreTemperatureC = freshTyreTemperature(defaultCompound);
+    physicsCars.push(physics);
   });
 
   return {
@@ -183,6 +196,7 @@ export function createInitialRaceRules(
       countdownLights: mode === 'tutorial' || mode === 'free_run' ? 1 : 0,
       jumpStartChecked: false,
       raceElapsedMs: 0,
+      checkeredFlagMs: null,
       practice: isHybridPractice
         ? {
             active: true,
@@ -334,6 +348,8 @@ export function stepRaceRules(
 
   rules.raceElapsedMs += dt * 1000;
   const cpFractions = track.spec.checkpointFractions;
+  const worldRace = rules.mode === 'championship' && rules.racers.length > 6;
+  const lapCrossings: Array<{ racer: RacerRaceState; time: number }> = [];
 
   for (let i = 0; i < rules.racers.length; i++) {
     const racer = rules.racers[i];
@@ -474,6 +490,7 @@ export function stepRaceRules(
           racer.bestLapMs = lapMs;
         }
         racer.completedLaps += 1;
+        if (worldRace) lapCrossings.push({ racer, time: crossingMs });
         racer.currentLapStartMs = crossingMs;
         racer.nextCheckpoint = 0;
         racer.currentSector = 0;
@@ -482,6 +499,7 @@ export function stepRaceRules(
         if (racer.completedLaps >= rules.totalLaps && rules.mode !== 'time_trial' && rules.mode !== 'free_run') {
           racer.finished = true;
           racer.rawFinishTimeMs = crossingMs;
+          if (worldRace) rules.checkeredFlagMs = Math.min(rules.checkeredFlagMs ?? crossingMs, crossingMs);
           if (racer.isPlayer) playerFinishedJustNow = true;
         } else {
           racer.lap = racer.completedLaps + 1;
@@ -498,8 +516,12 @@ export function stepRaceRules(
             };
           }
         }
-      } else if (racer.isPlayer && racer.completedLaps >= 0) {
-        rules.activeNotice = {
+      } else {
+        racer.currentLapStartMs = crossingMs;
+        racer.nextCheckpoint = 0;
+        racer.currentSector = 0;
+        racer.sectorTimesMs = [null, null, null];
+        if (racer.isPlayer) rules.activeNotice = {
           text: 'INVALID LAP — MISSED CHECKPOINT',
           tone: 'warn',
           ttl: 2.5,
@@ -576,7 +598,7 @@ export function stepRaceRules(
           racer.pitStatus = 'servicing';
           racer.pitServiceWing = racer.partDamage.frontWing > 0.08;
           racer.pitServiceCompound = racer.pitTargetCompound;
-          racer.pitServiceDuration = 2.45 + (racer.pitServiceWing ? 2.4 : 0);
+          racer.pitServiceDuration = getVenueDesign(track.spec.id).tyreServiceSeconds + (racer.pitServiceWing ? 2.4 : 0);
           racer.pitTimer = racer.pitServiceDuration;
           phys.vx = 0;
           phys.vz = 0;
@@ -612,6 +634,7 @@ export function stepRaceRules(
           if (racer.pitServiceWing) racer.partDamage.frontWing = 0;
           racer.damage = aggregateDamage(racer.partDamage);
           racer.compound = racer.pitServiceCompound ?? racer.compound;
+          phys.tyreTemperatureC = freshTyreTemperature(racer.compound);
           rules.pitStopsByRacer[racer.id] = (rules.pitStopsByRacer[racer.id] ?? 0) + 1;
           if (racer.isPlayer) {
             pitEvent = 'released';
@@ -631,6 +654,15 @@ export function stepRaceRules(
       ) {
         racer.pitStatus = 'on_track';
       }
+    }
+  }
+
+  if (worldRace && rules.checkeredFlagMs !== null) {
+    for (const { racer, time } of lapCrossings) {
+      if (racer.finished || time < rules.checkeredFlagMs) continue;
+      racer.finished = true;
+      racer.rawFinishTimeMs = time;
+      if (racer.isPlayer) playerFinishedJustNow = true;
     }
   }
 
@@ -667,7 +699,7 @@ export function getSortedStandings(racers: RacerRaceState[]): RacerRaceState[] {
     if (a.finished && b.finished) {
       const ta = (a.rawFinishTimeMs ?? 0) + a.penaltySeconds * 1000;
       const tb = (b.rawFinishTimeMs ?? 0) + b.penaltySeconds * 1000;
-      return ta - tb;
+      return b.completedLaps - a.completedLaps || ta - tb;
     }
     if (a.finished) return -1;
     if (b.finished) return 1;
@@ -685,7 +717,10 @@ export function buildRaceSummary(
   const playerRaw = player.rawFinishTimeMs ?? rules.raceElapsedMs;
   const competitive = rules.mode === 'quick_race' || rules.mode === 'championship';
 
-  const rows: ClassificationRow[] = getSortedStandings(rules.racers).map((r) => {
+  const sorted = getSortedStandings(rules.racers);
+  const worldRace = rules.mode === 'championship' && rules.racers.length > 6;
+  const minimumLaps = worldRace ? Math.floor(sorted[0].completedLaps * 0.9) : 0;
+  const rows: ClassificationRow[] = sorted.map((r) => {
     const raw = r.rawFinishTimeMs ?? rules.raceElapsedMs;
     const classified = raw + r.penaltySeconds * 1000;
     return {
@@ -695,6 +730,8 @@ export function buildRaceSummary(
       carName: getCarById(r.carId).name,
       position: 1,
       finished: r.finished,
+      classified: r.finished && r.completedLaps >= minimumLaps,
+      lapsCompleted: r.completedLaps,
       rawTimeMs: Math.round(raw),
       penaltySeconds: r.penaltySeconds,
       classifiedTimeMs: Math.round(classified),
@@ -704,16 +741,16 @@ export function buildRaceSummary(
     };
   });
 
-  const pointsTable = [25, 18, 15, 12, 10, 8];
+  const pointsTable = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
   rows.forEach((row, idx) => {
     row.position = idx + 1;
-    row.points = competitive && row.finished ? (pointsTable[idx] ?? 4) : 0;
+    row.points = competitive && row.classified ? (pointsTable[idx] ?? 0) : 0;
   });
 
   const playerRow = rows.find((r) => r.isPlayer) ?? rows[0];
   const pos = playerRow.position;
   const medalEarned: RaceResultSummary['medalEarned'] =
-    !competitive ? null : pos === 1 ? 'gold' : pos === 2 ? 'silver' : pos === 3 ? 'bronze' : null;
+    !competitive || !playerRow.classified ? null : pos === 1 ? 'gold' : pos === 2 ? 'silver' : pos === 3 ? 'bronze' : null;
 
   const improvedBestLap =
     player.bestLapMs !== null &&

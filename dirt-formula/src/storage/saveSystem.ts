@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   touch: {
     size: 'standard',
     steeringMode: 'pad',
+    shifterStyle: 'buttons',
     steeringSensitivity: 1.0,
     bottomOffset: 8,
   },
@@ -363,6 +364,9 @@ export function purchaseLivery(save: SaveData, liveryId: string): { save: SaveDa
   }
   const liv = LIVERIES.find((l) => l.id === liveryId);
   if (!liv) return { save, ok: false, error: 'Livery not found' };
+  if (CARS.some((car) => car.giftGoal && car.defaultLiveryId === liveryId)) {
+    return { save, ok: false, error: 'Earn this livery in Rally Rewards' };
+  }
   if (save.credits < liv.price) {
     return { save, ok: false, error: 'Insufficient credits' };
   }
