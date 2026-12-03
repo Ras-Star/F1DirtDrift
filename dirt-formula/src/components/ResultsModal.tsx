@@ -1,0 +1,291 @@
+import React from 'react';
+import { Award, ArrowRight, Home, RotateCcw, Trophy, Wrench } from 'lucide-react';
+import { CARS } from '../data/cars';
+import { ChampionshipState, RaceResultSummary, SaveData } from '../types/game';
+
+interface ResultsModalProps {
+  summary: RaceResultSummary;
+  save: SaveData;
+  championship: ChampionshipState | null;
+  onRestart: () => void;
+  onNextEvent: () => void;
+  onNextChampRound: () => void;
+  onOpenGarage: () => void;
+  onExitMenu: () => void;
+}
+
+function fmt(ms: number): string {
+  const s = Math.max(0, ms / 1000);
+  const m = Math.floor(s / 60);
+  const rem = (s % 60).toFixed(2).padStart(5, '0');
+  return `${m}:${rem}`;
+}
+
+export const ResultsModal: React.FC<ResultsModalProps> = ({
+  summary,
+  save,
+  championship,
+  onRestart,
+  onNextEvent,
+  onNextChampRound,
+  onOpenGarage,
+  onExitMenu,
+}) => {
+  const isChampActive = summary.mode === 'championship' && Boolean(championship?.active);
+  const openSession = summary.mode === 'free_run' || summary.mode === 'time_trial';
+  const totalChampRounds = championship?.trackIds.length ?? 5;
+  const hasMoreRounds = isChampActive && (championship?.roundIndex ?? 0) < totalChampRounds - 1;
+
+  // Check car unlock / purchase readiness for reward feedback
+  const nextLockedOrUnownedCar = CARS.find((c) => !save.ownedCarIds.includes(c.id));
+  let unlockCallout: string | null = null;
+  if (nextLockedOrUnownedCar) {
+    if (save.totalWins >= nextLockedOrUnownedCar.unlockWins && save.credits >= nextLockedOrUnownedCar.price) {
+      unlockCallout = `${nextLockedOrUnownedCar.name} is unlocked & affordable in the Shop!`;
+    } else if (save.totalWins < nextLockedOrUnownedCar.unlockWins) {
+      const remWins = nextLockedOrUnownedCar.unlockWins - save.totalWins;
+      unlockCallout = `Win ${remWins} more race${remWins > 1 ? 's' : ''} to unlock ${nextLockedOrUnownedCar.name}`;
+    } else {
+      const remCr = nextLockedOrUnownedCar.price - save.credits;
+      unlockCallout = `${remCr.toLocaleString()} CR more to buy ${nextLockedOrUnownedCar.name}`;
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 md:p-8 bg-[#0B0F14]/92 safe-area-inset overflow-y-auto touch-pan-y">
+      <div className="w-full max-w-4xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-5 md:p-7 max-h-[92vh] overflow-y-auto touch-pan-y">
+        {/* Header Summary */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-widest text-amber-400">
+              {openSession ? 'Session Results' : 'Official Classification'} · {summary.trackName}
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-white mt-1">
+              {summary.mode === 'time_trial'
+                ? 'Time Trial Complete'
+                : summary.mode === 'free_run'
+                  ? 'Free Run Session Complete'
+                  : `Finished P${summary.playerPosition}`}
+              {summary.medalEarned && (
+                <span className="ml-3 text-lg text-amber-400 uppercase">
+                  · {summary.medalEarned} Medal
+                </span>
+              )}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="px-4 py-2 rounded bg-amber-500/15 border border-amber-500/50 text-right">
+              <div className="text-[10px] uppercase tracking-wider text-amber-300">
+                Earned
+              </div>
+              <div className="font-mono-num text-xl font-bold text-amber-400">
+                +{summary.creditsEarned} CR
+              </div>
+              <div className="font-mono-num text-[11px] text-slate-300">
+                Balance: {save.credits.toLocaleString()} CR
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {openSession && summary.creditsEarned === 0 && (
+          <p className="mt-3 text-xs text-slate-300">
+            Complete a timed lap to earn session credits.
+          </p>
+        )}
+
+        {unlockCallout && (
+          <div className="mt-3 px-3.5 py-2 rounded bg-sky-500/12 border border-sky-500/40 text-xs font-semibold text-sky-300 flex items-center justify-between gap-2">
+            <span>{unlockCallout}</span>
+            {summary.improvedBestLap && (
+              <span className="text-amber-300 uppercase font-bold">New Track Best!</span>
+            )}
+          </div>
+        )}
+
+        {/* Time & Bonus Breakdown */}
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="p-3 rounded bg-[#161E29] border border-slate-800">
+            <div className="text-[11px] uppercase text-slate-400">Raw Time</div>
+            <div className="font-mono-num text-base font-bold text-white mt-0.5">
+              {fmt(summary.rawTimeMs)}
+            </div>
+          </div>
+          <div className="p-3 rounded bg-[#161E29] border border-slate-800">
+            <div className="text-[11px] uppercase text-slate-400">Penalties</div>
+            <div
+              className={`font-mono-num text-base font-bold mt-0.5 ${
+                summary.penaltySeconds > 0 ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              +{summary.penaltySeconds}s
+            </div>
+          </div>
+          <div className="p-3 rounded bg-[#161E29] border border-slate-800">
+            <div className="text-[11px] uppercase text-slate-400">Classified</div>
+            <div className="font-mono-num text-base font-bold text-amber-400 mt-0.5">
+              {fmt(summary.classifiedTimeMs)}
+            </div>
+          </div>
+          <div className="p-3 rounded bg-[#161E29] border border-slate-800">
+            <div className="text-[11px] uppercase text-slate-400">Best Lap</div>
+            <div className="font-mono-num text-base font-bold text-sky-400 mt-0.5">
+              {summary.bestLapMs ? fmt(summary.bestLapMs) : '—'}
+            </div>
+          </div>
+          <div className="p-3 rounded bg-[#161E29] border border-slate-800">
+            <div className="text-[11px] uppercase text-slate-400">Drift / Clean</div>
+            <div className="font-mono-num text-base font-bold text-white mt-0.5">
+              {summary.driftPoints} · {summary.cleanRace ? 'Clean' : 'Penalized'}
+            </div>
+          </div>
+        </div>
+
+        {/* Penalties Detail if any */}
+        {summary.penalties.length > 0 && (
+          <div className="mt-4 p-3 rounded bg-rose-950/35 border border-rose-800/60">
+            <div className="text-xs font-bold uppercase text-rose-300 mb-1">
+              Stewards Rulings
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs text-rose-200">
+              {summary.penalties.map((p) => (
+                <span key={p.id}>
+                  Lap {p.lap}: {p.label} (+{p.seconds}s)
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Classification Table */}
+        <div className="mt-5 overflow-x-auto" hidden={openSession}>
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-700 text-slate-400 uppercase">
+                <th className="py-2 pr-3">Pos</th>
+                <th className="py-2 pr-3">Driver</th>
+                <th className="py-2 pr-3">Chassis</th>
+                <th className="py-2 pr-3">Raw</th>
+                <th className="py-2 pr-3">Pen</th>
+                <th className="py-2 pr-3">Classified</th>
+                <th className="py-2 pr-3">Pits</th>
+                {isChampActive && <th className="py-2">Pts</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {summary.classification.map((row) => (
+                <tr
+                  key={row.racerId}
+                  className={`border-b border-slate-800/80 ${
+                    row.isPlayer ? 'bg-amber-500/12 text-white font-semibold' : 'text-slate-300'
+                  }`}
+                >
+                  <td className="py-2 pr-3 font-display font-bold">P{row.position}</td>
+                  <td className="py-2 pr-3">{row.name}</td>
+                  <td className="py-2 pr-3 text-slate-400">{row.carName}</td>
+                  <td className="py-2 pr-3 font-mono-num">{fmt(row.rawTimeMs)}</td>
+                  <td className="py-2 pr-3 font-mono-num text-rose-400">
+                    {row.penaltySeconds > 0 ? `+${row.penaltySeconds}s` : '—'}
+                  </td>
+                  <td className="py-2 pr-3 font-mono-num text-amber-300">
+                    {fmt(row.classifiedTimeMs)}
+                  </td>
+                  <td className="py-2 pr-3 font-mono-num">{row.pitStops}</td>
+                  {isChampActive && (
+                    <td className="py-2 font-mono-num text-emerald-400">+{row.points}</td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Championship Standings if active */}
+        {isChampActive && championship && (
+          <div className="mt-5 p-3.5 rounded bg-[#161E29] border border-slate-700">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase text-amber-400 mb-2">
+              <Trophy className="w-4 h-4" />
+              Championship Standings (Round {championship.roundIndex + 1} / {totalChampRounds})
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+              {championship.standings.map((s, idx) => (
+                <div
+                  key={s.racerId}
+                  className={`flex items-center justify-between px-2.5 py-1.5 rounded ${
+                    s.isPlayer ? 'bg-amber-500/20 text-white' : 'bg-[#0E131B] text-slate-300'
+                  }`}
+                >
+                  <span>
+                    {idx + 1}. {s.name}
+                  </span>
+                  <span className="font-mono-num font-bold">{s.points} pts</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Footer Actions */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onExitMenu}
+              className="flex items-center gap-2 px-4 py-2.5 rounded bg-[#1A222E] hover:bg-[#253041] border border-slate-600 text-slate-200 text-sm font-semibold cursor-pointer"
+            >
+              <Home className="w-4 h-4" />
+              Main Menu
+            </button>
+            <button
+              type="button"
+              onClick={onOpenGarage}
+              className="flex items-center gap-2 px-4 py-2.5 rounded bg-[#1A222E] hover:bg-[#253041] border border-slate-600 text-emerald-300 text-sm font-semibold cursor-pointer"
+            >
+              <Wrench className="w-4 h-4" />
+              Tune in Garage
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onRestart}
+              className="flex items-center gap-2 px-4 py-2.5 rounded bg-[#1A222E] hover:bg-[#253041] border border-slate-600 text-slate-100 font-display font-bold uppercase text-sm cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Retry
+            </button>
+
+            {hasMoreRounds ? (
+              <button
+                type="button"
+                data-start="true"
+                onClick={onNextChampRound}
+                className="flex items-center gap-2 px-6 py-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase text-sm cursor-pointer"
+              >
+                Next Round
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : !isChampActive ? (
+              <button
+                type="button"
+                data-start="true"
+                onClick={onNextEvent}
+                className="flex items-center gap-2 px-6 py-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase text-sm cursor-pointer"
+              >
+                Next Event
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 px-4 py-2 rounded bg-emerald-500/20 border border-emerald-500 text-emerald-300 text-sm font-bold">
+                <Award className="w-4 h-4" />
+                Championship Complete!
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

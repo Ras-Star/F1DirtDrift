@@ -1,0 +1,403 @@
+import { CARS, LIVERIES, UPGRADES, getCarById } from '../data/cars';
+import {
+  CameraMode,
+  ChampionshipState,
+  EquippedSetup,
+  GameSettings,
+  GhostFrame,
+  InCarCameraSettings,
+  LastRaceSetup,
+  RaceResultSummary,
+  SaveData,
+  SteeringWheelType,
+  UpgradeCategory,
+} from '../types/game';
+
+const STORAGE_KEY = 'dirt_formula_save_v1';
+
+export const DEFAULT_IN_CAR_SETTINGS: InCarCameraSettings = {
+  seatHeight: 0,
+  seatDistance: 0,
+  inCarFov: 70,
+  headMotion: 0.75,
+  lookAhead: 0.7,
+  compactHud: false,
+};
+
+export const DEFAULT_LAST_RACE_SETUP: LastRaceSetup = {
+  trackId: 'lake_victoria',
+  carId: 'vanguard',
+  difficulty: 'pro',
+  weather: 'auto',
+  laps: 2,
+  modeAssist: 'suggested',
+  startingCompound: 'hybrid_medium',
+};
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  graphics: 'auto',
+  cameraMode: 'near_chase',
+  cameraShake: 0.7,
+  reducedMotion: false,
+  modeToggleKey: 'KeyM',
+  inCar: { ...DEFAULT_IN_CAR_SETTINGS },
+  touch: {
+    size: 'standard',
+    steeringMode: 'pad',
+    steeringSensitivity: 1.0,
+    bottomOffset: 8,
+  },
+  tilt: {
+    enabled: false,
+    permissionState: 'unknown',
+    neutralBeta: 0,
+    sensitivity: 1.1,
+    deadZoneDeg: 3,
+    invert: false,
+    smoothing: 0.35,
+  },
+  assists: {
+    tractionAssist: true,
+    countersteerAssist: true,
+    racingLine: true,
+    pitSteerAssist: true,
+    modeAssist: 'suggested',
+  },
+  audio: {
+    master: 0.85,
+    engine: 0.8,
+    effects: 0.85,
+    ambience: 0.65,
+    music: 0.55,
+    coachVoice: true,
+  },
+  transmission: 'automatic',
+  drivetrain: '4wd',
+  showGhost: true,
+};
+
+export function createDefaultSaveData(): SaveData {
+  return {
+    version: 1,
+    credits: 450,
+    totalWins: 0,
+    totalRaces: 0,
+    medals: { gold: 0, silver: 0, bronze: 0 },
+    selectedCarId: 'vanguard',
+    ownedCarIds: ['vanguard'],
+    ownedLiveryIds: ['savanna_gold', 'cobalt_factory', 'crimson_rift'],
+    ownedUpgradeIds: [],
+    equippedByCar: {
+      vanguard: {
+        liveryId: 'savanna_gold',
+        tyresUpgradeId: null,
+        suspensionUpgradeId: null,
+        aeroUpgradeId: null,
+        powertrainUpgradeId: null,
+        steeringWheelType: 'formula',
+      },
+    },
+    cameraByCar: {},
+    bestLapsByTrack: {},
+    rewardedRaceIds: [],
+    lastRaceSetup: { ...DEFAULT_LAST_RACE_SETUP },
+    activeChampionship: null,
+    settings: structuredClone(DEFAULT_SETTINGS),
+  };
+}
+
+export function loadSaveDataWithStatus(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null
+): { save: SaveData; recoveredFromCorruption: boolean } {
+  const fallback = createDefaultSaveData();
+  if (!storage) return { save: fallback, recoveredFromCorruption: false };
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return { save: fallback, recoveredFromCorruption: false };
+    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    if (!parsed || typeof parsed !== 'object') {
+      return { save: fallback, recoveredFromCorruption: true };
+    }
+    const lastRaceSetup = { ...fallback.lastRaceSetup, ...parsed.lastRaceSetup };
+    // Earlier versions could store an open session's 99-lap placeholder here.
+    if (![2, 3, 5].includes(lastRaceSetup.laps)) lastRaceSetup.laps = fallback.lastRaceSetup.laps;
+    return {
+      recoveredFromCorruption: false,
+      save: {
+        ...fallback,
+        ...parsed,
+        medals: { ...fallback.medals, ...(parsed.medals ?? {}) },
+        equippedByCar: { ...fallback.equippedByCar, ...(parsed.equippedByCar ?? {}) },
+        cameraByCar: { ...(parsed.cameraByCar ?? {}) },
+        bestLapsByTrack: { ...(parsed.bestLapsByTrack ?? {}) },
+        lastRaceSetup,
+        activeChampionship: parsed.activeChampionship ?? null,
+        settings: {
+          ...fallback.settings,
+          ...(parsed.settings ?? {}),
+          inCar: { ...fallback.settings.inCar, ...(parsed.settings?.inCar ?? {}) },
+          touch: { ...fallback.settings.touch, ...(parsed.settings?.touch ?? {}) },
+          tilt: { ...fallback.settings.tilt, ...(parsed.settings?.tilt ?? {}) },
+          assists: { ...fallback.settings.assists, ...(parsed.settings?.assists ?? {}) },
+          audio: { ...fallback.settings.audio, ...(parsed.settings?.audio ?? {}) },
+        },
+      },
+    };
+  } catch {
+    return { save: fallback, recoveredFromCorruption: true };
+  }
+}
+
+export function loadSaveData(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null
+): SaveData {
+  return loadSaveDataWithStatus(storage).save;
+}
+
+export function updateLastRaceSetup(save: SaveData, patch: Partial<LastRaceSetup>): SaveData {
+  return {
+    ...save,
+    lastRaceSetup: {
+      ...save.lastRaceSetup,
+      ...patch,
+    },
+  };
+}
+
+export function saveActiveChampionship(save: SaveData, champ: ChampionshipState | null): SaveData {
+  return {
+    ...save,
+    activeChampionship: champ,
+  };
+}
+
+export function persistSaveData(
+  data: SaveData,
+  storage: Pick<Storage, 'setItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function getEquippedForCar(save: SaveData, carId: string): EquippedSetup {
+  const car = getCarById(carId);
+  const existing = save.equippedByCar[carId];
+  if (existing) {
+    return {
+      ...existing,
+      steeringWheelType: existing.steeringWheelType ?? car.cockpit.defaultWheelType,
+    };
+  }
+  return {
+    liveryId: car.defaultLiveryId,
+    tyresUpgradeId: null,
+    suspensionUpgradeId: null,
+    aeroUpgradeId: null,
+    powertrainUpgradeId: null,
+    steeringWheelType: car.cockpit.defaultWheelType,
+  };
+}
+
+export function getCameraForCar(save: SaveData, carId: string): CameraMode {
+  return save.cameraByCar?.[carId] ?? save.settings.cameraMode;
+}
+
+export function setCameraForCar(save: SaveData, carId: string, mode: CameraMode): SaveData {
+  return {
+    ...save,
+    cameraByCar: {
+      ...(save.cameraByCar ?? {}),
+      [carId]: mode,
+    },
+    settings: {
+      ...save.settings,
+      cameraMode: mode,
+    },
+  };
+}
+
+export function resetInCarCameraSettings(settings: GameSettings): GameSettings {
+  return {
+    ...settings,
+    cameraShake: DEFAULT_SETTINGS.cameraShake,
+    inCar: { ...DEFAULT_IN_CAR_SETTINGS },
+  };
+}
+
+export function applyRaceRewardToSave(save: SaveData, summary: RaceResultSummary): { save: SaveData; applied: boolean } {
+  // Prevent duplicate payouts on results reload
+  if (save.rewardedRaceIds.includes(summary.raceId)) {
+    return { save, applied: false };
+  }
+
+  const competitive = summary.mode === 'quick_race' || summary.mode === 'championship';
+  const medal = competitive ? summary.medalEarned : null;
+  const next: SaveData = {
+    ...save,
+    credits: save.credits + summary.creditsEarned,
+    totalRaces: save.totalRaces + (competitive ? 1 : 0),
+    totalWins: save.totalWins + (competitive && summary.playerPosition === 1 ? 1 : 0),
+    medals: {
+      gold: save.medals.gold + (medal === 'gold' ? 1 : 0),
+      silver: save.medals.silver + (medal === 'silver' ? 1 : 0),
+      bronze: save.medals.bronze + (medal === 'bronze' ? 1 : 0),
+    },
+    rewardedRaceIds: [...save.rewardedRaceIds.slice(-30), summary.raceId],
+  };
+
+  return { save: next, applied: true };
+}
+
+export function recordBestTimeTrialLap(
+  save: SaveData,
+  trackId: string,
+  carId: string,
+  lapMs: number,
+  ghost: GhostFrame[]
+): { save: SaveData; isNewBest: boolean } {
+  const existing = save.bestLapsByTrack[trackId];
+  if (existing && existing.bestLapMs <= lapMs) {
+    return { save, isNewBest: false };
+  }
+  return {
+    save: {
+      ...save,
+      bestLapsByTrack: {
+        ...save.bestLapsByTrack,
+        [trackId]: {
+          bestLapMs: Math.round(lapMs),
+          carId,
+          ghost: ghost.slice(0, 900), // compact ~10Hz ghost up to 90s
+          updatedAt: Date.now(),
+        },
+      },
+    },
+    isNewBest: true,
+  };
+}
+
+export function purchaseCar(save: SaveData, carId: string): { save: SaveData; ok: boolean; error?: string } {
+  if (save.ownedCarIds.includes(carId)) {
+    return { save, ok: false, error: 'Already owned' };
+  }
+  const car = CARS.find((c) => c.id === carId);
+  if (!car) return { save, ok: false, error: 'Car not found' };
+  if (save.totalWins < car.unlockWins) {
+    return { save, ok: false, error: `Requires ${car.unlockWins} race win(s)` };
+  }
+  if (save.credits < car.price) {
+    return { save, ok: false, error: 'Insufficient credits' };
+  }
+  const equipped = getEquippedForCar(save, carId);
+  return {
+    save: {
+      ...save,
+      credits: save.credits - car.price,
+      ownedCarIds: [...save.ownedCarIds, carId],
+      selectedCarId: carId,
+      equippedByCar: {
+        ...save.equippedByCar,
+        [carId]: equipped,
+      },
+    },
+    ok: true,
+  };
+}
+
+export function purchaseLivery(save: SaveData, liveryId: string): { save: SaveData; ok: boolean; error?: string } {
+  if (save.ownedLiveryIds.includes(liveryId)) {
+    return { save, ok: false, error: 'Already owned' };
+  }
+  const liv = LIVERIES.find((l) => l.id === liveryId);
+  if (!liv) return { save, ok: false, error: 'Livery not found' };
+  if (save.credits < liv.price) {
+    return { save, ok: false, error: 'Insufficient credits' };
+  }
+  return {
+    save: {
+      ...save,
+      credits: save.credits - liv.price,
+      ownedLiveryIds: [...save.ownedLiveryIds, liveryId],
+    },
+    ok: true,
+  };
+}
+
+export function purchaseUpgrade(save: SaveData, upgradeId: string): { save: SaveData; ok: boolean; error?: string } {
+  if (save.ownedUpgradeIds.includes(upgradeId)) {
+    return { save, ok: false, error: 'Already owned' };
+  }
+  const up = UPGRADES.find((u) => u.id === upgradeId);
+  if (!up) return { save, ok: false, error: 'Upgrade not found' };
+  if (save.credits < up.price) {
+    return { save, ok: false, error: 'Insufficient credits' };
+  }
+  return {
+    save: {
+      ...save,
+      credits: save.credits - up.price,
+      ownedUpgradeIds: [...save.ownedUpgradeIds, upgradeId],
+    },
+    ok: true,
+  };
+}
+
+export function equipLiveryForCar(save: SaveData, carId: string, liveryId: string): SaveData {
+  if (!save.ownedLiveryIds.includes(liveryId)) return save;
+  const current = getEquippedForCar(save, carId);
+  return {
+    ...save,
+    equippedByCar: {
+      ...save.equippedByCar,
+      [carId]: { ...current, liveryId },
+    },
+  };
+}
+
+export function equipUpgradeForCar(
+  save: SaveData,
+  carId: string,
+  category: UpgradeCategory,
+  upgradeId: string | null
+): SaveData {
+  if (upgradeId !== null && !save.ownedUpgradeIds.includes(upgradeId)) return save;
+  const current = getEquippedForCar(save, carId);
+  const fieldMap: Record<UpgradeCategory, keyof EquippedSetup> = {
+    tyres: 'tyresUpgradeId',
+    suspension: 'suspensionUpgradeId',
+    aero: 'aeroUpgradeId',
+    powertrain: 'powertrainUpgradeId',
+  };
+  return {
+    ...save,
+    equippedByCar: {
+      ...save.equippedByCar,
+      [carId]: {
+        ...current,
+        [fieldMap[category]]: upgradeId,
+      },
+    },
+  };
+}
+
+export function equipSteeringWheelForCar(
+  save: SaveData,
+  carId: string,
+  steeringWheelType: SteeringWheelType
+): SaveData {
+  const current = getEquippedForCar(save, carId);
+  return {
+    ...save,
+    equippedByCar: {
+      ...save.equippedByCar,
+      [carId]: {
+        ...current,
+        steeringWheelType,
+      },
+    },
+  };
+}

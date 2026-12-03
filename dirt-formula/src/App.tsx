@@ -1,0 +1,923 @@
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { AI_RIVAL_PROFILES } from './data/cars';
+import { TRACKS } from './data/tracks';
+import { soundEngine } from './audio/soundEngine';
+import { GarageShopView } from './components/GarageShopView';
+import { HomeMenu } from './components/HomeMenu';
+import { IntroOverlay } from './components/IntroOverlay';
+import { RaceHUD } from './components/RaceHUD';
+import { RaceSetupModal } from './components/RaceSetupModal';
+import { ResultsModal } from './components/ResultsModal';
+import { RotateDeviceGuard } from './components/RotateDeviceGuard';
+import { SettingsTutorialModal } from './components/SettingsTutorialModal';
+import { requestLandscapeFullscreen, useIsPortrait } from './pwa/usePWA';
+import { useTiltControls } from './pwa/useTiltControls';
+import {
+  applyRaceRewardToSave,
+  equipLiveryForCar,
+  equipSteeringWheelForCar,
+  equipUpgradeForCar,
+  getCameraForCar,
+  getEquippedForCar,
+  loadSaveDataWithStatus,
+  persistSaveData,
+  purchaseCar,
+  purchaseLivery,
+  purchaseUpgrade,
+  recordBestTimeTrialLap,
+  saveActiveChampionship,
+  setCameraForCar,
+  updateLastRaceSetup,
+} from './storage/saveSystem';
+import { EngineRaceLaunchConfig, RaceEngine } from './three/RaceEngine';
+import {
+  CameraMode,
+  ChampionshipState,
+  Difficulty,
+  GameScreen,
+  GhostFrame,
+  ModeAssistSetting,
+  RaceHudSnapshot,
+  RaceMode,
+  RaceResultSummary,
+  SaveData,
+  SteeringWheelType,
+  TutorialLesson,
+  TyreCompound,
+  UpgradeCategory,
+  WeatherMode,
+} from './types/game';
+
+const GoogleDriveSyncModal = lazy(() =>
+  import('./components/GoogleDriveSyncModal').then((module) => ({ default: module.GoogleDriveSyncModal }))
+);
+
+export default function App() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<RaceEngine | null>(null);
+
+  const initialLoadRef = useRef<ReturnType<typeof loadSaveDataWithStatus> | null>(null);
+  if (!initialLoadRef.current) {
+    initialLoadRef.current = loadSaveDataWithStatus();
+  }
+
+  const [save, setSave] = useState<SaveData>(() => initialLoadRef.current!.save);
+  const [saveRecoveryNotice, setSaveRecoveryNotice] = useState<string | null>(() =>
+    initialLoadRef.current!.recoveredFromCorruption
+      ? 'Corrupted local save data was detected and safely reset to defaults.'
+      : null
+  );
+  const [screen, setScreen] = useState<GameScreen>('intro');
+  const [setupMode, setSetupMode] = useState<RaceMode>('quick_race');
+  const [hud, setHud] = useState<RaceHudSnapshot | null>(null);
+  const [lastConfig, setLastConfig] = useState<EngineRaceLaunchConfig | null>(null);
+  const [results, setResults] = useState<RaceResultSummary | null>(null);
+  const [championship, setChampionship] = useState<ChampionshipState | null>(
+    () => initialLoadRef.current!.save.activeChampionship
+  );
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => soundEngine.isUnlocked());
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [webglContextLost, setWebglContextLost] = useState(false);
+  const [engineMountKey, setEngineMountKey] = useState(0);
+  const [showDriveModal, setShowDriveModal] = useState(false);
+
+  const isPortrait = useIsPortrait();
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  const championshipRef = useRef(championship);
+  championshipRef.current = championship;
+
+  const activeCarIdRef = useRef<string>(save.selectedCarId);
+
+  // Persist save changes automatically
+  const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
+    setSave((prev) => {
+      const next = updater(prev);
+      persistSaveData(next);
+      return next;
+    });
+  }, []);
+
+  const handleTiltSteerSample = useCallback((steer: number, rawDeg = 0) => {
+    engineRef.current?.setTiltSteer(steer, rawDeg);
+  }, []);
+
+  const tiltActive =
+    (screen === 'race' && save.settings.touch.steeringMode === 'tilt' && save.settings.tilt.enabled) ||
+    (screen === 'settings' && save.settings.touch.steeringMode === 'tilt');
+
+  const {
+    liveSteer: liveTiltSteer,
+    rawDeg: tiltRawDeg,
+    orientationLabel: tiltOrientationLabel,
+    isSupported: tiltSupported,
+    hasSensorSignal: tiltHasSignal,
+    requestPermission: requestTiltPerm,
+    calibrateNeutral: calibrateTiltNeutral,
+  } = useTiltControls(tiltActive, save.settings.tilt, handleTiltSteerSample);
+
+  const handleEnableTilt = useCallback(async () => {
+    const res = await requestTiltPerm();
+    if (res === 'granted') {
+      const neutral = calibrateTiltNeutral();
+      updateSave((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          touch: { ...prev.settings.touch, steeringMode: 'tilt' },
+          tilt: {
+            ...prev.settings.tilt,
+            enabled: true,
+            permissionState: 'granted',
+            neutralBeta: neutral,
+          },
+        },
+      }));
+    } else {
+      updateSave((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          touch: { ...prev.settings.touch, steeringMode: 'pad' },
+          tilt: {
+            ...prev.settings.tilt,
+            enabled: false,
+            permissionState: res,
+          },
+        },
+      }));
+    }
+  }, [calibrateTiltNeutral, requestTiltPerm, updateSave]);
+
+  const handleCalibrateTilt = useCallback(() => {
+    const neutral = calibrateTiltNeutral();
+    updateSave((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        tilt: { ...prev.settings.tilt, neutralBeta: neutral },
+      },
+    }));
+  }, [calibrateTiltNeutral, updateSave]);
+
+  // Unlock Web Audio immediately if permitted, and retry on every user gesture until running
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+
+  const unlockAudioOnce = useCallback(() => {
+    soundEngine.updateSettings(saveRef.current.settings.audio);
+    soundEngine.unlock(() => {
+      if (screenRef.current !== 'race' && screenRef.current !== 'results') {
+        soundEngine.playOpeningChime();
+        soundEngine.startIntroMusic();
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const unsub = soundEngine.subscribeState(setAudioUnlocked);
+    const navWithActivation = navigator as Navigator & {
+      userActivation?: { hasBeenActive?: boolean };
+    };
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      Boolean((navigator as unknown as { standalone?: boolean }).standalone);
+    if (navWithActivation.userActivation?.hasBeenActive || isStandalone) {
+      unlockAudioOnce();
+    }
+    const onGesture = () => {
+      unlockAudioOnce();
+    };
+    window.addEventListener('pointerdown', onGesture, { passive: true });
+    window.addEventListener('touchstart', onGesture, { passive: true });
+    window.addEventListener('keydown', onGesture);
+    return () => {
+      unsub();
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('touchstart', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, [unlockAudioOnce]);
+
+  // Sync body dataset.state for game shell state machine
+  useEffect(() => {
+    if (
+      screen === 'intro' ||
+      screen === 'home' ||
+      screen === 'setup' ||
+      screen === 'garage' ||
+      screen === 'shop' ||
+      screen === 'settings'
+    ) {
+      document.body.dataset.state = 'title';
+    } else if (screen === 'race') {
+      document.body.dataset.state = hud?.phase === 'paused' || isPortrait ? 'paused' : 'playing';
+    } else if (screen === 'results') {
+      document.body.dataset.state = 'gameover';
+    }
+  }, [screen, hud?.phase, isPortrait]);
+
+  // Pause racing safely when device rotates to portrait
+  useEffect(() => {
+    if (screen === 'race' && engineRef.current) {
+      if (isPortrait) {
+        engineRef.current.setPaused(true);
+      }
+    }
+  }, [isPortrait, screen]);
+
+  const handleRaceComplete = useCallback(
+    (summary: RaceResultSummary) => {
+      const champ = championshipRef.current;
+      let nextChampState: ChampionshipState | null = null;
+      if (summary.mode === 'championship' && champ?.active) {
+        const updatedStandings = champ.standings.map((s) => {
+          const row = summary.classification.find((r) => r.racerId === s.racerId);
+          if (!row) return s;
+          return {
+            ...s,
+            points: s.points + row.points,
+            wins: s.wins + (row.position === 1 ? 1 : 0),
+          };
+        });
+        updatedStandings.sort((a, b) => b.points - a.points || b.wins - a.wins);
+        nextChampState = { ...champ, standings: updatedStandings };
+        setChampionship(nextChampState);
+      }
+
+      updateSave((prev) => {
+        let nextSave = applyRaceRewardToSave(prev, summary).save;
+        if (nextChampState) {
+          // Clear saved resume flag once final round finishes
+          nextSave = saveActiveChampionship(
+            nextSave,
+            nextChampState.roundIndex >= nextChampState.trackIds.length - 1 ? null : nextChampState
+          );
+        }
+        return nextSave;
+      });
+
+      setResults(summary);
+      setScreen('results');
+    },
+    [updateSave]
+  );
+
+  const handleBestTimeTrialLap = useCallback(
+    (trackId: string, carId: string, lapMs: number, ghost: GhostFrame[]) => {
+      updateSave((prev) => recordBestTimeTrialLap(prev, trackId, carId, lapMs, ghost).save);
+    },
+    [updateSave]
+  );
+
+  // Mount Three.js RaceEngine ONCE
+  useEffect(() => {
+    const mountEl = canvasMountRef.current;
+    if (!mountEl) return;
+
+    let engine: RaceEngine;
+    try {
+      setWebglError(null);
+      setWebglContextLost(false);
+      engine = new RaceEngine(mountEl, saveRef.current.settings);
+    } catch (err) {
+      setWebglError(
+        err instanceof Error
+          ? err.message
+          : '3D WebGL hardware or software rendering could not initialize in this browser.'
+      );
+      return;
+    }
+
+    engineRef.current = engine;
+
+    engine.onHudUpdate = (snapshot) => setHud(snapshot);
+    engine.onRaceFinished = (summary) => handleRaceComplete(summary);
+    engine.onBestTimeTrialLap = (trackId, carId, lapMs, ghost) =>
+      handleBestTimeTrialLap(trackId, carId, lapMs, ghost);
+    engine.onRequestPause = () => {
+      engine.setPaused(true);
+    };
+    engine.onCameraChange = (mode: CameraMode) => {
+      updateSave((prev) => setCameraForCar(prev, activeCarIdRef.current, mode));
+    };
+    engine.onContextLost = () => {
+      setWebglContextLost(true);
+    };
+    engine.onContextRestored = () => {
+      setWebglContextLost(false);
+    };
+
+    // ?autostart=1 launches straight into Lake Victoria Quick Race for rapid play/testing
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      const currentSave = saveRef.current;
+      activeCarIdRef.current = currentSave.selectedCarId;
+      const perCarCam = getCameraForCar(currentSave, currentSave.selectedCarId);
+      if (perCarCam !== currentSave.settings.cameraMode) {
+        engine.applySettings({ ...currentSave.settings, cameraMode: perCarCam });
+      }
+      const eq = getEquippedForCar(currentSave, currentSave.selectedCarId);
+      const cfg: EngineRaceLaunchConfig = {
+        raceId: `race_${Date.now()}`,
+        mode: 'quick_race',
+        trackId: TRACKS[0].id,
+        carId: currentSave.selectedCarId,
+        equipped: eq,
+        laps: 2,
+        difficulty: 'pro',
+        weather: 'clear',
+        startingCompound: currentSave.lastRaceSetup.startingCompound,
+        modeAssist: currentSave.settings.assists.modeAssist,
+        previousBestLapMs: currentSave.bestLapsByTrack[TRACKS[0].id]?.bestLapMs ?? null,
+        skipIntro: true,
+      };
+      setLastConfig(cfg);
+      setScreen('race');
+      engine.startRace(cfg);
+    } else {
+      const currentSave = saveRef.current;
+      const eq = getEquippedForCar(currentSave, currentSave.selectedCarId);
+      engine.enterMenuFlyover(currentSave.selectedCarId, eq.liveryId, eq);
+    }
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+      soundEngine.stopIntroMusic();
+    };
+  }, [engineMountKey, handleBestTimeTrialLap, handleRaceComplete, updateSave]);
+
+  // Apply settings updates to engine & sound
+  useEffect(() => {
+    engineRef.current?.applySettings(save.settings);
+    soundEngine.updateSettings(save.settings.audio);
+  }, [save.settings]);
+
+  const launchRace = useCallback(
+    (opts: {
+      mode: RaceMode;
+      trackId: string;
+      carId: string;
+      difficulty: Difficulty;
+      weather: WeatherMode;
+      laps: number;
+      showGhost?: boolean;
+      modeAssist?: ModeAssistSetting;
+      startingCompound?: TyreCompound;
+      tutorialLesson?: TutorialLesson;
+      skipIntro?: boolean;
+      keepChamp?: boolean;
+    }) => {
+      unlockAudioOnce();
+      soundEngine.stopIntroMusic();
+      void requestLandscapeFullscreen();
+
+      const currentSave = saveRef.current;
+      const resolvedAssist = opts.modeAssist ?? currentSave.settings.assists.modeAssist;
+      const resolvedCompound =
+        opts.startingCompound ?? currentSave.lastRaceSetup.startingCompound ?? 'hybrid_medium';
+
+      let nextChampForSave: ChampionshipState | null | undefined = undefined;
+      if (opts.mode === 'championship' && !opts.keepChamp) {
+        const freshChamp: ChampionshipState = {
+          active: true,
+          roundIndex: 0,
+          trackIds: TRACKS.map((t) => t.id),
+          difficulty: opts.difficulty,
+          carId: opts.carId,
+          standings: [
+            {
+              racerId: 'player',
+              name: 'YOU',
+              isPlayer: true,
+              carId: opts.carId,
+              liveryId: getEquippedForCar(currentSave, opts.carId).liveryId,
+              points: 0,
+              wins: 0,
+            },
+            ...AI_RIVAL_PROFILES.map((a) => ({
+              racerId: a.id,
+              name: a.name,
+              isPlayer: false,
+              carId: a.carId,
+              liveryId: a.liveryId,
+              points: 0,
+              wins: 0,
+            })),
+          ],
+        };
+        setChampionship(freshChamp);
+        nextChampForSave = freshChamp;
+      } else if (opts.mode !== 'championship') {
+        setChampionship(null);
+      }
+
+      activeCarIdRef.current = opts.carId;
+      const perCarCam = getCameraForCar(currentSave, opts.carId);
+      if (perCarCam !== currentSave.settings.cameraMode) {
+        engineRef.current?.applySettings({ ...currentSave.settings, cameraMode: perCarCam });
+      }
+
+      updateSave((prev) => {
+        let next = prev;
+        if (perCarCam !== next.settings.cameraMode) {
+          next = {
+            ...next,
+            settings: { ...next.settings, cameraMode: perCarCam },
+          };
+        }
+        if (opts.showGhost !== undefined && opts.showGhost !== prev.settings.showGhost) {
+          next = {
+            ...next,
+            settings: { ...next.settings, showGhost: opts.showGhost },
+          };
+        }
+        if (resolvedAssist !== next.settings.assists.modeAssist) {
+          next = {
+            ...next,
+            settings: {
+              ...next.settings,
+              assists: { ...next.settings.assists, modeAssist: resolvedAssist },
+            },
+          };
+        }
+        if (opts.mode !== 'tutorial') {
+          next = {
+            ...updateLastRaceSetup(next, {
+              trackId: opts.trackId,
+              carId: opts.carId,
+              difficulty: opts.difficulty,
+              weather: opts.weather,
+              laps: opts.mode === 'time_trial' || opts.mode === 'free_run' ? next.lastRaceSetup.laps : opts.laps,
+              modeAssist: resolvedAssist,
+              startingCompound: resolvedCompound,
+            }),
+            selectedCarId: opts.carId,
+          };
+        }
+        if (nextChampForSave !== undefined) {
+          next = saveActiveChampionship(next, nextChampForSave);
+        }
+        return next;
+      });
+
+      const eq = getEquippedForCar(currentSave, opts.carId);
+      const bestRec = currentSave.bestLapsByTrack[opts.trackId];
+      const cfg: EngineRaceLaunchConfig = {
+        raceId: `race_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        mode: opts.mode,
+        trackId: opts.trackId,
+        carId: opts.carId,
+        equipped: eq,
+        laps: opts.laps,
+        difficulty: opts.difficulty,
+        weather: opts.weather,
+        startingCompound: resolvedCompound,
+        modeAssist: resolvedAssist,
+        ghostFrames: opts.mode === 'time_trial' ? bestRec?.ghost : undefined,
+        previousBestLapMs: bestRec?.bestLapMs ?? null,
+        tutorialLesson: opts.tutorialLesson,
+        skipIntro: opts.skipIntro,
+      };
+      setLastConfig(cfg);
+      setResults(null);
+      setScreen('race');
+      engineRef.current?.startRace(cfg);
+    },
+    [unlockAudioOnce, updateSave]
+  );
+
+  const handleQuickRaceNow = useCallback(() => {
+    const currentSave = saveRef.current;
+    const last = currentSave.lastRaceSetup;
+    const carId = currentSave.ownedCarIds.includes(last.carId)
+      ? last.carId
+      : currentSave.selectedCarId;
+    launchRace({
+      mode: 'quick_race',
+      trackId: last.trackId || TRACKS[0].id,
+      carId,
+      difficulty: last.difficulty,
+      weather: last.weather,
+      laps: last.laps,
+      modeAssist: last.modeAssist,
+      startingCompound: last.startingCompound,
+    });
+  }, [launchRace]);
+
+  const handleContinueChampionship = useCallback(() => {
+    const activeChamp = saveRef.current.activeChampionship;
+    if (!activeChamp || !activeChamp.active || activeChamp.roundIndex >= activeChamp.trackIds.length) {
+      return;
+    }
+    setChampionship(activeChamp);
+    const roundTrackId = activeChamp.trackIds[activeChamp.roundIndex] ?? TRACKS[0].id;
+    launchRace({
+      mode: 'championship',
+      trackId: roundTrackId,
+      carId: activeChamp.carId,
+      difficulty: activeChamp.difficulty,
+      weather:
+        activeChamp.roundIndex === 1
+          ? 'rain'
+          : activeChamp.roundIndex >= 3
+            ? 'auto'
+            : 'clear',
+      laps: 2,
+      keepChamp: true,
+    });
+  }, [launchRace]);
+
+  const handleStartPractice = useCallback(
+    (lesson: TutorialLesson) => {
+      launchRace({
+        mode: 'tutorial',
+        trackId: TRACKS[0].id,
+        carId: saveRef.current.selectedCarId,
+        difficulty: 'rookie',
+        weather: 'clear',
+        laps: 2,
+        tutorialLesson: lesson,
+        skipIntro: true,
+      });
+    },
+    [launchRace]
+  );
+
+  const handleRestartRace = useCallback(() => {
+    if (!lastConfig) return;
+    launchRace({
+      mode: lastConfig.mode,
+      trackId: lastConfig.trackId,
+      carId: lastConfig.carId,
+      difficulty: lastConfig.difficulty,
+      weather: lastConfig.weather,
+      laps: lastConfig.laps,
+      modeAssist: lastConfig.modeAssist,
+      startingCompound: lastConfig.startingCompound,
+      tutorialLesson: lastConfig.tutorialLesson,
+      skipIntro: true,
+      keepChamp: championship?.active,
+    });
+  }, [championship?.active, lastConfig, launchRace]);
+
+  const handleNextEvent = useCallback(() => {
+    const currentIdx = TRACKS.findIndex((t) => t.id === (lastConfig?.trackId ?? TRACKS[0].id));
+    const nextTrack = TRACKS[(currentIdx + 1) % TRACKS.length];
+    const last = saveRef.current.lastRaceSetup;
+    launchRace({
+      mode: lastConfig?.mode === 'time_trial' ? 'time_trial' : 'quick_race',
+      trackId: nextTrack.id,
+      carId: lastConfig?.carId ?? saveRef.current.selectedCarId,
+      difficulty: lastConfig?.difficulty ?? last.difficulty,
+      weather: lastConfig?.weather ?? last.weather,
+      laps: lastConfig?.mode === 'time_trial' ? 99 : (lastConfig?.laps ?? last.laps),
+      modeAssist: lastConfig?.modeAssist ?? last.modeAssist,
+      startingCompound: lastConfig?.startingCompound ?? last.startingCompound,
+    });
+  }, [lastConfig, launchRace]);
+
+  const handleNextChampionshipRound = useCallback(() => {
+    if (!championship || championship.roundIndex >= championship.trackIds.length - 1) return;
+    const nextRound = championship.roundIndex + 1;
+    const nextTrackId = championship.trackIds[nextRound];
+    const updatedChamp: ChampionshipState = { ...championship, roundIndex: nextRound };
+    setChampionship(updatedChamp);
+    updateSave((prev) => saveActiveChampionship(prev, updatedChamp));
+    launchRace({
+      mode: 'championship',
+      trackId: nextTrackId,
+      carId: championship.carId,
+      difficulty: championship.difficulty,
+      weather: nextRound === 1 ? 'rain' : nextRound >= 3 ? 'auto' : 'clear',
+      laps: 2,
+      keepChamp: true,
+    });
+  }, [championship, launchRace, updateSave]);
+
+  const openGarage = useCallback(() => {
+    unlockAudioOnce();
+    soundEngine.playMenuClick();
+    const currentSave = saveRef.current;
+    const eq = getEquippedForCar(currentSave, currentSave.selectedCarId);
+    setResults(null);
+    engineRef.current?.enterGarageShowroom(currentSave.selectedCarId, eq.liveryId, eq);
+    setScreen('garage');
+  }, [unlockAudioOnce]);
+
+  const returnToHome = useCallback(() => {
+    soundEngine.silenceLooping();
+    const currentSave = saveRef.current;
+    const eq = getEquippedForCar(currentSave, currentSave.selectedCarId);
+    setChampionship(currentSave.activeChampionship);
+    setResults(null);
+    setScreen('home');
+    engineRef.current?.enterMenuFlyover(currentSave.selectedCarId, eq.liveryId, eq);
+    soundEngine.startIntroMusic();
+  }, []);
+
+  // Predictable Escape key navigation from menus back to Home
+  useEffect(() => {
+    if (screen !== 'setup' && screen !== 'garage' && screen !== 'shop' && screen !== 'settings') {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      soundEngine.playMenuClick();
+      if (screen === 'garage' || screen === 'shop') {
+        returnToHome();
+      } else {
+        setScreen('home');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [returnToHome, screen]);
+
+  return (
+    <main className="relative w-full h-full overflow-hidden bg-[#0B0F14]">
+      {/* Dedicated WebGL Mount Container */}
+      <div
+        ref={canvasMountRef}
+        data-testid="game-canvas-container"
+        className="fixed inset-0 z-0 w-full h-full"
+      />
+
+      {screen === 'intro' && (
+        <IntroOverlay
+          audioUnlocked={audioUnlocked}
+          onUnlockAudio={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+          }}
+          onEnter={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+            soundEngine.startIntroMusic();
+            setScreen('home');
+          }}
+          onQuickRace={handleQuickRaceNow}
+        />
+      )}
+
+      {screen === 'home' && (
+        <HomeMenu
+          save={save}
+          audioUnlocked={audioUnlocked}
+          onUnlockAudio={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+          }}
+          saveRecoveryNotice={saveRecoveryNotice}
+          onDismissSaveNotice={() => setSaveRecoveryNotice(null)}
+          onQuickLaunchNow={handleQuickRaceNow}
+          onContinueChampionship={handleContinueChampionship}
+          onStartPractice={handleStartPractice}
+          onStartMode={(mode) => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+            setSetupMode(mode);
+            setScreen('setup');
+          }}
+          onOpenGarage={openGarage}
+          onOpenShop={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+            const eq = getEquippedForCar(save, save.selectedCarId);
+            engineRef.current?.enterGarageShowroom(save.selectedCarId, eq.liveryId, eq);
+            setScreen('shop');
+          }}
+          onOpenSettings={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+            setScreen('settings');
+          }}
+          onOpenDriveSync={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+            setShowDriveModal(true);
+          }}
+        />
+      )}
+
+      {screen === 'setup' && (
+        <RaceSetupModal
+          mode={setupMode}
+          save={save}
+          onBack={() => setScreen('home')}
+          onOpenGarage={openGarage}
+          onUpdateSettings={(nextSettings) =>
+            updateSave((prev) => ({ ...prev, settings: nextSettings }))
+          }
+          onLaunch={(opts) => launchRace(opts)}
+        />
+      )}
+
+      {(screen === 'garage' || screen === 'shop') && (
+        <GarageShopView
+          initialTab={screen === 'shop' ? 'shop' : 'garage'}
+          save={save}
+          onPreviewCar={(carId, liveryId, equipped) => {
+            engineRef.current?.enterGarageShowroom(carId, liveryId, equipped);
+          }}
+          onSelectCar={(carId) => {
+            soundEngine.playMenuClick();
+            updateSave((prev) => ({ ...prev, selectedCarId: carId }));
+          }}
+          onBuyCar={(carId) => {
+            soundEngine.playMenuClick();
+            const res = purchaseCar(saveRef.current, carId);
+            if (res.ok) {
+              setSave(res.save);
+              persistSaveData(res.save);
+            }
+            return { ok: res.ok, error: res.error };
+          }}
+          onBuyLivery={(liveryId) => {
+            soundEngine.playMenuClick();
+            const res = purchaseLivery(saveRef.current, liveryId);
+            if (res.ok) {
+              setSave(res.save);
+              persistSaveData(res.save);
+            }
+            return { ok: res.ok, error: res.error };
+          }}
+          onEquipLivery={(carId, liveryId) => {
+            soundEngine.playMenuClick();
+            updateSave((prev) => equipLiveryForCar(prev, carId, liveryId));
+          }}
+          onEquipSteeringWheel={(carId, wheelType: SteeringWheelType) => {
+            soundEngine.playMenuClick();
+            updateSave((prev) => equipSteeringWheelForCar(prev, carId, wheelType));
+          }}
+          onBuyUpgrade={(upgradeId) => {
+            soundEngine.playMenuClick();
+            const res = purchaseUpgrade(saveRef.current, upgradeId);
+            if (res.ok) {
+              setSave(res.save);
+              persistSaveData(res.save);
+            }
+            return { ok: res.ok, error: res.error };
+          }}
+          onEquipUpgrade={(carId, cat: UpgradeCategory, upgradeId) => {
+            soundEngine.playMenuClick();
+            updateSave((prev) => equipUpgradeForCar(prev, carId, cat, upgradeId));
+          }}
+          onBack={returnToHome}
+        />
+      )}
+
+      {screen === 'settings' && (
+        <SettingsTutorialModal
+          settings={save.settings}
+          liveTiltSteer={liveTiltSteer}
+          tiltRawDeg={tiltRawDeg}
+          tiltOrientationLabel={tiltOrientationLabel}
+          tiltSupported={tiltSupported}
+          tiltHasSignal={tiltHasSignal}
+          onUpdateSettings={(nextSettings) =>
+            updateSave((prev) => ({ ...prev, settings: nextSettings }))
+          }
+          onEnableTilt={handleEnableTilt}
+          onCalibrateTilt={handleCalibrateTilt}
+          onStartTutorial={handleStartPractice}
+          onBack={() => setScreen('home')}
+          onOpenDriveSync={() => {
+            unlockAudioOnce();
+            soundEngine.playMenuClick();
+            setShowDriveModal(true);
+          }}
+        />
+      )}
+
+      {screen === 'race' && hud && lastConfig && (
+        <RaceHUD
+          hud={hud}
+          mode={lastConfig.mode}
+          trackId={lastConfig.trackId}
+          settings={save.settings}
+          liveTiltSteer={liveTiltSteer}
+          tiltRawDeg={tiltRawDeg}
+          tiltOrientationLabel={tiltOrientationLabel}
+          onUpdateSettings={(nextSettings) =>
+            updateSave((prev) => ({ ...prev, settings: nextSettings }))
+          }
+          onEnableTilt={handleEnableTilt}
+          onCalibrateTilt={handleCalibrateTilt}
+          onTouchInput={(input) => engineRef.current?.setTouchInput(input)}
+          onToggleDrivingMode={() => engineRef.current?.toggleDrivingMode()}
+          onCyclePaceMode={() => engineRef.current?.cyclePaceMode()}
+          onHorn={(down) => engineRef.current?.setHornPressed(down)}
+          onToggleIndicator={(dir) => engineRef.current?.toggleIndicator(dir)}
+          onShiftGear={(delta) => engineRef.current?.shiftGear(delta)}
+          onRepeatPractice={() => engineRef.current?.repeatPracticeRun()}
+          onCycleCamera={() => {
+            engineRef.current?.cycleCamera();
+          }}
+          onSetCamera={(camMode: CameraMode) => {
+            engineRef.current?.setCameraMode(camMode);
+          }}
+          onTogglePause={() => {
+            engineRef.current?.setPaused(hud.phase !== 'paused');
+          }}
+          onResume={() => engineRef.current?.setPaused(false)}
+          onRestart={handleRestartRace}
+          onExitToMenu={returnToHome}
+          onRequestPit={(compound: TyreCompound) =>
+            engineRef.current?.requestPitStop(compound)
+          }
+          onSelectCompound={(compound: TyreCompound) =>
+            engineRef.current?.setPitCompound(compound)
+          }
+          onTriggerRecovery={() => engineRef.current?.triggerManualRecovery()}
+          onSkipIntro={() => engineRef.current?.skipIntroCam()}
+          onFinishTimeTrialEarly={() => engineRef.current?.finishSessionEarly()}
+          onFinishFreeRun={() => engineRef.current?.finishSessionEarly()}
+        />
+      )}
+
+      {screen === 'results' && results && (
+        <ResultsModal
+          summary={results}
+          save={save}
+          championship={championship}
+          onRestart={handleRestartRace}
+          onNextEvent={handleNextEvent}
+          onNextChampRound={handleNextChampionshipRound}
+          onOpenGarage={openGarage}
+          onExitMenu={returnToHome}
+        />
+      )}
+
+      {/* WebGL Context Lost Banner */}
+      {webglContextLost && !webglError && (
+        <div
+          role="status"
+          data-testid="webgl-context-lost-banner"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded bg-amber-950/95 border border-amber-400 text-amber-200 text-xs font-semibold shadow-lg"
+        >
+          3D graphics context paused by browser — restoring track view automatically…
+        </div>
+      )}
+
+      {/* WebGL Unavailable Fallback */}
+      {webglError && (
+        <div
+          role="alert"
+          data-testid="webgl-error-fallback"
+          className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-[#0B0F14]/96 text-center"
+        >
+          <div className="max-w-md rounded-lg bg-[#111720] border border-rose-500/60 p-6 space-y-3">
+            <h2 className="font-display text-xl font-bold uppercase text-white">
+              3D WebGL Renderer Unavailable
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {webglError} Enable hardware acceleration or WebGL in your browser settings to render the 3D circuit.
+            </p>
+            <button
+              type="button"
+              onClick={() => setEngineMountKey((k) => k + 1)}
+              className="px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase text-xs cursor-pointer"
+            >
+              Retry 3D Graphics
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Google Drive Cloud Save Modal */}
+      {showDriveModal && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-40 grid place-items-center bg-slate-950/80 text-sm text-white">Opening cloud saves…</div>}>
+          <GoogleDriveSyncModal
+            save={save}
+            onRestoreSave={(restored) => {
+              setSave(restored);
+              persistSaveData(restored);
+              setChampionship(restored.activeChampionship);
+              soundEngine.updateSettings(restored.settings.audio);
+              engineRef.current?.applySettings(restored.settings);
+              if (screen === 'home') {
+                const eq = getEquippedForCar(restored, restored.selectedCarId);
+                engineRef.current?.enterMenuFlyover(restored.selectedCarId, eq.liveryId, eq);
+              }
+            }}
+            onClose={() => setShowDriveModal(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Root-level Landscape Enforcement on Mobile Portrait */}
+      {isPortrait && (
+        <RotateDeviceGuard
+          isRacing={screen === 'race'}
+          onForceLandscape={() => {
+            void requestLandscapeFullscreen();
+          }}
+        />
+      )}
+    </main>
+  );
+}

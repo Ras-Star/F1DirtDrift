@@ -1,0 +1,1405 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Camera,
+  CloudRain,
+  Compass,
+  Flag,
+  Pause,
+  RotateCcw,
+  Sun,
+  Volume2,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import { COMPOUND_SPECS } from '../data/cars';
+import { RaceTelemetry } from './RaceTelemetry';
+import { getTrackById } from '../data/tracks';
+import { mapTouchWheelOffsetToSteer } from '../sim/controls';
+import { compileTrack } from '../sim/trackMath';
+import { resetInCarCameraSettings } from '../storage/saveSystem';
+import {
+  CameraMode,
+  DrivetrainMode,
+  GameSettings,
+  GraphicsQuality,
+  ModeAssistSetting,
+  RaceHudSnapshot,
+  RaceMode,
+  SteeringMode,
+  TransmissionMode,
+  TyreCompound,
+} from '../types/game';
+
+interface RaceHUDProps {
+  hud: RaceHudSnapshot;
+  mode: RaceMode;
+  trackId: string;
+  settings: GameSettings;
+  liveTiltSteer: number;
+  tiltRawDeg?: number;
+  tiltOrientationLabel?: string;
+  onUpdateSettings: (next: GameSettings) => void;
+  onEnableTilt: () => Promise<void>;
+  onCalibrateTilt: () => void;
+  onTouchInput: (input: {
+    throttle?: number;
+    brake?: number;
+    steer?: number;
+    handbrake?: boolean;
+  }) => void;
+  onToggleDrivingMode: () => void;
+  onCyclePaceMode: () => void;
+  onHorn: (down: boolean) => void;
+  onToggleIndicator: (dir: 'left' | 'right' | 'hazard') => void;
+  onShiftGear: (delta: 1 | -1) => void;
+  onRepeatPractice: () => void;
+  onCycleCamera: () => void;
+  onSetCamera: (mode: CameraMode) => void;
+  onTogglePause: () => void;
+  onResume: () => void;
+  onRestart: () => void;
+  onExitToMenu: () => void;
+  onRequestPit: (compound: TyreCompound) => void;
+  onSelectCompound: (compound: TyreCompound) => void;
+  onTriggerRecovery: () => void;
+  onSkipIntro: () => void;
+  onFinishTimeTrialEarly: () => void;
+  onFinishFreeRun: () => void;
+}
+
+function formatLapTime(ms: number): string {
+  const centiseconds = Math.floor(Math.max(0, ms) / 10);
+  const minutes = Math.floor(centiseconds / 6000);
+  const seconds = String(Math.floor(centiseconds / 100) % 60).padStart(2, '0');
+  return `${minutes}:${seconds}.${String(centiseconds % 100).padStart(2, '0')}`;
+}
+
+function formatKeyCodeShort(code: string): string {
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  return code;
+}
+
+const SURFACE_LABELS: Record<string, { text: string; color: string }> = {
+  asphalt: { text: 'ASPHALT', color: 'text-slate-200' },
+  dirt: { text: 'RED CLAY', color: 'text-amber-400' },
+  gravel: { text: 'GRAVEL', color: 'text-orange-300' },
+  mud: { text: 'WET MUD', color: 'text-yellow-500' },
+};
+
+const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
+  { id: 'near_chase', label: 'Near Chase' },
+  { id: 'far_chase', label: 'Far Chase' },
+  { id: 'cockpit', label: 'Cockpit' },
+  { id: 'driver', label: 'Driver View' },
+  { id: 'nose', label: 'Nose Cam' },
+];
+
+export const RaceHUD: React.FC<RaceHUDProps> = ({
+  hud,
+  mode,
+  trackId,
+  settings,
+  liveTiltSteer,
+  tiltRawDeg = 0,
+  tiltOrientationLabel = 'landscape-primary',
+  onUpdateSettings,
+  onEnableTilt,
+  onCalibrateTilt,
+  onTouchInput,
+  onToggleDrivingMode,
+  onCyclePaceMode,
+  onHorn,
+  onToggleIndicator,
+  onShiftGear,
+  onRepeatPractice,
+  onCycleCamera,
+  onSetCamera,
+  onTogglePause,
+  onResume,
+  onRestart,
+  onExitToMenu,
+  onRequestPit,
+  onSelectCompound,
+  onTriggerRecovery,
+  onSkipIntro,
+  onFinishTimeTrialEarly,
+  onFinishFreeRun,
+}) => {
+  const [selectedCompound, setSelectedCompound] = useState<TyreCompound>(hud.compound);
+  const steerPadRef = useRef<HTMLDivElement | null>(null);
+  const wheelRef = useRef<HTMLDivElement | null>(null);
+  const activeSteerPointerId = useRef<number | null>(null);
+  const [steerKnobX, setSteerKnobX] = useState(0);
+  const [wheelSteer, setWheelSteer] = useState(0);
+
+  const touchSettings = settings.touch;
+  const cameraMode = settings.cameraMode;
+  const modeKeyLabel = formatKeyCodeShort(settings.modeToggleKey || 'KeyM');
+
+  const minimapData = useMemo(() => {
+    const compiled = compileTrack(getTrackById(trackId), 120);
+    const { minX, maxX, minZ, maxZ } = compiled.bounds;
+    const span = Math.max(maxX - minX, maxZ - minZ, 1);
+    const pad = 12;
+    const size = 100;
+    const scale = (size - pad * 2) / span;
+    const toSvg = (x: number, z: number) => ({
+      sx: pad + (x - minX) * scale,
+      sy: pad + (z - minZ) * scale,
+    });
+    const pts = compiled.samples.map((s) => {
+      const { sx, sy } = toSvg(s.x, s.z);
+      return `${sx.toFixed(1)},${sy.toFixed(1)}`;
+    });
+    return {
+      pathD: `M ${pts.join(' L ')} Z`,
+      toSvg,
+    };
+  }, [trackId]);
+
+  const sizeScale =
+    touchSettings.size === 'compact'
+      ? 'scale-90'
+      : touchSettings.size === 'large'
+        ? 'scale-110'
+        : 'scale-100';
+
+  const handleSteerPadPointer = (e: React.PointerEvent<HTMLDivElement>, active: boolean) => {
+    if (!active) {
+      if (activeSteerPointerId.current === e.pointerId) {
+        activeSteerPointerId.current = null;
+        setSteerKnobX(0);
+        onTouchInput({ steer: 0 });
+      }
+      return;
+    }
+    if (e.type === 'pointerdown') {
+      activeSteerPointerId.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    if (activeSteerPointerId.current !== e.pointerId) return;
+    const rect = steerPadRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const rel = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const clamped = Math.max(-1, Math.min(1, rel));
+    setSteerKnobX(clamped);
+    onTouchInput({ steer: -clamped });
+  };
+
+  const handleWheelPointer = (e: React.PointerEvent<HTMLDivElement>, active: boolean) => {
+    if (!active) {
+      if (activeSteerPointerId.current === e.pointerId) {
+        activeSteerPointerId.current = null;
+        setWheelSteer(0);
+        onTouchInput({ steer: 0 });
+      }
+      return;
+    }
+    if (e.type === 'pointerdown') {
+      activeSteerPointerId.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    if (activeSteerPointerId.current !== e.pointerId) return;
+    const rect = wheelRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const steerCmd = mapTouchWheelOffsetToSteer(dx, dy, rect.width * 0.5);
+    setWheelSteer(steerCmd);
+    onTouchInput({ steer: steerCmd });
+  };
+
+  const surfMeta = SURFACE_LABELS[hud.surface] ?? SURFACE_LABELS.asphalt;
+  const wearPct = Math.round((1 - hud.tyreWear) * 100);
+  const showDamageChip =
+    hud.partDamage.frontWing > 0.08 ||
+    hud.partDamage.suspension > 0.08 ||
+    hud.partDamage.steering > 0.08;
+
+  const partLabelClass = (dmg: number) =>
+    dmg > 0.45 ? 'text-rose-400' : dmg > 0.16 ? 'text-amber-400' : 'text-emerald-400';
+
+  const isRallyMode = hud.drivingMode === 'rally';
+  const isInCarView = cameraMode === 'cockpit' || cameraMode === 'driver';
+  const compactInCarActive = Boolean(settings.inCar.compactHud && isInCarView);
+
+  return (
+    <div className="fixed inset-0 z-20 pointer-events-none safe-area-inset select-none">
+      {/* Intro Camera Skip Control */}
+      {hud.phase === 'intro_cam' && (
+        <div className="absolute inset-x-0 bottom-8 flex flex-col items-center gap-3 pointer-events-auto">
+          <div className="px-4 py-1.5 rounded bg-[#0B0F14]/85 border border-slate-700 text-xs font-semibold uppercase tracking-widest text-amber-400">
+            {getTrackById(trackId).name} · {hud.drivingMode.toUpperCase()} ({hud.modeAssist}) · {cameraMode.replace('_', ' ')}
+          </div>
+          <button
+            type="button"
+            onClick={onSkipIntro}
+            className="px-5 py-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase text-sm cursor-pointer"
+          >
+            Skip Intro
+          </button>
+        </div>
+      )}
+
+      {/* Top-Left Telemetry Cluster */}
+      {hud.phase !== 'intro_cam' && (
+        <div className="absolute top-2.5 left-2.5 md:top-4 md:left-4 flex flex-col items-start gap-1.5">
+          <div className="flex items-stretch gap-1.5 md:gap-2">
+            {mode === 'free_run' ? (
+              <div className="px-2.5 md:px-3 py-1.5 rounded bg-[#0B0F14]/88 border border-emerald-500/60 flex items-center gap-2 pointer-events-auto">
+                <div>
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-emerald-400">
+                    FREE RUN
+                  </div>
+                  <div className="font-display text-sm md:text-base font-bold text-white leading-none">
+                    LAP {hud.lap}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="hud-finish-free-run"
+                  onClick={onFinishFreeRun}
+                  className="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500 hover:text-slate-950 border border-emerald-400/60 text-emerald-200 text-[10px] font-bold uppercase cursor-pointer flex items-center gap-1"
+                >
+                  <Flag className="w-3 h-3" />
+                  Finish
+                </button>
+              </div>
+            ) : (
+              mode !== 'time_trial' &&
+              mode !== 'tutorial' && (
+                <div className="px-2.5 md:px-3.5 py-1.5 md:py-2 rounded bg-[#0B0F14]/88 border border-slate-700/80 flex flex-col justify-center">
+                  <div className="text-[9px] md:text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                    POS
+                  </div>
+                  <div className="font-display text-xl md:text-3xl font-bold text-amber-400 leading-none">
+                    P{hud.position}
+                    <span className="text-[11px] md:text-xs text-slate-400 ml-0.5">/{hud.totalCars}</span>
+                  </div>
+                </div>
+              )
+            )}
+
+            <div className="px-2.5 md:px-3.5 py-1.5 md:py-2 rounded bg-[#0B0F14]/88 border border-slate-700/80 flex flex-col justify-center">
+              <div className="flex items-center gap-2 text-[9px] md:text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                <span>
+                  {hud.practiceTelemetry?.active
+                    ? 'SECTOR RUN'
+                    : mode === 'time_trial' || mode === 'free_run'
+                      ? 'LAP TIME'
+                      : `LAP ${hud.lap}/${hud.totalLaps}`}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8px] font-bold ${
+                    hud.weather === 'rain' ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {hud.weather === 'rain' ? <CloudRain className="w-2.5 h-2.5" /> : <Sun className="w-2.5 h-2.5" />}
+                  {hud.weather.toUpperCase()}
+                  {hud.requestedWeather === 'auto' ? '·A' : ''}
+                </span>
+              </div>
+              <div className="font-mono-num text-base md:text-xl font-bold text-white leading-tight">
+                {formatLapTime(
+                  hud.practiceTelemetry?.active
+                    ? hud.practiceTelemetry.currentRunMs
+                    : hud.currentLapMs
+                )}
+              </div>
+              {hud.bestLapMs !== null && !hud.practiceTelemetry?.active && (
+                <div className="font-mono-num text-[10px] md:text-[11px] text-sky-400">
+                  BEST {formatLapTime(hud.bestLapMs)}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {(hud.penaltySeconds > 0 || showDamageChip) && (
+            <div className="flex items-stretch gap-1.5 md:gap-2">
+              {hud.penaltySeconds > 0 && (
+                <div className="px-2.5 py-1 rounded bg-rose-950/90 border border-rose-500 flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                    PENALTY
+                  </span>
+                  <span className="font-mono-num text-sm md:text-base font-bold text-white">
+                    +{hud.penaltySeconds}s
+                  </span>
+                </div>
+              )}
+
+              {showDamageChip && (
+                <div
+                  data-testid="damage-hud"
+                  className="px-2.5 py-1 rounded bg-[#0B0F14]/92 border border-amber-500/70 flex flex-col justify-center"
+                >
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-amber-400">
+                    DAMAGE (PIT TO REPAIR)
+                  </div>
+                  <div className="flex items-center gap-2 text-[10px] md:text-[11px] font-mono-num font-bold mt-0.5">
+                    <span className={partLabelClass(hud.partDamage.frontWing)}>
+                      WING {Math.round(hud.partDamage.frontWing * 100)}%
+                    </span>
+                    <span className={partLabelClass(hud.partDamage.suspension)}>
+                      SUSP {Math.round(hud.partDamage.suspension * 100)}%
+                    </span>
+                    <span className={partLabelClass(hud.partDamage.steering)}>
+                      STR {Math.round(hud.partDamage.steering * 100)}%
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Top-Right Minimap, Surface & Pause/Camera Utility Buttons */}
+      <div className="absolute top-2.5 right-2.5 md:top-4 md:right-4 flex items-start gap-2">
+        {hud.phase !== 'intro_cam' && (
+          <>
+            {!compactInCarActive && (
+              <div className="hidden lg:flex flex-col items-end px-3 py-2 rounded bg-[#0B0F14]/88 border border-slate-700/80">
+                <span className={`font-display text-xs font-bold tracking-wider ${surfMeta.color}`}>
+                  {surfMeta.text}
+                </span>
+                <span className="text-[11px] font-mono-num text-slate-300 mt-0.5">
+                  {COMPOUND_SPECS[hud.compound].short} · {wearPct}% GRIP
+                </span>
+              </div>
+            )}
+
+            {/* Live Minimap with F/R Rival Indicators */}
+            <div className="w-18 h-18 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded bg-[#0B0F14]/88 border border-slate-700/80 p-1 relative">
+              <svg viewBox="0 0 100 100" className="w-full h-full">
+                <path
+                  d={minimapData.pathD}
+                  fill="none"
+                  stroke="#475569"
+                  strokeWidth="5"
+                  strokeLinejoin="round"
+                />
+                {hud.minimapCars.map((c) => {
+                  const { sx, sy } = minimapData.toSvg(c.x, c.z);
+                  const dotFill = c.isPlayer
+                    ? '#FFFFFF'
+                    : c.drivingMode === 'rally'
+                      ? '#FB923C'
+                      : '#38BDF8';
+                  return (
+                    <circle
+                      key={c.id}
+                      cx={sx}
+                      cy={sy}
+                      r={c.isPlayer ? 4.4 : 2.9}
+                      fill={dotFill}
+                      stroke="#0B0F14"
+                      strokeWidth="1"
+                    />
+                  );
+                })}
+              </svg>
+              <div className="absolute bottom-0.5 inset-x-1 flex justify-between text-[8px] font-bold">
+                <span className="text-sky-400">F</span>
+                <span className="text-orange-400">R</span>
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className="flex flex-col gap-1.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={onTogglePause}
+            aria-label="Pause race"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded bg-[#0B0F14]/90 hover:bg-[#1E293B] border border-slate-700 flex items-center justify-center text-white cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onCycleCamera}
+            aria-label={`Switch camera (${cameraMode})`}
+            title={`Camera: ${cameraMode.replace('_', ' ')} (C)`}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded bg-[#0B0F14]/90 hover:bg-[#1E293B] border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Debug-only diagnostics readout (?debug=1) */}
+        {hud.diagnostics && (
+          <div
+            data-testid="hud-debug-diagnostics"
+            className="hidden sm:block px-2.5 py-1.5 rounded bg-[#0B0F14]/92 border border-sky-500/60 text-[10px] font-mono-num text-sky-200 leading-tight"
+          >
+            <div>SRC: {hud.diagnostics.activeInputSource.toUpperCase()}</div>
+            <div>STR: {hud.diagnostics.normalizedSteer.toFixed(2)} ({hud.diagnostics.frontWheelAngleDeg.toFixed(1)}°)</div>
+            <div>YAW: {hud.diagnostics.yawRateDegSec.toFixed(1)}°/s</div>
+            {hud.diagnostics.lastCollisionLabel && (
+              <div className="text-amber-300">HIT: {hud.diagnostics.lastCollisionLabel}</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
+      <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
+        {hud.phase === 'countdown' && hud.countdownLights >= 0 && (
+          <div className="px-5 py-3 rounded-lg bg-[#0B0F14]/95 border border-slate-700 flex flex-col items-center gap-2">
+            <div className="flex items-center gap-3">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <div
+                  key={n}
+                  className={`w-6 h-6 rounded-full border ${
+                    hud.countdownLights >= n
+                      ? 'bg-red-600 border-red-400 shadow-[0_0_12px_rgba(239,68,68,0.8)]'
+                      : 'bg-slate-800 border-slate-600'
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="font-display text-xs uppercase tracking-widest text-slate-300">
+              Hold Brakes · Watch The Lights
+            </div>
+          </div>
+        )}
+
+        {/* Hybrid Sector Practice Telemetry & Repeat Trigger */}
+        {hud.practiceTelemetry?.active && hud.phase === 'racing' && (
+          <div
+            data-testid="practice-telemetry-bar"
+            className="w-full px-3 py-1.5 rounded bg-[#0B0F14]/92 border border-sky-500/50 flex items-center justify-between gap-2 pointer-events-auto"
+          >
+            <div className="flex items-center gap-2 text-[10px] font-mono-num">
+              {[0, 1, 2].map((idx) => {
+                const cur = hud.practiceTelemetry?.sectorTimesMs[idx];
+                const best = hud.practiceTelemetry?.bestSectorTimesMs[idx];
+                const label = idx === 0 ? 'S1' : idx === 1 ? 'S2' : 'S3';
+                return (
+                  <div key={idx} className="flex flex-col leading-tight">
+                    <span className="text-slate-400 font-bold">{label}</span>
+                    <span className={cur ? 'text-white font-bold' : 'text-slate-500'}>
+                      {cur ? `${(cur / 1000).toFixed(2)}s` : '—'}
+                    </span>
+                    {best && (
+                      <span className="text-sky-400 text-[9px]">
+                        B {(best / 1000).toFixed(2)}s
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              data-testid="repeat-practice-btn"
+              onClick={onRepeatPractice}
+              className="px-2.5 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-display font-bold uppercase text-[10px] cursor-pointer shrink-0"
+            >
+              Repeat [R]
+            </button>
+          </div>
+        )}
+
+        {/* Surface & Mode Cue */}
+        {(hud.upcomingCue || hud.suggestedMode) && hud.phase === 'racing' && !hud.wrongWay && (
+          <button
+            type="button"
+            data-testid="upcoming-mode-cue"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hud.suggestedMode) onToggleDrivingMode();
+            }}
+            className={`px-3.5 py-1 rounded border text-[11px] font-display font-bold uppercase tracking-wider text-center pointer-events-auto ${
+              hud.suggestedMode === 'rally'
+                ? 'bg-amber-500/92 border-amber-300 text-slate-950 cursor-pointer'
+                : hud.suggestedMode === 'formula'
+                  ? 'bg-sky-500/92 border-sky-300 text-slate-950 cursor-pointer'
+                  : 'bg-[#0B0F14]/90 border-slate-700 text-slate-200 pointer-events-none'
+            }`}
+          >
+            {hud.upcomingCue ??
+              `SWITCH TO ${hud.suggestedMode?.toUpperCase()} [${modeKeyLabel}]`}
+          </button>
+        )}
+
+        {hud.wrongWay && (
+          <div className="px-4 py-2 rounded bg-rose-600 text-white font-display font-bold uppercase tracking-wider text-sm flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" />
+            WRONG WAY — TURN AROUND OR PRESS RECOVER
+          </div>
+        )}
+
+        {hud.phase === 'racing' && hud.inPitLane && hud.pitStatus !== 'servicing' && (
+          <div className="px-4 py-1.5 rounded bg-amber-500 text-slate-950 font-display font-bold uppercase tracking-wider text-xs text-center">
+            {hud.inPitBox && hud.speedKmh >= 7
+              ? 'INSIDE PIT BOX — BRAKE TO A FULL STOP!'
+              : `PIT LANE LIMIT: ${hud.pitSpeedLimitKmh} KM/H (${hud.speedKmh} KM/H)`}
+          </div>
+        )}
+
+        {hud.pitStatus === 'servicing' && (
+          <div className="px-5 py-3 rounded bg-[#0B0F14]/95 border border-amber-500 text-center">
+            <div className="font-display text-sm font-bold uppercase text-amber-400">
+              PIT SERVICE IN PROGRESS
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-white mt-0.5">
+              {hud.pitTimer.toFixed(1)}s
+            </div>
+          </div>
+        )}
+
+        {hud.activeNotice && hud.pitStatus !== 'servicing' && (
+          <div
+            className={`px-4 py-2 rounded border font-display font-bold uppercase tracking-wider text-xs text-center ${
+              hud.activeNotice.tone === 'penalty'
+                ? 'bg-rose-950/95 border-rose-500 text-rose-200'
+                : hud.activeNotice.tone === 'warn'
+                  ? 'bg-amber-950/95 border-amber-500 text-amber-200'
+                  : hud.activeNotice.tone === 'good'
+                    ? 'bg-emerald-950/95 border-emerald-500 text-emerald-200'
+                    : 'bg-[#0B0F14]/95 border-sky-500 text-sky-200'
+            }`}
+          >
+            {hud.activeNotice.text}
+          </div>
+        )}
+
+        {hud.tutorialHint && (
+          <div className="px-4 py-2 rounded bg-[#0B0F14]/95 border border-amber-500/70 text-[11px] text-slate-100 text-center">
+            <span className="text-amber-400 font-bold uppercase mr-1.5">
+              Coach ({hud.tutorialCompletedSteps}/{hud.tutorialTotalSteps}):
+            </span>
+            {hud.tutorialHint}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
+      {hud.phase !== 'intro_cam' && hud.phase !== 'paused' && (
+        <div
+          className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
+          style={{ bottom: `${12 + touchSettings.bottomOffset}px` }}
+        >
+          {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
+          <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${sizeScale}`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {mode !== 'time_trial' && (
+                <button
+                  type="button"
+                  onClick={() => onRequestPit(selectedCompound)}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] font-bold uppercase cursor-pointer min-h-[36px] ${
+                    hud.pitRequested || hud.recommendedPitNow || hud.damage > 0.35
+                      ? 'bg-amber-500 border-amber-300 text-slate-950'
+                      : 'bg-[#0B0F14]/88 border-slate-700 text-slate-200'
+                  }`}
+                >
+                  <Wrench className="w-3 h-3" />
+                  {hud.pitRequested
+                    ? 'Box'
+                    : hud.damage > 0.35
+                      ? 'Repair'
+                      : hud.recommendedPitNow
+                        ? 'Box Lap'
+                        : 'Pit'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="hud-horn-btn"
+                aria-label="Horn"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  onHorn(true);
+                }}
+                onPointerUp={() => onHorn(false)}
+                onPointerCancel={() => onHorn(false)}
+                onLostPointerCapture={() => onHorn(false)}
+                className={`px-2.5 py-1.5 rounded border text-[11px] font-bold uppercase cursor-pointer min-h-[36px] touch-none ${
+                  hud.hornActive
+                    ? 'bg-amber-500 border-amber-300 text-slate-950'
+                    : 'bg-[#0B0F14]/88 border-slate-700 text-slate-200'
+                }`}
+              >
+                Horn
+              </button>
+
+              <div className="flex items-center rounded bg-[#0B0F14]/88 border border-slate-700 p-0.5 gap-0.5 min-h-[36px]">
+                <button
+                  type="button"
+                  data-testid="hud-indicator-left"
+                  aria-label="Left turn indicator"
+                  onClick={() => onToggleIndicator('left')}
+                  className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                    (hud.indicator === 'left' || hud.indicator === 'hazard') && hud.indicatorBlinkOn
+                      ? 'bg-amber-500 text-slate-950'
+                      : hud.indicator === 'left'
+                        ? 'bg-amber-500/30 text-amber-300'
+                        : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  data-testid="hud-indicator-hazard"
+                  aria-label="Hazard lights"
+                  onClick={() => onToggleIndicator('hazard')}
+                  className={`px-1.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                    hud.indicator === 'hazard' && hud.indicatorBlinkOn
+                      ? 'bg-rose-500 text-white'
+                      : hud.indicator === 'hazard'
+                        ? 'bg-rose-500/30 text-rose-300'
+                        : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  ⚠
+                </button>
+                <button
+                  type="button"
+                  data-testid="hud-indicator-right"
+                  aria-label="Right turn indicator"
+                  onClick={() => onToggleIndicator('right')}
+                  className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                    (hud.indicator === 'right' || hud.indicator === 'hazard') && hud.indicatorBlinkOn
+                      ? 'bg-amber-500 text-slate-950'
+                      : hud.indicator === 'right'
+                        ? 'bg-amber-500/30 text-amber-300'
+                        : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  ▶
+                </button>
+              </div>
+
+              {(hud.offTrack || hud.wrongWay || hud.stuckOrOverturned) && (
+                <button
+                  type="button"
+                  onClick={onTriggerRecovery}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white border border-rose-400 text-[11px] font-bold uppercase cursor-pointer min-h-[36px]"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Recover (+5s)
+                </button>
+              )}
+            </div>
+
+            {(hud.pitRequested || hud.inPitLane) && (
+              <div className="flex items-center gap-1 bg-[#0B0F14]/92 border border-slate-700 rounded p-1">
+                {(['hybrid_medium', 'gravel_knobby', 'wet_tread'] as TyreCompound[]).map((comp) => (
+                  <button
+                    key={comp}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCompound(comp);
+                      onSelectCompound(comp);
+                    }}
+                    className={`px-2 py-1 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                      selectedCompound === comp
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {COMPOUND_SPECS[comp].short}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {touchSettings.steeringMode === 'pad' && (
+              <div
+                ref={steerPadRef}
+                role="slider"
+                aria-label="Touch Steering Pad"
+                aria-valuemin={-1}
+                aria-valuemax={1}
+                aria-valuenow={steerKnobX}
+                onPointerDown={(e) => handleSteerPadPointer(e, true)}
+                onPointerMove={(e) => handleSteerPadPointer(e, true)}
+                onPointerUp={(e) => handleSteerPadPointer(e, false)}
+                onPointerCancel={(e) => handleSteerPadPointer(e, false)}
+                onLostPointerCapture={(e) => handleSteerPadPointer(e, false)}
+                className="relative w-40 md:w-44 h-16 rounded-xl bg-[#0B0F14]/82 border border-slate-600/80 flex items-center justify-center touch-none cursor-pointer"
+              >
+                <div className="w-28 md:w-32 h-1 bg-slate-700 rounded-full" />
+                <div
+                  className="absolute w-12 h-12 rounded-lg bg-amber-500/90 border border-amber-300 flex items-center justify-center text-slate-950 font-bold text-xs shadow"
+                  style={{ transform: `translateX(${steerKnobX * 52}px)` }}
+                >
+                  STEER
+                </div>
+              </div>
+            )}
+
+            {touchSettings.steeringMode === 'buttons' && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Steer Left"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    onTouchInput({ steer: 1 });
+                  }}
+                  onPointerUp={() => onTouchInput({ steer: 0 })}
+                  onPointerCancel={() => onTouchInput({ steer: 0 })}
+                  onLostPointerCapture={() => onTouchInput({ steer: 0 })}
+                  className="w-18 h-16 rounded-xl bg-[#0B0F14]/85 active:bg-amber-500 active:text-slate-950 border border-slate-600 text-white font-display font-bold text-lg touch-none cursor-pointer"
+                >
+                  ◀
+                </button>
+                <button
+                  type="button"
+                  aria-label="Steer Right"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    onTouchInput({ steer: -1 });
+                  }}
+                  onPointerUp={() => onTouchInput({ steer: 0 })}
+                  onPointerCancel={() => onTouchInput({ steer: 0 })}
+                  onLostPointerCapture={() => onTouchInput({ steer: 0 })}
+                  className="w-18 h-16 rounded-xl bg-[#0B0F14]/85 active:bg-amber-500 active:text-slate-950 border border-slate-600 text-white font-display font-bold text-lg touch-none cursor-pointer"
+                >
+                  ▶
+                </button>
+              </div>
+            )}
+
+            {touchSettings.steeringMode === 'wheel' && (
+              <div
+                ref={wheelRef}
+                role="slider"
+                aria-label="Touch Steering Wheel"
+                aria-valuemin={-1}
+                aria-valuemax={1}
+                aria-valuenow={wheelSteer}
+                onPointerDown={(e) => handleWheelPointer(e, true)}
+                onPointerMove={(e) => handleWheelPointer(e, true)}
+                onPointerUp={(e) => handleWheelPointer(e, false)}
+                onPointerCancel={(e) => handleWheelPointer(e, false)}
+                onLostPointerCapture={(e) => handleWheelPointer(e, false)}
+                className="w-24 h-24 md:w-28 md:h-28 rounded-full bg-[#0B0F14]/84 border-2 border-slate-500/80 flex items-center justify-center touch-none cursor-pointer relative"
+              >
+                <div
+                  className="w-20 h-20 md:w-24 md:h-24 rounded-full border-4 border-slate-300 relative flex items-center justify-center transition-transform duration-75"
+                  style={{ transform: `rotate(${-wheelSteer * 105}deg)` }}
+                >
+                  <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-amber-400" />
+                  <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 bg-slate-400/90" />
+                  <div className="w-2 h-1/2 bg-slate-400/90 absolute bottom-0 left-1/2 -translate-x-1/2" />
+                  <div className="relative z-10 w-6 h-6 rounded-full bg-slate-900 border border-amber-400 flex items-center justify-center text-[8px] font-bold text-amber-400">
+                    DF
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {touchSettings.steeringMode === 'tilt' && (
+              <div className="w-40 p-2 rounded-xl bg-[#0B0F14]/86 border border-slate-600/80 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase text-amber-400">
+                  <span className="flex items-center gap-1">
+                    <Compass className="w-3 h-3" />
+                    Tilt {tiltRawDeg >= 0 ? `+${tiltRawDeg.toFixed(0)}` : tiltRawDeg.toFixed(0)}°
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onCalibrateTilt}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  >
+                    CAL
+                  </button>
+                </div>
+                <div className="h-2 w-full rounded bg-slate-800 relative overflow-hidden">
+                  <div className="absolute left-1/2 top-0 bottom-0 w-0.5 bg-slate-500" />
+                  <div
+                    className="absolute top-0 bottom-0 w-3 bg-amber-400 rounded"
+                    style={{
+                      left: 'calc(50% - 6px)',
+                      transform: `translateX(${-liveTiltSteer * 64}px)`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Center-Bottom Speedometer, Pace Mode/ERS & Drift Telemetry */}
+          {!compactInCarActive ? (
+            <div className="race-telemetry flex flex-col items-center gap-1 pointer-events-auto">
+              {hud.isDrifting && (
+                <div className="px-3 py-0.5 rounded bg-amber-500 text-slate-950 font-display font-bold uppercase text-[11px] tracking-wider">
+                  DRIFT · {hud.driftScore} PTS
+                </div>
+              )}
+              {isInCarView ? (
+                <div className="px-2.5 py-1 rounded bg-[#0B0F14]/88 border border-slate-700/80 flex items-center gap-2">
+                  <span className="font-mono-num text-sm font-bold text-white leading-none">
+                    {hud.speedKmh} <span className="text-[9px] text-slate-400 font-sans">KM/H</span>
+                  </span>
+                  <span className="w-px h-3.5 bg-slate-700" />
+                  {hud.transmission === 'manual' && (
+                    <button
+                      type="button"
+                      onClick={() => onShiftGear(-1)}
+                      aria-label="Shift down"
+                      className="min-w-[30px] h-7 px-1.5 rounded bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-600 text-slate-100 text-[10px] font-bold cursor-pointer"
+                    >
+                      ▼Q
+                    </button>
+                  )}
+                  <span
+                    className={`font-display text-sm font-bold leading-none ${
+                      hud.gear === 0
+                        ? 'text-rose-400'
+                        : hud.gear < 0
+                          ? 'text-sky-300'
+                          : 'text-amber-400'
+                    }`}
+                  >
+                    {hud.gear === 0 ? 'R' : hud.gear < 0 ? 'N' : `G${hud.gear}`}
+                  </span>
+                  {hud.transmission === 'manual' && (
+                    <button
+                      type="button"
+                      onClick={() => onShiftGear(1)}
+                      aria-label="Shift up"
+                      className="min-w-[30px] h-7 px-1.5 rounded bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-600 text-slate-100 text-[10px] font-bold cursor-pointer"
+                    >
+                      ▲E
+                    </button>
+                  )}
+                  <span className="w-px h-3.5 bg-slate-700" />
+                  <div
+                    data-testid="hud-mode-indicator"
+                    className="flex items-center gap-1.5"
+                  >
+                    <span
+                      className={`font-display text-[11px] font-bold uppercase leading-none ${
+                        isRallyMode ? 'text-amber-400' : 'text-sky-400'
+                      }`}
+                    >
+                      {isRallyMode ? 'RALLY' : 'FORMULA'}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="hud-pace-toggle"
+                      onClick={onCyclePaceMode}
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase cursor-pointer ${
+                        hud.paceMode === 'overtake'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : hud.paceMode === 'eco'
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'bg-slate-800 text-slate-200'
+                      }`}
+                    >
+                      {hud.paceMode === 'overtake' ? 'OVK' : hud.paceMode === 'eco' ? 'ECO' : 'BAL'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} onShiftGear={onShiftGear} onCyclePaceMode={onCyclePaceMode} />
+              )}
+            </div>
+          ) : (
+            <div data-testid="hud-compact-mode-pill" className="race-telemetry flex flex-col items-center gap-1 pointer-events-auto">
+              {hud.isDrifting && (
+                <div className="px-3 py-0.5 rounded bg-amber-500 text-slate-950 font-display font-bold uppercase text-[11px] tracking-wider">
+                  DRIFT · {hud.driftScore} PTS
+                </div>
+              )}
+              <button
+                type="button"
+                data-testid="hud-pace-toggle"
+                onClick={onCyclePaceMode}
+                className="px-2.5 py-0.5 rounded bg-[#0B0F14]/88 border border-slate-700 text-[10px] font-bold uppercase text-emerald-300 cursor-pointer"
+              >
+                ERS {hud.paceMode.toUpperCase()} · {Math.round(hud.ersEnergy * 100)}%
+              </button>
+            </div>
+          )}
+
+          {/* Right-Thumb Pedals + Stacked Mode Toggle & Handbrake */}
+          <div className={`race-controls-right flex items-end gap-1.5 sm:gap-2 pointer-events-auto origin-bottom-right ${sizeScale}`}>
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                data-testid="hud-mode-toggle"
+                aria-label={`Switch driving mode (current ${hud.drivingMode})`}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onToggleDrivingMode();
+                }}
+                className={`w-15 sm:w-16 h-11 rounded-xl border font-display font-bold text-[10px] uppercase cursor-pointer touch-none flex flex-col items-center justify-center leading-tight ${
+                  isRallyMode
+                    ? 'bg-amber-500/90 border-amber-300 text-slate-950'
+                    : 'bg-sky-500/90 border-sky-300 text-slate-950'
+                }`}
+              >
+                <span>{isRallyMode ? 'R: RALLY' : 'F: FRMLA'}</span>
+                <span className="text-[8px] opacity-80">[{modeKeyLabel}]</span>
+              </button>
+
+              <button
+                type="button"
+                aria-label="Handbrake"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  onTouchInput({ handbrake: true });
+                }}
+                onPointerUp={() => onTouchInput({ handbrake: false })}
+                onPointerCancel={() => onTouchInput({ handbrake: false })}
+                onLostPointerCapture={() => onTouchInput({ handbrake: false })}
+                className="w-15 sm:w-16 h-11 rounded-xl bg-[#141B24]/90 active:bg-rose-600 border border-slate-600 text-slate-200 font-display font-bold text-xs uppercase touch-none cursor-pointer"
+              >
+                HB
+              </button>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Brake"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                onTouchInput({ brake: 1 });
+              }}
+              onPointerUp={() => onTouchInput({ brake: 0 })}
+              onPointerCancel={() => onTouchInput({ brake: 0 })}
+              onLostPointerCapture={() => onTouchInput({ brake: 0 })}
+              className="w-15 sm:w-16 h-20 rounded-xl bg-rose-950/85 active:bg-rose-600 border border-rose-500/70 text-white font-display font-bold text-xs uppercase touch-none cursor-pointer"
+            >
+              BRAKE
+            </button>
+
+            <button
+              type="button"
+              aria-label="Throttle"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                onTouchInput({ throttle: 1 });
+              }}
+              onPointerUp={() => onTouchInput({ throttle: 0 })}
+              onPointerCancel={() => onTouchInput({ throttle: 0 })}
+              onLostPointerCapture={() => onTouchInput({ throttle: 0 })}
+              className="w-16 sm:w-18 h-24 rounded-xl bg-emerald-950/85 active:bg-emerald-500 active:text-slate-950 border border-emerald-500/80 text-white font-display font-bold text-xs uppercase touch-none cursor-pointer"
+            >
+              GAS
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Enhanced Pause Modal */}
+      {hud.phase === 'paused' && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Race Paused"
+          className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-[#0B0F14]/82 pointer-events-auto"
+        >
+          <div className="w-full max-w-xl rounded-lg bg-[#111720]/96 border border-slate-700 p-4 md:p-6 max-h-[90vh] overflow-y-auto touch-pan-y">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h2 className="font-display text-xl md:text-2xl font-bold uppercase text-white">
+                  Session Paused
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Lap {hud.lap}/{hud.totalLaps} · {surfMeta.text} · {hud.drivingMode.toUpperCase()} · {cameraMode.replace('_', ' ')} · Input: {touchSettings.steeringMode.toUpperCase()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onResume}
+                className="px-5 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase text-xs tracking-wider cursor-pointer"
+              >
+                Resume
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Left column: Camera, Steering Mode, Audio, Graphics */}
+              <div className="space-y-3">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">
+                    Camera View
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {CAMERA_OPTIONS.map((cam) => (
+                      <button
+                        key={cam.id}
+                        type="button"
+                        onClick={() => onSetCamera(cam.id)}
+                        className={`py-1.5 rounded text-xs font-semibold cursor-pointer ${
+                          cameraMode === cam.id
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-[#0E141D] text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {cam.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {isInCarView && (
+                    <div className="mt-2.5 p-2.5 rounded bg-[#0E141D] border border-slate-800 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                          In-Car Tuning
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSettings(resetInCarCameraSettings(settings))}
+                          className="text-[10px] font-bold uppercase text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      </div>
+                      <label className="flex items-center justify-between text-[11px] text-slate-300">
+                        <span>Seat Height ({Math.round(settings.inCar.seatHeight * 100)}cm)</span>
+                        <input
+                          type="range"
+                          min={-0.06}
+                          max={0.08}
+                          step={0.01}
+                          value={settings.inCar.seatHeight}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              ...settings,
+                              inCar: { ...settings.inCar, seatHeight: Number(e.target.value) },
+                            })
+                          }
+                          className="w-24 accent-amber-500"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between text-[11px] text-slate-300">
+                        <span>In-Car FOV ({settings.inCar.inCarFov}°)</span>
+                        <input
+                          type="range"
+                          min={56}
+                          max={82}
+                          step={2}
+                          value={settings.inCar.inCarFov}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              ...settings,
+                              inCar: { ...settings.inCar, inCarFov: Number(e.target.value) },
+                            })
+                          }
+                          className="w-24 accent-amber-500"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+                        <span>Compact In-Car HUD</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.inCar.compactHud}
+                          onChange={(e) =>
+                            onUpdateSettings({
+                              ...settings,
+                              inCar: { ...settings.inCar, compactHud: e.target.checked },
+                            })
+                          }
+                          className="accent-amber-500 w-3.5 h-3.5"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1.5">
+                    Steering Mode
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['pad', 'buttons', 'wheel', 'tilt'] as SteeringMode[]).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            ...settings,
+                            touch: { ...settings.touch, steeringMode: m },
+                          })
+                        }
+                        className={`py-1.5 rounded text-[11px] font-bold uppercase cursor-pointer ${
+                          touchSettings.steeringMode === m
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-[#0E141D] text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  {touchSettings.steeringMode === 'tilt' && (
+                    <div className="mt-2 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400">
+                        <span>Raw: {tiltRawDeg >= 0 ? `+${tiltRawDeg.toFixed(1)}` : tiltRawDeg.toFixed(1)}°</span>
+                        <span>{tiltOrientationLabel}</span>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onEnableTilt();
+                          }}
+                          className="flex-1 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold uppercase cursor-pointer"
+                        >
+                          {settings.tilt.permissionState === 'granted' ? 'Tilt Ready' : 'Enable Tilt'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onCalibrateTilt}
+                          className="flex-1 py-1.5 rounded bg-[#1A222E] hover:bg-[#232E3F] border border-slate-600 text-slate-200 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Recalibrate Neutral
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex items-center justify-between text-xs text-slate-300 pt-1">
+                  <span className="flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+                    Master Audio ({Math.round(settings.audio.master * 100)}%)
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.audio.master}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        audio: { ...settings.audio, master: Number(e.target.value) },
+                      })
+                    }
+                    className="w-28 accent-amber-500"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+                  <span>Audio Coach Voice</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.audio.coachVoice !== false}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        audio: { ...settings.audio, coachVoice: e.target.checked },
+                      })
+                    }
+                    className="accent-amber-500 w-4 h-4"
+                  />
+                </label>
+
+                <div>
+                  <div className="text-[11px] text-slate-400 mb-1">Graphics Quality</div>
+                  <div className="flex gap-1">
+                    {(['auto', 'low', 'medium', 'high'] as GraphicsQuality[]).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, graphics: g })}
+                        className={`flex-1 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
+                          settings.graphics === g
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-[#0E141D] text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right column: Assists + Session Actions */}
+              <div className="space-y-3">
+                <div className="p-3 rounded bg-[#0E141D] border border-slate-800 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                    Driving Assists
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-slate-400 mb-1">Mode Assist</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['manual', 'suggested', 'automatic'] as ModeAssistSetting[]).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({
+                              ...settings,
+                              assists: { ...settings.assists, modeAssist: m },
+                            })
+                          }
+                          className={`py-1 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                            settings.assists.modeAssist === m
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'bg-[#161E29] text-slate-300'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+                    <span>Pit Lane Steer Assist</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.assists.pitSteerAssist}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          assists: { ...settings.assists, pitSteerAssist: e.target.checked },
+                        })
+                      }
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+                    <span>Traction Assist</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.assists.tractionAssist}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          assists: { ...settings.assists, tractionAssist: e.target.checked },
+                        })
+                      }
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+                    <span>Countersteer Assist</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.assists.countersteerAssist}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          assists: { ...settings.assists, countersteerAssist: e.target.checked },
+                        })
+                      }
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-300 cursor-pointer">
+                    <span>Dynamic Racing Line</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.assists.racingLine}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          assists: { ...settings.assists, racingLine: e.target.checked },
+                        })
+                      }
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <div>
+                      <div className="text-[10px] text-slate-400 mb-1">Gearbox</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['automatic', 'manual'] as TransmissionMode[]).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => onUpdateSettings({ ...settings, transmission: t })}
+                            className={`py-1 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                              settings.transmission === t
+                                ? 'bg-amber-500 text-slate-950'
+                                : 'bg-[#161E29] text-slate-300'
+                            }`}
+                          >
+                            {t === 'automatic' ? 'Auto' : 'Man'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400 mb-1">Drivetrain</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['4wd', '2wd'] as DrivetrainMode[]).map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => onUpdateSettings({ ...settings, drivetrain: d })}
+                            className={`py-1 rounded text-[10px] font-bold uppercase cursor-pointer ${
+                              settings.drivetrain === d
+                                ? 'bg-sky-500 text-slate-950'
+                                : 'bg-[#161E29] text-slate-300'
+                            }`}
+                          >
+                            {d.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={onTriggerRecovery}
+                    className="w-full py-2 rounded bg-[#1A222E] hover:bg-[#232E3F] border border-slate-600 text-slate-200 font-semibold text-xs uppercase cursor-pointer"
+                  >
+                    Recover to Track (+5s)
+                  </button>
+                  {mode === 'time_trial' && (
+                    <button
+                      type="button"
+                      onClick={onFinishTimeTrialEarly}
+                      className="w-full py-2 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs uppercase cursor-pointer"
+                    >
+                      End Time Trial &amp; Save
+                    </button>
+                  )}
+                  {mode === 'free_run' && (
+                    <button
+                      type="button"
+                      onClick={onFinishFreeRun}
+                      className="w-full py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs uppercase cursor-pointer"
+                    >
+                      End Free Run &amp; Save Rewards
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onRestart}
+                    className="w-full py-2 rounded bg-[#1A222E] hover:bg-[#232E3F] border border-slate-600 text-slate-200 font-semibold text-xs uppercase cursor-pointer"
+                  >
+                    Restart Session
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onExitToMenu}
+                    className="w-full py-2 rounded bg-transparent hover:bg-slate-800 text-slate-400 text-xs uppercase cursor-pointer"
+                  >
+                    Exit to Paddock Menu
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

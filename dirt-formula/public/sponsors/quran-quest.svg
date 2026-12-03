@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="moon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FCD34D"/>
+    </linearGradient>
+    <!-- Crescent = big circle minus an offset smaller circle, centered and
+         sized to stay well within the ~80% "safe zone" maskable icons need,
+         so it survives being cropped to a circle/squircle/rounded-square. -->
+    <mask id="crescent-mask">
+      <rect width="512" height="512" fill="black"/>
+      <circle cx="256" cy="256" r="120" fill="white"/>
+      <circle cx="306" cy="216" r="96" fill="black"/>
+    </mask>
+  </defs>
+  <!-- Full-bleed background so any crop shape still shows a solid fill -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="120" fill="url(#moon)" mask="url(#crescent-mask)"/>
+  <circle cx="205" cy="195" r="9" fill="#FCD34D"/>
+</svg>

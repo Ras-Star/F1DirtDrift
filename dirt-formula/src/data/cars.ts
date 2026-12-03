@@ -1,0 +1,354 @@
+import { CarBaseStats, CarSpec, EquippedSetup, LiverySpec, TyreCompound, UpgradeSpec } from '../types/game';
+
+export const CARS: CarSpec[] = [
+  {
+    id: 'vanguard',
+    name: 'DF-01 Vanguard',
+    code: 'DF-01',
+    tagline: 'Balanced Hybrid Grand Prix Chassis',
+    specialty: 'Balanced across asphalt & red clay',
+    price: 0,
+    unlockWins: 0,
+    silhouette: 'vanguard',
+    defaultLiveryId: 'savanna_gold',
+    massKg: 760,
+    enginePitchBase: 62,
+    gearThresholds: [0, 14, 24, 35, 47, 58, 80],
+    stats: {
+      topSpeed: 64, // ~230 km/h
+      acceleration: 25,
+      asphaltGrip: 1.02,
+      looseGrip: 0.94,
+      aeroDownforce: 0.85,
+      brakingPower: 36,
+      driftControl: 0.92,
+      suspensionTravel: 0.88,
+    },
+    cockpit: {
+      defaultWheelType: 'formula',
+      hasHalo: true,
+      cockpitCamLocal: [0, 0.695, 0.14],
+      cockpitLookPitch: -0.115,
+      driverEyeLocal: [0, 0.665, -0.04],
+      driverLookPitch: -0.095,
+      wheelLocal: [0, 0.54, 0.38],
+      wheelTiltX: -0.26,
+      dashPodLocal: [0, 0.595, 0.50],
+      mirrorX: 0.305,
+      mirrorY: 0.58,
+      mirrorZ: 0.50,
+      shoulderLocal: [0.165, 0.37, -0.04],
+      handbrakeLocal: [0.185, 0.38, 0.25],
+    },
+  },
+  {
+    id: 'apex_aero',
+    name: 'DF-02 Apex Aero',
+    code: 'DF-02',
+    tagline: 'High-Downforce Tarmac Specialist',
+    specialty: 'Asphalt speed, high rev aero & late braking',
+    price: 2400,
+    unlockWins: 0,
+    silhouette: 'apex_aero',
+    defaultLiveryId: 'cobalt_factory',
+    massKg: 720,
+    enginePitchBase: 76,
+    gearThresholds: [0, 16, 27, 39, 51, 63, 86],
+    stats: {
+      topSpeed: 70.5, // ~254 km/h
+      acceleration: 28,
+      asphaltGrip: 1.2,
+      looseGrip: 0.8,
+      aeroDownforce: 1.22,
+      brakingPower: 42,
+      driftControl: 0.8,
+      suspensionTravel: 0.68,
+    },
+    cockpit: {
+      defaultWheelType: 'formula',
+      hasHalo: true,
+      cockpitCamLocal: [0, 0.675, 0.15],
+      cockpitLookPitch: -0.11,
+      driverEyeLocal: [0, 0.645, -0.03],
+      driverLookPitch: -0.09,
+      wheelLocal: [0, 0.525, 0.39],
+      wheelTiltX: -0.24,
+      dashPodLocal: [0, 0.58, 0.51],
+      mirrorX: 0.305,
+      mirrorY: 0.565,
+      mirrorZ: 0.51,
+      shoulderLocal: [0.165, 0.355, -0.04],
+      handbrakeLocal: [0.185, 0.37, 0.26],
+    },
+  },
+  {
+    id: 'terra_raid',
+    name: 'DF-03 Terra Raid',
+    code: 'DF-03',
+    tagline: 'Long-Travel Rallycross Formula',
+    specialty: 'Gravel, mud & rutted drift control',
+    price: 3200,
+    unlockWins: 1,
+    silhouette: 'terra_raid',
+    defaultLiveryId: 'crimson_rift',
+    massKg: 825,
+    enginePitchBase: 52,
+    gearThresholds: [0, 12, 21, 31, 42, 53, 74],
+    stats: {
+      topSpeed: 64.5, // ~232 km/h
+      acceleration: 27.5,
+      asphaltGrip: 0.94,
+      looseGrip: 1.18,
+      aeroDownforce: 0.76,
+      brakingPower: 37,
+      driftControl: 1.2,
+      suspensionTravel: 1.26,
+    },
+    cockpit: {
+      defaultWheelType: 'rally',
+      hasHalo: false,
+      cockpitCamLocal: [0, 0.72, 0.13],
+      cockpitLookPitch: -0.115,
+      driverEyeLocal: [0, 0.685, -0.04],
+      driverLookPitch: -0.095,
+      wheelLocal: [0, 0.55, 0.38],
+      wheelTiltX: -0.28,
+      dashPodLocal: [0, 0.61, 0.50],
+      mirrorX: 0.315,
+      mirrorY: 0.595,
+      mirrorZ: 0.50,
+      shoulderLocal: [0.17, 0.38, -0.04],
+      handbrakeLocal: [0.19, 0.39, 0.25],
+    },
+  },
+];
+
+export const LIVERIES: LiverySpec[] = [
+  {
+    id: 'savanna_gold',
+    name: 'Savanna Works',
+    team: 'Kivu Motorsport',
+    primary: '#EAB308',
+    secondary: '#111827',
+    accent: '#EF4444',
+    number: '14',
+    price: 0,
+  },
+  {
+    id: 'cobalt_factory',
+    name: 'Cobalt Carbon',
+    team: 'Equator Aero',
+    primary: '#0284C7',
+    secondary: '#0F172A',
+    accent: '#38BDF8',
+    number: '07',
+    price: 0,
+  },
+  {
+    id: 'crimson_rift',
+    name: 'Laterite Corsa',
+    team: 'Rift Raid Racing',
+    primary: '#DC2626',
+    secondary: '#18181B',
+    accent: '#F59E0B',
+    number: '22',
+    price: 0,
+  },
+  {
+    id: 'emerald_victoria',
+    name: 'Victoria Emerald',
+    team: 'Nile Works GP',
+    primary: '#059669',
+    secondary: '#0F172A',
+    accent: '#FACC15',
+    number: '03',
+    price: 550,
+  },
+  {
+    id: 'pearl_dune',
+    name: 'Mirage Pearl',
+    team: 'Basin Endurance',
+    primary: '#E2E8F0',
+    secondary: '#1E293B',
+    accent: '#F97316',
+    number: '88',
+    price: 750,
+  },
+  {
+    id: 'stealth_ochre',
+    name: 'Obsidian Ochre',
+    team: 'Apex Privateer',
+    primary: '#1E293B',
+    secondary: '#090D16',
+    accent: '#F59E0B',
+    number: '41',
+    price: 900,
+  },
+];
+
+export const UPGRADES: UpgradeSpec[] = [
+  {
+    id: 'tyre_allterrain_1',
+    name: 'Semi-Slick Asphalt Bias',
+    category: 'tyres',
+    tier: 1,
+    description: 'Stiffer shoulder compound sharpens asphalt turn-in at a small gravel cost.',
+    tradeoffNote: '+Asphalt Grip, +Braking · -Loose Grip',
+    price: 600,
+    deltas: { asphaltGrip: 0.09, brakingPower: 2.0, looseGrip: -0.04 },
+  },
+  {
+    id: 'tyre_rally_pro_2',
+    name: 'Aramid Gravel Knobby Set',
+    category: 'tyres',
+    tier: 2,
+    description: 'Deep shoulder blocks claw through clay & gravel, trading tarmac precision & top speed.',
+    tradeoffNote: '+Loose Grip, +Drift Control · -Asphalt Grip, -Top Speed',
+    price: 1350,
+    deltas: { looseGrip: 0.17, driftControl: 0.1, asphaltGrip: -0.06, topSpeed: -1.6 },
+  },
+  {
+    id: 'susp_dakar_1',
+    name: 'Twin-Tube Rally Dampers',
+    category: 'suspension',
+    tier: 1,
+    description: 'Extra stroke absorbs ruts & crests cleanly, slightly softening tarmac roll.',
+    tradeoffNote: '+Suspension, +Drift Control · -Asphalt Grip',
+    price: 650,
+    deltas: { suspensionTravel: 0.16, driftControl: 0.08, asphaltGrip: -0.02 },
+  },
+  {
+    id: 'susp_active_2',
+    name: 'Long-Travel Hydraulic Bypass',
+    category: 'suspension',
+    tier: 2,
+    description: 'Full rallycross travel keeps tyres planted over deep ruts, trading crisp tarmac roll.',
+    tradeoffNote: '+Suspension, +Loose Grip, +Drift · -Asphalt Grip',
+    price: 1450,
+    deltas: { suspensionTravel: 0.26, looseGrip: 0.09, driftControl: 0.11, asphaltGrip: -0.05 },
+  },
+  {
+    id: 'aero_split_1',
+    name: 'High-Downforce Dual Wing',
+    category: 'aero',
+    tier: 1,
+    description: 'Steeper wing planes glue high-speed corners at the expense of straight-line drag.',
+    tradeoffNote: '+Aero Downforce, +Asphalt Grip, +Braking · -Top Speed',
+    price: 700,
+    deltas: { aeroDownforce: 0.18, asphaltGrip: 0.07, brakingPower: 2.5, topSpeed: -2.2 },
+  },
+  {
+    id: 'aero_ground_2',
+    name: 'Low-Drag Venturi Floor',
+    category: 'aero',
+    tier: 2,
+    description: 'Seals underfloor airflow for top speed & paved cornering, reducing bump clearance.',
+    tradeoffNote: '+Aero, +Asphalt, +Top Speed · -Suspension Travel',
+    price: 1600,
+    deltas: { aeroDownforce: 0.22, asphaltGrip: 0.08, topSpeed: 2.8, suspensionTravel: -0.08 },
+  },
+  {
+    id: 'power_ecu_1',
+    name: 'Short-Ratio Rally Gearbox',
+    category: 'powertrain',
+    tier: 1,
+    description: 'Snappier exit punch out of clay hairpins, trading V-max on long straights.',
+    tradeoffNote: '+Acceleration · -Top Speed',
+    price: 750,
+    deltas: { acceleration: 3.4, topSpeed: -1.8 },
+  },
+  {
+    id: 'power_hybrid_2',
+    name: 'MGU-K Long-Gear Spec Boost',
+    category: 'powertrain',
+    tier: 2,
+    description: 'Tall gearing and electric deployment raise top speed, slightly softening launch bite.',
+    tradeoffNote: '+Top Speed, +Acceleration · -Drift Control',
+    price: 1800,
+    deltas: { acceleration: 3.8, topSpeed: 4.8, brakingPower: 1.5, driftControl: -0.04 },
+  },
+];
+
+export const COMPOUND_SPECS: Record<
+  TyreCompound,
+  {
+    name: string;
+    short: string;
+    asphaltMult: number;
+    looseMult: number;
+    wetMult: number;
+    wearRate: number;
+    color: string;
+  }
+> = {
+  hybrid_medium: {
+    name: 'Hybrid Medium',
+    short: 'MED',
+    asphaltMult: 1.05,
+    looseMult: 0.94,
+    wetMult: 0.8,
+    wearRate: 0.011,
+    color: '#F59E0B',
+  },
+  gravel_knobby: {
+    name: 'Gravel Knobby',
+    short: 'GRV',
+    asphaltMult: 0.89,
+    looseMult: 1.15,
+    wetMult: 0.94,
+    wearRate: 0.009,
+    color: '#D97706',
+  },
+  wet_tread: {
+    name: 'Inter / Wet',
+    short: 'WET',
+    asphaltMult: 0.93,
+    looseMult: 1.02,
+    wetMult: 1.2,
+    wearRate: 0.013,
+    color: '#38BDF8',
+  },
+};
+
+export const AI_RIVAL_PROFILES = [
+  { id: 'ai_1', name: 'K. Osei', carId: 'apex_aero', liveryId: 'cobalt_factory', pace: 0.99 },
+  { id: 'ai_2', name: 'M. Lindqvist', carId: 'terra_raid', liveryId: 'crimson_rift', pace: 0.96 },
+  { id: 'ai_3', name: 'S. Al-Mansoor', carId: 'vanguard', liveryId: 'pearl_dune', pace: 0.93 },
+  { id: 'ai_4', name: 'A. Moreau', carId: 'vanguard', liveryId: 'emerald_victoria', pace: 0.9 },
+  { id: 'ai_5', name: 'T. Navarro', carId: 'terra_raid', liveryId: 'stealth_ochre', pace: 0.87 },
+];
+
+export function getCarById(carId: string): CarSpec {
+  return CARS.find((c) => c.id === carId) ?? CARS[0];
+}
+
+export function getLiveryById(liveryId: string): LiverySpec {
+  return LIVERIES.find((l) => l.id === liveryId) ?? LIVERIES[0];
+}
+
+export function getUpgradeById(upgradeId: string | null): UpgradeSpec | undefined {
+  if (!upgradeId) return undefined;
+  return UPGRADES.find((u) => u.id === upgradeId);
+}
+
+export function computeEffectiveCarStats(carId: string, equipped?: EquippedSetup): CarBaseStats {
+  const base = { ...getCarById(carId).stats };
+  if (!equipped) return base;
+  const ids = [
+    equipped.tyresUpgradeId,
+    equipped.suspensionUpgradeId,
+    equipped.aeroUpgradeId,
+    equipped.powertrainUpgradeId,
+  ];
+  for (const id of ids) {
+    const up = getUpgradeById(id);
+    if (!up) continue;
+    for (const [k, v] of Object.entries(up.deltas)) {
+      const key = k as keyof CarBaseStats;
+      if (typeof v === 'number') {
+        base[key] = Math.max(0.35, base[key] + v);
+      }
+    }
+  }
+  return base;
+}

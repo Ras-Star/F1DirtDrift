@@ -1,0 +1,6 @@
+{
+  "name": "Dirt Formula",
+  "description": "An original 3D hybrid-surface motorsport racing PWA combining formula-car precision with loose-surface rally driving.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

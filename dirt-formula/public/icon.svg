@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0B0F14" />
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="none" stroke="#1E293B" stroke-width="6" />
+  <!-- Stylized Formula Front Wing & Chevron -->
+  <path d="M96 320 L256 128 L416 320 L352 320 L256 206 L160 320 Z" fill="#F59E0B" />
+  <path d="M132 364 L256 238 L380 364 L328 364 L256 290 L184 364 Z" fill="#EF4444" />
+  <rect x="234" y="102" width="44" height="292" rx="10" fill="#F8FAFC" />
+  <path d="M104 396 L408 396" stroke="#38BDF8" stroke-width="14" stroke-linecap="round" />
+</svg>

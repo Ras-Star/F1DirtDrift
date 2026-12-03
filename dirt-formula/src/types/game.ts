@@ -1,0 +1,481 @@
+export type SurfaceType = 'asphalt' | 'gravel' | 'dirt' | 'mud';
+
+export type ResolvedWeather = 'clear' | 'rain';
+
+export type WeatherMode = 'clear' | 'rain' | 'auto';
+
+export type PaceMode = 'balanced' | 'overtake' | 'eco';
+
+export type TransmissionMode = 'automatic' | 'manual';
+
+export type DrivetrainMode = '4wd' | '2wd';
+
+export type IndicatorState = 'off' | 'left' | 'right' | 'hazard';
+
+export type Difficulty = 'rookie' | 'pro' | 'legend';
+
+export type DrivingMode = 'formula' | 'rally';
+
+export type ModeAssistSetting = 'manual' | 'suggested' | 'automatic';
+
+export type RaceMode = 'quick_race' | 'championship' | 'time_trial' | 'free_run' | 'tutorial';
+
+export type TutorialLesson = 'hybrid_practice' | 'drifting' | 'pitting' | 'rejoining';
+
+export type CameraMode = 'near_chase' | 'far_chase' | 'cockpit' | 'driver' | 'nose';
+
+export type SteeringWheelType = 'formula' | 'rally';
+
+export type GraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
+
+export type TyreCompound = 'hybrid_medium' | 'gravel_knobby' | 'wet_tread';
+
+export type UpgradeCategory = 'tyres' | 'suspension' | 'aero' | 'powertrain';
+
+export type SteeringMode = 'pad' | 'buttons' | 'wheel' | 'tilt';
+
+export type GameScreen =
+  | 'intro'
+  | 'home'
+  | 'setup'
+  | 'garage'
+  | 'shop'
+  | 'settings'
+  | 'race'
+  | 'results';
+
+export type RacePhase = 'intro_cam' | 'grid' | 'countdown' | 'racing' | 'paused' | 'finished';
+
+export interface CarBaseStats {
+  topSpeed: number; // m/s (~64-73 m/s)
+  acceleration: number; // engine force factor
+  asphaltGrip: number;
+  looseGrip: number; // gravel / dirt / mud base grip
+  aeroDownforce: number;
+  brakingPower: number;
+  driftControl: number; // yaw recovery & slide stability
+  suspensionTravel: number; // bump & rut absorption
+}
+
+export interface CarCockpitConfig {
+  defaultWheelType: SteeringWheelType;
+  hasHalo: boolean;
+  cockpitCamLocal: [number, number, number];
+  cockpitLookPitch: number;
+  driverEyeLocal: [number, number, number];
+  driverLookPitch: number;
+  wheelLocal: [number, number, number];
+  wheelTiltX: number;
+  dashPodLocal: [number, number, number];
+  mirrorX: number;
+  mirrorY: number;
+  mirrorZ: number;
+  shoulderLocal: [number, number, number];
+  handbrakeLocal: [number, number, number];
+}
+
+export interface CarSpec {
+  id: string;
+  name: string;
+  code: string;
+  tagline: string;
+  specialty: string;
+  price: number;
+  unlockWins: number;
+  silhouette: 'vanguard' | 'apex_aero' | 'terra_raid';
+  defaultLiveryId: string;
+  massKg: number;
+  enginePitchBase: number;
+  gearThresholds: number[];
+  stats: CarBaseStats;
+  cockpit: CarCockpitConfig;
+}
+
+export interface LiverySpec {
+  id: string;
+  name: string;
+  team: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  number: string;
+  price: number;
+}
+
+export interface UpgradeSpec {
+  id: string;
+  name: string;
+  category: UpgradeCategory;
+  tier: 1 | 2;
+  description: string;
+  tradeoffNote: string;
+  price: number;
+  deltas: Partial<CarBaseStats>;
+}
+
+export interface TrackNode {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  surface: SurfaceType;
+  banking: number; // radians, positive tilts inward/right
+}
+
+export interface PitNode {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface TrackSpec {
+  id: string;
+  name: string;
+  location: string;
+  country: string;
+  description: string;
+  surfaceMixLabel: string;
+  defaultLaps: number;
+  pitSpeedLimitKmh: number;
+  recommendedPitLap: number;
+  unlockOrder: number;
+  lighting: 'afternoon' | 'golden_savanna' | 'overcast_highland' | 'desert_dusk' | 'floodlit_night';
+  skyTopColor: string;
+  skyHorizonColor: string;
+  fogColor: string;
+  fogDensity: number;
+  groundColor: string;
+  waterLevel: number | null;
+  nodes: TrackNode[];
+  pitNodes: PitNode[];
+  pitEntryS: number; // normalized [0..1] along main track where pit entry branches
+  pitExitS: number; // normalized [0..1] along main track where pit exit rejoins
+  pitBoxProgress: number; // normalized [0..1] along pit spline
+  checkpointFractions: number[]; // ordered checkpoints around lap [0..1)
+  sectorFractions: [number, number]; // S1 end, S2 end
+  pitSummary?: string;
+  briefingZones?: Array<{
+    label: string;
+    fractionS: number;
+    recommendedMode: DrivingMode;
+    tip: string;
+  }>;
+}
+
+export interface TiltSettings {
+  enabled: boolean;
+  permissionState: 'unknown' | 'granted' | 'denied' | 'unsupported';
+  neutralBeta: number; // calibrated resting angle in degrees
+  sensitivity: number; // 0.6 .. 2.0
+  deadZoneDeg: number; // 0 .. 10 degrees
+  invert: boolean;
+  smoothing: number; // 0 .. 0.85
+}
+
+export interface TouchLayoutSettings {
+  size: 'compact' | 'standard' | 'large';
+  steeringMode: SteeringMode;
+  steeringSensitivity: number; // 0.6 .. 1.6
+  bottomOffset: number; // px safe adjustment 0..32
+}
+
+export interface AssistSettings {
+  tractionAssist: boolean;
+  countersteerAssist: boolean;
+  racingLine: boolean;
+  pitSteerAssist: boolean;
+  modeAssist: ModeAssistSetting;
+}
+
+export interface AudioSettings {
+  master: number;
+  engine: number;
+  effects: number;
+  ambience: number;
+  music: number;
+  coachVoice?: boolean;
+}
+
+export interface InCarCameraSettings {
+  seatHeight: number; // -0.06 .. +0.08
+  seatDistance: number; // -0.10 .. +0.10
+  inCarFov: number; // 56 .. 82
+  headMotion: number; // 0 .. 1
+  lookAhead: number; // 0 .. 1
+  compactHud: boolean;
+}
+
+export interface GameSettings {
+  graphics: GraphicsQuality;
+  cameraMode: CameraMode;
+  cameraShake: number; // 0..1
+  reducedMotion: boolean;
+  modeToggleKey: string; // e.g. 'KeyM'
+  inCar: InCarCameraSettings;
+  touch: TouchLayoutSettings;
+  tilt: TiltSettings;
+  assists: AssistSettings;
+  audio: AudioSettings;
+  transmission: TransmissionMode;
+  drivetrain: DrivetrainMode;
+  showGhost: boolean;
+}
+
+export interface GhostFrame {
+  t: number; // elapsed lap seconds
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  steer: number;
+}
+
+export interface TimeTrialRecord {
+  bestLapMs: number;
+  carId: string;
+  ghost: GhostFrame[];
+  updatedAt: number;
+}
+
+export interface EquippedSetup {
+  liveryId: string;
+  tyresUpgradeId: string | null;
+  suspensionUpgradeId: string | null;
+  aeroUpgradeId: string | null;
+  powertrainUpgradeId: string | null;
+  steeringWheelType?: SteeringWheelType;
+}
+
+export interface LastRaceSetup {
+  trackId: string;
+  carId: string;
+  difficulty: Difficulty;
+  weather: WeatherMode;
+  laps: number;
+  modeAssist: ModeAssistSetting;
+  startingCompound: TyreCompound;
+}
+
+export interface SaveData {
+  version: number;
+  credits: number;
+  totalWins: number;
+  totalRaces: number;
+  medals: {
+    gold: number;
+    silver: number;
+    bronze: number;
+  };
+  selectedCarId: string;
+  ownedCarIds: string[];
+  ownedLiveryIds: string[];
+  ownedUpgradeIds: string[];
+  equippedByCar: Record<string, EquippedSetup>;
+  cameraByCar?: Record<string, CameraMode>;
+  bestLapsByTrack: Record<string, TimeTrialRecord>;
+  rewardedRaceIds: string[];
+  lastRaceSetup: LastRaceSetup;
+  activeChampionship: ChampionshipState | null;
+  settings: GameSettings;
+}
+
+export interface PenaltyRecord {
+  id: string;
+  reason: 'track_cut' | 'jump_start' | 'pit_speed' | 'recovery';
+  label: string;
+  seconds: number;
+  lap: number;
+  timestamp: number;
+}
+
+export interface PartDamage {
+  frontWing: number; // 0..1 (reduces aero downforce & high-speed stability)
+  suspension: number; // 0..1 (reduces bump absorption & loose-surface grip)
+  steering: number; // 0..1 (reduces turn authority & introduces pull)
+}
+
+export type PitStatus =
+  | 'on_track'
+  | 'requested'
+  | 'in_lane'
+  | 'queueing'
+  | 'servicing'
+  | 'released';
+
+export interface RacerRaceState {
+  id: string;
+  name: string;
+  isPlayer: boolean;
+  carId: string;
+  liveryId: string;
+  lap: number; // 1-indexed current lap
+  completedLaps: number;
+  nextCheckpoint: number; // index in checkpointFractions
+  lastValidCheckpoint: number;
+  lastValidS: number;
+  splineS: number; // [0..1)
+  totalProgress: number; // completedLaps + splineS
+  finished: boolean;
+  rawFinishTimeMs: number | null;
+  currentLapStartMs: number;
+  lastLapMs: number | null;
+  bestLapMs: number | null;
+  sectorTimesMs: [number | null, number | null, number | null];
+  currentSector: 0 | 1 | 2;
+  cutWarnings: number;
+  penalties: PenaltyRecord[];
+  penaltySeconds: number;
+  wrongWay: boolean;
+  offTrack: boolean;
+  pitStatus: PitStatus;
+  pitTimer: number;
+  pitTargetCompound: TyreCompound;
+  pitMissedNotified: boolean;
+  compound: TyreCompound;
+  tyreWear: number; // 0 (fresh) .. 1 (worn)
+  damage: number; // 0 .. 1 aggregate mechanical damage
+  partDamage: PartDamage;
+  driftScore: number;
+  isDrifting: boolean;
+  driftDuration: number;
+  cleanRace: boolean;
+  drivingMode: DrivingMode;
+  aiModeStrategy: 'early' | 'entry' | 'late';
+}
+
+export interface RaceHudSnapshot {
+  phase: RacePhase;
+  countdownLights: number; // 0..5 red lights, -1 = lights out / go
+  position: number;
+  totalCars: number;
+  lap: number;
+  totalLaps: number;
+  speedKmh: number;
+  rpmRatio: number;
+  gear: number;
+  surface: SurfaceType;
+  weather: ResolvedWeather;
+  requestedWeather: WeatherMode;
+  paceMode: PaceMode;
+  ersEnergy: number; // 0..1
+  indicator: IndicatorState;
+  indicatorBlinkOn: boolean;
+  hornActive: boolean;
+  transmission: TransmissionMode;
+  drivetrain: DrivetrainMode;
+  elapsedMs: number;
+  currentLapMs: number;
+  bestLapMs: number | null;
+  penaltySeconds: number;
+  cutWarnings: number;
+  wrongWay: boolean;
+  offTrack: boolean;
+  stuckOrOverturned: boolean;
+  isDrifting: boolean;
+  driftScore: number;
+  tyreWear: number;
+  compound: TyreCompound;
+  damage: number;
+  partDamage: PartDamage;
+  pitStatus: PitStatus;
+  pitRequested: boolean;
+  pitTimer: number;
+  pitSpeedLimitKmh: number;
+  inPitLane: boolean;
+  inPitBox: boolean;
+  pitLaneProgress: number;
+  recommendedPitNow: boolean;
+  activeNotice: { text: string; tone: 'info' | 'warn' | 'penalty' | 'good' } | null;
+  minimapCars: Array<{
+    id: string;
+    x: number;
+    z: number;
+    isPlayer: boolean;
+    color: string;
+    drivingMode: DrivingMode;
+  }>;
+  drivingMode: DrivingMode;
+  modeBlend: number; // 0 = Formula .. 1 = Rally
+  modeAssist: ModeAssistSetting;
+  suggestedMode: DrivingMode | null;
+  upcomingCue: string | null;
+  practiceTelemetry: {
+    active: boolean;
+    sectorTimesMs: [number | null, number | null, number | null];
+    bestSectorTimesMs: [number | null, number | null, number | null];
+    currentRunMs: number;
+    completedRuns: number;
+    lastRunTotalMs: number | null;
+    bestRunTotalMs: number | null;
+    runComplete: boolean;
+  } | null;
+  tutorialHint: string | null;
+  tutorialCompletedSteps: number;
+  tutorialTotalSteps: number;
+  diagnostics?: {
+    activeInputSource: 'keyboard' | 'touch' | 'tilt' | 'gamepad' | 'none';
+    rawSteer: number;
+    normalizedSteer: number;
+    frontWheelAngleDeg: number;
+    yawRateDegSec: number;
+    tiltRawDeg: number;
+    lastCollisionLabel: string | null;
+  } | null;
+}
+
+export interface ClassificationRow {
+  racerId: string;
+  name: string;
+  isPlayer: boolean;
+  carName: string;
+  position: number;
+  rawTimeMs: number;
+  penaltySeconds: number;
+  classifiedTimeMs: number;
+  bestLapMs: number | null;
+  pitStops: number;
+  points: number;
+}
+
+export interface RaceResultSummary {
+  raceId: string;
+  mode: RaceMode;
+  trackId: string;
+  trackName: string;
+  carId: string;
+  weather: ResolvedWeather;
+  difficulty: Difficulty;
+  playerPosition: number;
+  classifiedTimeMs: number;
+  rawTimeMs: number;
+  penaltySeconds: number;
+  bestLapMs: number | null;
+  cleanRace: boolean;
+  driftPoints: number;
+  improvedBestLap: boolean;
+  creditsEarned: number;
+  medalEarned: 'gold' | 'silver' | 'bronze' | null;
+  classification: ClassificationRow[];
+  penalties: PenaltyRecord[];
+}
+
+export interface ChampionshipStanding {
+  racerId: string;
+  name: string;
+  isPlayer: boolean;
+  carId: string;
+  liveryId: string;
+  points: number;
+  wins: number;
+}
+
+export interface ChampionshipState {
+  active: boolean;
+  roundIndex: number; // 0, 1, 2
+  trackIds: string[];
+  difficulty: Difficulty;
+  carId: string;
+  standings: ChampionshipStanding[];
+}
