@@ -6,7 +6,7 @@ export interface SponsorEntry {
   accentColor: string;
   secondaryColor: string;
   bgColor: string;
-  /** Bundled local asset path under public/sponsors/ when official artwork is available */
+  /** Asset path relative to the public directory, when official artwork is available. */
   localArtworkPath: string | null;
   /** Whether official artwork from cruzegames.store resolved for offline bundling */
   hasOfficialArtwork: boolean;
@@ -26,7 +26,7 @@ export const CRUZE_SPONSOR_CATALOG: SponsorEntry[] = [
     accentColor: '#F59E0B',
     secondaryColor: '#0EA5A4',
     bgColor: '#0B1220',
-    localArtworkPath: '/sponsors/cruze-games.png',
+    localArtworkPath: 'sponsors/cruze-games.png',
     hasOfficialArtwork: true,
     storeUrl: 'cruzegames.store',
   },
@@ -38,7 +38,7 @@ export const CRUZE_SPONSOR_CATALOG: SponsorEntry[] = [
     accentColor: '#0EA5E9',
     secondaryColor: '#84CC16',
     bgColor: '#0B1624',
-    localArtworkPath: '/sponsors/hill-cruze.svg',
+    localArtworkPath: 'sponsors/hill-cruze.svg',
     hasOfficialArtwork: true,
     storeUrl: 'cruzegames.store',
   },
@@ -50,7 +50,7 @@ export const CRUZE_SPONSOR_CATALOG: SponsorEntry[] = [
     accentColor: '#38BDF8',
     secondaryColor: '#123F52',
     bgColor: '#0B1D28',
-    localArtworkPath: '/sponsors/history-quest.png',
+    localArtworkPath: 'sponsors/history-quest.png',
     hasOfficialArtwork: true,
     storeUrl: 'cruzegames.store',
   },
@@ -62,7 +62,7 @@ export const CRUZE_SPONSOR_CATALOG: SponsorEntry[] = [
     accentColor: '#D97706',
     secondaryColor: '#FDE68A',
     bgColor: '#1F140A',
-    localArtworkPath: '/sponsors/bible-quest.png',
+    localArtworkPath: 'sponsors/bible-quest.png',
     hasOfficialArtwork: true,
     storeUrl: 'cruzegames.store',
   },
@@ -74,7 +74,7 @@ export const CRUZE_SPONSOR_CATALOG: SponsorEntry[] = [
     accentColor: '#14B8A6',
     secondaryColor: '#5EEAD4',
     bgColor: '#091521',
-    localArtworkPath: '/sponsors/quran-quest.svg',
+    localArtworkPath: 'sponsors/quran-quest.svg',
     hasOfficialArtwork: true,
     storeUrl: 'cruzegames.store',
   },

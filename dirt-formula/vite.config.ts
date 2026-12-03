@@ -25,7 +25,7 @@ export default defineConfig(() => {
           'sponsors/quran-quest.svg',
         ],
         manifest: {
-          id: '/',
+          id: './',
           name: 'F1 Dirt Drift',
           short_name: 'F1 Dirt Drift',
           description: 'Original 3D hybrid-surface motorsport racing combining formula precision with loose-surface rally driving.',
@@ -33,23 +33,23 @@ export default defineConfig(() => {
           background_color: '#0B0F14',
           display: 'standalone',
           orientation: 'landscape',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: 'pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: 'pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: 'pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

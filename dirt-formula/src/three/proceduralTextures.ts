@@ -503,7 +503,7 @@ export function createSponsorBillboardTexture(entry: SponsorEntry): THREE.Canvas
       drawSponsorPanel(ctx, entry, img);
       tex.needsUpdate = true;
     };
-    img.src = entry.localArtworkPath;
+    img.src = import.meta.env.BASE_URL + entry.localArtworkPath;
   }
 
   return tex;
