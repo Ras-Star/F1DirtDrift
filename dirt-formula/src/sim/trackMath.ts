@@ -14,6 +14,17 @@ export function isPitOpeningOnRightSide(track: CompiledTrack, s: number): boolea
   return s >= track.spec.pitEntryS - 0.025 || s <= track.spec.pitExitS + 0.025;
 }
 
+export function hasOuterBarrier(track: CompiledTrack, s: number, side: number): boolean {
+  return side <= 0 || !isPitOpeningOnRightSide(track, s);
+}
+
+export function barrierFoot(track: CompiledTrack, sample: TrackSample, side: number) {
+  const edge = sample.width * 0.5 + BARRIER_INNER_OFFSET + BARRIER_HALF_DEPTH;
+  const x = sample.x + side * sample.rx * edge;
+  const z = sample.z + side * sample.rz * edge;
+  return { x, z, y: terrainHeightAt(track, x, z), rx: sample.rx, rz: sample.rz };
+}
+
 export interface TrackSample {
   s: number; // [0, 1) arc-length normalized
   dist: number; // meters from start line

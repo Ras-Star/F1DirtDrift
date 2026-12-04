@@ -23,7 +23,8 @@ import {
   CompiledTrack,
   getInterpolatedTrackPoint,
   getPitPointAtP,
-  isPitOpeningOnRightSide,
+  hasOuterBarrier,
+  terrainHeightAt,
   PIT_GARAGE_WALL_LAT,
   PIT_WALL_MID_LAT,
   PIT_WALL_PIT_SIDE_LAT,
@@ -363,11 +364,10 @@ export function resolveWallAndObstacleConstraints(
     const spProj = projectOntoTrack(track, sx, sz, centerProj.sampleIndex);
     const spPit = projectOntoPit(track, sx, sz);
 
-    const openForPit =
-      spProj.lateralOffset > 0 && isPitOpeningOnRightSide(track, spProj.s);
+    const barrierExists = hasOuterBarrier(track, spProj.s, spProj.lateralOffset);
     const maxRunoff = spProj.halfWidth + BARRIER_INNER_OFFSET;
 
-    if (!spPit.inPitCorridor && !openForPit && spProj.absLateral + CAR_HULL_RADIUS > maxRunoff) {
+    if (!spPit.inPitCorridor && barrierExists && spProj.absLateral + CAR_HULL_RADIUS > maxRunoff) {
       const excess = spProj.absLateral + CAR_HULL_RADIUS - maxRunoff;
       if (excess > bestOuterExcess) {
         const sign = Math.sign(spProj.lateralOffset) || 1;
@@ -376,7 +376,8 @@ export function resolveWallAndObstacleConstraints(
           nx: -spProj.rx * sign,
           nz: -spProj.rz * sign,
           cx: sx + spProj.rx * sign * CAR_HULL_RADIUS,
-          cy: spProj.y + 0.45,
+          cy: terrainHeightAt(track, sx + spProj.rx * sign * CAR_HULL_RADIUS,
+            sz + spProj.rz * sign * CAR_HULL_RADIUS) + 0.45,
           cz: sz + spProj.rz * sign * CAR_HULL_RADIUS,
           sOff,
         };

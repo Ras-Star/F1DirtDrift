@@ -138,6 +138,7 @@ export function loadSaveDataWithStatus(
         bestLapsByTrack: { ...(parsed.bestLapsByTrack ?? {}) },
         lastRaceSetup,
         activeChampionship: parsed.activeChampionship ?? null,
+        parkedChampionships: Array.isArray(parsed.parkedChampionships) ? parsed.parkedChampionships : [],
         settings: {
           ...fallback.settings,
           ...(parsed.settings ?? {}),
@@ -176,6 +177,9 @@ export function setDriverName(save: SaveData, value: string): SaveData {
   return {
     ...save,
     driverName,
+    parkedChampionships: save.parkedChampionships?.map((season) => ({
+      ...season, standings: season.standings.map((row) => row.isPlayer ? { ...row, name: driverName } : row),
+    })),
     activeChampionship: championship ? {
       ...championship,
       standings: championship.standings.map(row => row.isPlayer ? { ...row, name: driverName } : row),
@@ -184,10 +188,11 @@ export function setDriverName(save: SaveData, value: string): SaveData {
 }
 
 export function saveActiveChampionship(save: SaveData, champ: ChampionshipState | null): SaveData {
-  return {
-    ...save,
-    activeChampionship: champ,
-  };
+  const parked = (save.parkedChampionships ?? []).filter((season) => season.carId !== champ?.carId);
+  if (champ && save.activeChampionship?.active && save.activeChampionship.carId !== champ.carId) {
+    parked.push(save.activeChampionship);
+  }
+  return { ...save, activeChampionship: champ ?? parked.shift() ?? null, parkedChampionships: parked };
 }
 
 export function persistSaveData(

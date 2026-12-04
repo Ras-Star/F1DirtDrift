@@ -31,7 +31,8 @@ export default defineConfig(() => {
           description: 'Original 3D hybrid-surface motorsport racing combining formula precision with loose-surface rally driving.',
           theme_color: '#0B0F14',
           background_color: '#0B0F14',
-          display: 'standalone',
+          display: 'fullscreen',
+          display_override: ['fullscreen', 'standalone'],
           orientation: 'landscape',
           start_url: './',
           scope: './',
@@ -61,7 +62,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,glb}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

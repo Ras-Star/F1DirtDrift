@@ -1,4 +1,5 @@
 import { AI_RIVAL_PROFILES, getCarById } from '../data/cars';
+import { getVenueRules } from '../data/venueRules';
 import { getVenueDesign } from '../data/venueDesign';
 import { freshTyreTemperature } from './tyres';
 import { normalizeDriverName } from '../data/driverProfile';
@@ -43,6 +44,7 @@ export interface RaceSessionRules {
   jumpStartChecked: boolean;
   raceElapsedMs: number;
   checkeredFlagMs: number | null;
+  countdownDuration?: number;
   practice: HybridPracticeState | null;
   activeNotice: { text: string; tone: 'info' | 'warn' | 'penalty' | 'good'; ttl: number } | null;
 }
@@ -103,6 +105,12 @@ export function createInitialRaceRules(
           },
         ];
 
+  const startStyle = getVenueRules(track.spec.id).start;
+  const competitive = mode === 'championship' || mode === 'quick_race';
+  const rallyStart = competitive && startStyle === 'marshal';
+  const gridSpacing = rallyStart ? 11 : 9.5;
+  const countdownDuration = mode === 'tutorial' || mode === 'free_run' ? 0.5
+    : mode === 'time_trial' ? 1.25 : startStyle === 'marshal' ? 2.8 : startStyle === 'tower' ? 4.15 : 3.6;
   const strategies: Array<'early' | 'entry' | 'late'> = ['early', 'entry', 'late'];
 
   gridList.forEach((entry, gridIndex) => {
@@ -111,7 +119,7 @@ export function createInitialRaceRules(
     // or Asphalt approach before Clay/Gravel transition for Hybrid Practice
     const row = Math.floor(gridIndex / 2);
     const col = gridIndex % 2;
-    const backDist = 10 + row * 9.5;
+    const backDist = 10 + row * gridSpacing + (rallyStart ? col * 3 : 0);
     const firstDrive = mode === 'tutorial' && tutorialLesson === 'first_drive';
     const gridS =
       mode === 'tutorial' && tutorialLesson === 'pitting'
@@ -128,8 +136,8 @@ export function createInitialRaceRules(
           ? 2.2
           : 0
         : col === 0
-          ? -3.1
-          : 3.1;
+          ? (rallyStart ? -2.35 : -3.1)
+          : (rallyStart ? 2.35 : 3.1);
     const x = pt.x + pt.rx * latOffset;
     const z = pt.z + pt.rz * latOffset;
 
@@ -139,6 +147,7 @@ export function createInitialRaceRules(
       isPlayer: entry.isPlayer,
       carId: entry.carId,
       liveryId: entry.liveryId,
+      teamId: championshipGrid?.find((driver) => driver.racerId === entry.id)?.teamId,
       lap: 1,
       completedLaps: 0,
       nextCheckpoint: isHybridPractice ? 0 : 0,
@@ -192,7 +201,8 @@ export function createInitialRaceRules(
       racers,
       pitStopsByRacer: {},
       pitSpeedPenalizedThisVisit: {},
-      countdownTimer: mode === 'tutorial' || mode === 'free_run' ? 0.5 : 3.6,
+      countdownTimer: countdownDuration,
+      countdownDuration,
       countdownLights: mode === 'tutorial' || mode === 'free_run' ? 1 : 0,
       jumpStartChecked: false,
       raceElapsedMs: 0,
@@ -315,8 +325,9 @@ export function stepRaceRules(
   // Countdown progression
   if (rules.countdownLights >= 0) {
     rules.countdownTimer -= dt;
-    const elapsedLights = Math.max(0, 3.6 - rules.countdownTimer);
-    rules.countdownLights = Math.min(5, Math.floor(elapsedLights / 0.62) + 1);
+    const duration = rules.countdownDuration ?? 3.6;
+    const elapsedLights = Math.max(0, duration - rules.countdownTimer);
+    rules.countdownLights = Math.min(5, Math.floor(elapsedLights / (duration * 0.172)) + 1);
 
     const player = rules.racers.find((r) => r.isPlayer);
     if (
@@ -728,6 +739,8 @@ export function buildRaceSummary(
       name: r.name,
       isPlayer: r.isPlayer,
       carName: getCarById(r.carId).name,
+      liveryId: r.liveryId,
+      teamId: r.teamId,
       position: 1,
       finished: r.finished,
       classified: r.finished && r.completedLaps >= minimumLaps,

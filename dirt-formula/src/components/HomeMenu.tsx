@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { getCarById } from '../data/cars';
 import { DriverProfile } from './DriverProfile';
-import { nextChampionshipEvent } from '../sim/championship';
+import { activeSeasons, isCarCommitted, nextChampionshipEvent } from '../sim/championship';
 import { getTrackById, TRACKS } from '../data/tracks';
 import { RaceMode, SaveData, TutorialLesson } from '../types/game';
 import { useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
@@ -33,7 +33,7 @@ interface HomeMenuProps {
   onDismissSaveNotice?: () => void;
   onStartMode: (mode: RaceMode) => void;
   onQuickLaunchNow: () => void;
-  onContinueChampionship: () => void;
+  onContinueChampionship: (carId: string) => void;
   onStartPractice: (lesson: TutorialLesson) => void;
   onOpenGarage: () => void;
   onOpenRewards: () => void;
@@ -75,8 +75,12 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
   const selectedCar = getCarById(save.selectedCarId);
   const lastSetup = save.lastRaceSetup;
   const lastTrack = getTrackById(lastSetup.trackId);
-  const lastCar = getCarById(lastSetup.carId);
-  const nextChampionship = save.activeChampionship && nextChampionshipEvent(save.activeChampionship);
+  const lastCar = getCarById([lastSetup.carId, save.selectedCarId, ...save.ownedCarIds]
+    .find((id) => save.ownedCarIds.includes(id) && !isCarCommitted(save, id)) ?? lastSetup.carId);
+  const championships = activeSeasons(save).flatMap((season) => {
+    const next = nextChampionshipEvent(season);
+    return next ? [next] : [];
+  });
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4 md:p-8 safe-area-inset bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-[#0B0F14]/25 overflow-y-auto touch-pan-y">
@@ -243,20 +247,20 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               Event Setup
             </button>
           </div>
-          {nextChampionship && (
-            <button
+          {championships.map((nextChampionship) => (
+            <button key={nextChampionship.carId}
               type="button"
               onClick={() => {
-                onContinueChampionship();
+                onContinueChampionship(nextChampionship.carId);
               }}
               className="mt-2.5 w-full flex items-center justify-between px-3.5 py-2 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-200 text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               <span>
-                Resume Championship · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
+                Resume {nextChampionship.seasonYear ?? 2026} season · {getCarById(nextChampionship.carId).code} · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
               </span>
               <Play className="w-3.5 h-3.5 text-sky-400" />
             </button>
-          )}
+          ))}
         </div>
 
         {/* Mode & Paddock Actions */}
@@ -376,7 +380,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
             </h3>
             <p className="mt-2 text-sm text-slate-300 leading-relaxed">
               1. Tap the <strong>Share</strong> button in Safari.<br />
-              2. Select <strong>Add to Home Screen</strong> for fullscreen offline play.
+              2. Select <strong>Add to Home Screen</strong> and turn on <strong>Open as Web App</strong> if shown.
             </p>
             <button
               type="button"

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import { addGroundedBarriers, addPitDressing } from './safetyBarriers';
+import { getVenueRules } from '../data/venueRules';
 import { disposeResources } from './disposeResources';
 import { addVenuePaddock, addVenueHorizon } from './venueScenery';
 import { getVenueDesign } from '../data/venueDesign';
 import { getSponsorsForVenue } from '../data/sponsors';
 import {
-  BARRIER_HALF_DEPTH,
-  BARRIER_INNER_OFFSET,
   CompiledTrack,
   getInterpolatedTrackPoint,
   getPitPointAtP,
@@ -39,7 +39,8 @@ export function buildTrackScene(
   track: CompiledTrack,
   textures: ProceduralTextureSet,
   isSoftwareGl: boolean,
-  light: SessionLight = 'venue'
+  light: SessionLight = 'venue',
+  seasonYear?: number
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -472,14 +473,22 @@ export function buildTrackScene(
   disposables.push(pitGeo, pitMat);
 
   // Pit wall separating pit straight from main track (p in [0.18..0.82])
-  const pitWallGeo = new THREE.BoxGeometry(0.45, 0.92, 5.2);
+  const pitWallGeo = new THREE.BoxGeometry(0.5, 1, 1);
   const pitWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.3 });
   disposables.push(pitWallGeo, pitWallMat);
-  for (let p = 0.19; p <= 0.81; p += 0.025) {
-    const pt = getPitPointAtP(track, p);
+  for (let p = 0.18; p < 0.82; p += 0.0125) {
+    const a = getPitPointAtP(track, p);
+    const b = getPitPointAtP(track, Math.min(p + 0.0125, 0.82));
+    const ax = a.x - a.rx * 4.35, az = a.z - a.rz * 4.35;
+    const bx = b.x - b.rx * 4.35, bz = b.z - b.rz * 4.35;
+    const x = (ax + bx) / 2, z = (az + bz) / 2;
+    const baseline = (a.y + b.y) / 2;
+    const foot = Math.min(baseline, terrainHeightAt(track, x, z)) - 0.13;
+    const top = baseline + 0.92;
     const wall = new THREE.Mesh(pitWallGeo, pitWallMat);
-    wall.position.set(pt.x - pt.rx * 4.35, pt.y + 0.46, pt.z - pt.rz * 4.35);
-    wall.rotation.y = Math.atan2(pt.tx, pt.tz);
+    wall.position.set(x, (top + foot) / 2, z);
+    wall.rotation.y = Math.atan2(bx - ax, bz - az);
+    wall.scale.set(1, top - foot, Math.hypot(bx - ax, bz - az) + 0.12);
     group.add(wall);
   }
 
@@ -620,9 +629,10 @@ export function buildTrackScene(
     pitCrew.push(mech);
   }
   group.add(pitBoxGroup);
+  addPitDressing(group, pitBoxGroup, getVenueRules(track.spec.id).access === 'closed');
 
   // Prepare venue sponsor textures early so gantry & trackside signage can share them
-  const venueSponsors = getSponsorsForVenue(track.spec.id);
+  const venueSponsors = getSponsorsForVenue(track.spec.id, seasonYear);
   const sponsorTexPool = venueSponsors.map((entry) => {
     const t = createSponsorBillboardTexture(entry);
     disposables.push(t);
@@ -631,6 +641,7 @@ export function buildTrackScene(
 
   // 7. Start/Finish Gantry & Checkered Line & 5 Animated Start Lights (spans track + pit lane cleanly!)
   const startPt = samples[0];
+  const startStyle = getVenueRules(track.spec.id).start;
   const gantryGroup = new THREE.Group();
   gantryGroup.position.set(startPt.x, startPt.y, startPt.z);
   gantryGroup.rotation.y = Math.atan2(startPt.tx, startPt.tz);
@@ -668,6 +679,19 @@ export function buildTrackScene(
   gantryFaceBack.position.set(0, 7.0, 0.64);
   gantryGroup.add(pillarL, pillarR, crossBeam, banner, gantryFaceFront, gantryFaceBack);
   disposables.push(gantrySponsorMat);
+  if (startStyle !== 'gantry') {
+    const postHeight = startStyle === 'tower' ? 4.9 : 3.05;
+    for (const post of [pillarL, pillarR]) {
+      post.scale.y = postHeight / 7.6;
+      post.position.y = postHeight / 2;
+    }
+    crossBeam.visible = false;
+    banner.visible = false;
+    for (const [index, face] of [gantryFaceFront, gantryFaceBack].entries()) {
+      face.scale.set(0.32, 0.58, 1);
+      face.position.set(index ? gantryRightX + 0.25 : gantryLeftX - 0.25, postHeight - 0.42, face.position.z);
+    }
+  }
 
   const startStrip = new THREE.Mesh(
     new THREE.PlaneGeometry(startPt.width * 0.96, 2.4),
@@ -686,7 +710,9 @@ export function buildTrackScene(
       roughness: 0.2,
     });
     const pod = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), podMat);
-    pod.position.set(2.4 - i * 1.2, 5.75, -0.58);
+    if (startStyle === 'tower') pod.position.set(gantryLeftX - 0.3, 1.1 + i * 0.54, -0.62);
+    else if (startStyle === 'marshal') pod.position.set(gantryLeftX - 1.15 + i * 0.38, 2.2, -0.62);
+    else pod.position.set(2.4 - i * 1.2, 5.75, -0.58);
     gantryGroup.add(pod);
     startLights.push(pod);
   }
@@ -819,54 +845,11 @@ export function buildTrackScene(
   }
   disposables.push(stakeGeo, stakeMat);
 
-  // 9. Continuous Instanced Safety Barriers aligned 1:1 with physics BARRIER_INNER_OFFSET (respecting pit corridor!)
-  const barrierGeo = new THREE.BoxGeometry(BARRIER_HALF_DEPTH * 2, 0.9, 5.2);
-  const barrierMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.48, metalness: 0.55 });
-  const barrierRailGeo = new THREE.BoxGeometry(BARRIER_HALF_DEPTH * 2 + 0.06, 0.16, 5.2);
-  const barrierRailMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    emissive: isNight ? 0xf59e0b : 0x000000,
-    emissiveIntensity: isNight ? 0.35 : 0,
-    roughness: 0.38,
-  });
-  const barrierTransforms: THREE.Matrix4[] = [];
-  const railTransforms: THREE.Matrix4[] = [];
-
-  for (let i = 0; i < n; i += 2) {
-    const s = samples[i];
-    for (const side of [-1, 1]) {
-      if (side === 1 && isPitOpeningOnRightSide(track, s.s)) continue;
-      const offset = s.width * 0.5 + BARRIER_INNER_OFFSET + BARRIER_HALF_DEPTH;
-      const bx = s.x + s.rx * side * offset;
-      const bz = s.z + s.rz * side * offset;
-      if (!isClearOfPit(bx, bz, 5.4)) continue;
-      const yaw = Math.atan2(s.tx, s.tz);
-      dummy.position.set(bx, s.y + 0.45, bz);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      barrierTransforms.push(dummy.matrix.clone());
-
-      dummy.position.set(bx, s.y + 0.94, bz);
-      dummy.updateMatrix();
-      railTransforms.push(dummy.matrix.clone());
-    }
-  }
-  if (barrierTransforms.length > 0) {
-    const barriers = new THREE.InstancedMesh(barrierGeo, barrierMat, barrierTransforms.length);
-    const rails = new THREE.InstancedMesh(barrierRailGeo, barrierRailMat, railTransforms.length);
-    barrierTransforms.forEach((m, idx) => barriers.setMatrixAt(idx, m));
-    railTransforms.forEach((m, idx) => rails.setMatrixAt(idx, m));
-    barriers.instanceMatrix.needsUpdate = true;
-    rails.instanceMatrix.needsUpdate = true;
-    barriers.computeBoundingSphere();
-    rails.computeBoundingSphere();
-    group.add(barriers, rails);
-  }
-  disposables.push(barrierGeo, barrierMat, barrierRailGeo, barrierRailMat);
+  // 9. The rail follows the same edge as the collision boundary.
+  addGroundedBarriers(group, track, startStyle === 'marshal', venue.trim);
 
   // 10. Official Cruze Games Storefront Sponsor Billboards (facing approaching drivers + double-sided!)
-  const billboardSpots = [0.06, 0.22, 0.38, 0.54, 0.68, 0.82, 0.94];
+  const billboardSpots = [0.06, 0.13, 0.22, 0.30, 0.38, 0.46, 0.54, 0.60, 0.68, 0.75, 0.82, 0.89, 0.94];
   billboardSpots.forEach((frac, idx) => {
     const s = getInterpolatedTrackPoint(track, frac);
     const tex = sponsorTexPool[idx % sponsorTexPool.length];
@@ -1387,6 +1370,7 @@ export function buildTrackScene(
       }
     },
     dispose: () => {
+      group.userData.disposed = true;
       disposeResources(group, disposables);
     },
   };

@@ -13,8 +13,7 @@ export function usePWAInstall() {
 
   useEffect(() => {
     const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      isInstalledDisplay();
     setIsInstalled(standalone);
 
     const ua = window.navigator.userAgent.toLowerCase();
@@ -145,6 +144,11 @@ export function useIsPortrait(): boolean {
   return portrait;
 }
 
+export function isInstalledDisplay(): boolean {
+  return window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
 export function canRequestFullscreen(): boolean {
   return Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
 }
@@ -152,11 +156,11 @@ export function canRequestFullscreen(): boolean {
 export type FullscreenStatus = 'landscape' | 'fullscreen' | 'unavailable';
 
 export async function requestLandscapeFullscreen(): Promise<FullscreenStatus> {
-  const standalone = window.matchMedia('(display-mode: standalone)').matches;
+  const standalone = isInstalledDisplay();
   if (!document.fullscreenElement && !standalone) {
     if (!canRequestFullscreen()) return 'unavailable';
     try {
-      await document.documentElement.requestFullscreen();
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     } catch {
       return 'unavailable';
     }

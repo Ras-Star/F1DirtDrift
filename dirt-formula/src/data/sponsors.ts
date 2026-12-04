@@ -152,6 +152,32 @@ export const CRUZE_SPONSOR_CATALOG: SponsorEntry[] = [
   },
 ];
 
+const SYSTEMS_SPONSORS: SponsorEntry[] = [
+  { id: 'cruze-cloud', title: 'CRUZE CLOUD', tagline: 'Managed Hosting & Cloud Solutions', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#38bdf8', secondaryColor: '#6366f1', bgColor: '#0a162d', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-mobile', title: 'CRUZE MOBILE', tagline: 'Cross-Platform Apps & Offline Design', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#2dd4bf', secondaryColor: '#14b8a6', bgColor: '#0a2226', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-automation', title: 'CRUZE AUTOMATION', tagline: 'Intelligent Systems & Workflows', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#c084fc', secondaryColor: '#7c3aed', bgColor: '#201435', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-data', title: 'CRUZE DATA & AI', tagline: 'Data Platforms & Predictive Analytics', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#f5be54', secondaryColor: '#f97316', bgColor: '#24180e', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-sacco', title: 'CRUZE SACCO SYSTEM', tagline: 'Membership, Savings & Loans', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#6ee7b7', secondaryColor: '#10b981', bgColor: '#08251d', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-schools', title: 'CRUZE SCHOOL SYSTEM', tagline: 'Enrolment, Fees, Results & Timetables', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#a5b4fc', secondaryColor: '#6366f1', bgColor: '#15193a', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-clinics', title: 'CRUZE CLINIC SYSTEM', tagline: 'Patient Records, Appointments & Billing', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#7dd3fc', secondaryColor: '#06b6d4', bgColor: '#0c2331', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+  { id: 'cruze-software', title: 'CRUZE SOFTWARE', tagline: 'Custom Applications & Integrations', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#7dd3fc', secondaryColor: '#0ea5e9', bgColor: '#101d30', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
+];
+
+const FEATURED_ROSTER: Record<string, string> = {
+  lake_victoria: 'cruze-cloud', rift_valley: 'hill-cruze', dune_basin: 'py-champ', kalahari_flats: 'word-safari',
+  kilimanjaro_pass: 'history-quest', atlantic_coast: 'cruze-mobile', nordic_timber: 'cruze-automation',
+  serengeti_circuit: 'cruze-data', ngong_ridge: 'junior-code-quest', maputo_harbor: 'street-hustle',
+};
+
+const SPONSORS = new Map([...CRUZE_SPONSOR_CATALOG, ...SYSTEMS_SPONSORS].map((sponsor) => [sponsor.id, sponsor]));
+
+export function getWeekendSponsor(trackId: string, seasonYear = 2026): SponsorEntry {
+  const rotation = [...new Set([...Object.values(FEATURED_ROSTER), ...SPONSORS.keys()])];
+  const start = Math.max(0, rotation.indexOf(FEATURED_ROSTER[trackId]));
+  const index = ((start + (seasonYear - 2026) * 4) % rotation.length + rotation.length) % rotation.length;
+  return SPONSORS.get(rotation[index]) ?? CRUZE_SPONSOR_CATALOG[0];
+}
+
 /**
  * Per-venue billboard & barrier sponsor rotation (editable in one place).
  */
@@ -230,9 +256,12 @@ export const VENUE_SPONSOR_ROTATIONS: Record<string, string[]> = {
   ],
 };
 
-export function getSponsorsForVenue(trackId: string): SponsorEntry[] {
-  const ids = VENUE_SPONSOR_ROTATIONS[trackId] ?? VENUE_SPONSOR_ROTATIONS.lake_victoria;
-  return ids
-    .map((id) => CRUZE_SPONSOR_CATALOG.find((s) => s.id === id))
-    .filter((s): s is SponsorEntry => Boolean(s));
+export function getSponsorsForVenue(trackId: string, seasonYear?: number): SponsorEntry[] {
+  const rotation = VENUE_SPONSOR_ROTATIONS[trackId] ?? VENUE_SPONSOR_ROTATIONS.lake_victoria;
+  const featured = getWeekendSponsor(trackId, seasonYear);
+  const ids = new Set([featured.id, ...rotation, 'cruze-software', 'cruze-data']);
+  return [...ids].flatMap((id) => {
+    const sponsor = SPONSORS.get(id);
+    return sponsor ? [sponsor] : [];
+  });
 }

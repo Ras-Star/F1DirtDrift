@@ -1,10 +1,21 @@
 import { AI_RIVAL_PROFILES, getLiveryById } from '../data/cars';
-import type { ChampionshipFormat, ChampionshipStanding, ChampionshipState, RaceResultSummary, WorldRaceDistance } from '../types/game';
+import type { ChampionshipFormat, ChampionshipStanding, ChampionshipState, EnduranceDistance, RaceResultSummary, SaveData, WorldRaceDistance } from '../types/game';
 
-export const WORLD_RACE_DISTANCE_KM: Record<WorldRaceDistance, number> = { quarter: 76.25, half: 152.5, full: 305 };
+export const WORLD_RACE_DISTANCE_KM: Record<EnduranceDistance, number> = { quarter: 76.25, half: 152.5, full: 305 };
+export const WORLD_RACE_LAPS = { sprint: 6, short: 12, standard: 24, long: 40 } as const;
 
 export function worldRaceLaps(lapLengthMeters: number, distance: WorldRaceDistance): number {
-  return Math.floor(WORLD_RACE_DISTANCE_KM[distance] * 1000 / lapLengthMeters) + 1;
+  if (distance in WORLD_RACE_LAPS) return WORLD_RACE_LAPS[distance as keyof typeof WORLD_RACE_LAPS];
+  return Math.floor(WORLD_RACE_DISTANCE_KM[distance as EnduranceDistance] * 1000 / lapLengthMeters) + 1;
+}
+
+export function activeSeasons(save: Pick<SaveData, 'activeChampionship' | 'parkedChampionships'>): ChampionshipState[] {
+  const seasons = [save.activeChampionship, ...(save.parkedChampionships ?? [])];
+  return seasons.filter((season): season is ChampionshipState => Boolean(season?.active && nextChampionshipEvent(season)));
+}
+
+export function isCarCommitted(save: Pick<SaveData, 'activeChampionship' | 'parkedChampionships'>, carId: string): boolean {
+  return activeSeasons(save).some((season) => season.carId === carId);
 }
 
 const PARTNERS = [

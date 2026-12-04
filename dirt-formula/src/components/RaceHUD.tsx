@@ -15,6 +15,8 @@ import {
 import { COMPOUND_SPECS } from '../data/cars';
 import { RaceTelemetry } from './RaceTelemetry';
 import { TouchShifterSelector } from './TouchShifterSelector';
+import { Headphones } from 'lucide-react';
+import type { TeamSession } from '../types/game';
 import { MobileShiftRail } from './MobileShiftRail';
 import { formatRaceTime as formatLapTime } from '../sim/raceTiming';
 import { RaceTimingTower } from './RaceTimingTower';
@@ -40,6 +42,9 @@ import {
 interface RaceHUDProps {
   hud: RaceHudSnapshot;
   mode: RaceMode;
+  teamSession?: TeamSession;
+  completedRaces: number;
+  onTeamRadio: () => void;
   trackId: string;
   settings: GameSettings;
   liveTiltSteer: number;
@@ -111,6 +116,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onTouchInput,
   onToggleDrivingMode,
   onCyclePaceMode,
+  onTeamRadio,
+  teamSession,
+  completedRaces,
   onHorn,
   onToggleIndicator,
   onShiftGear,
@@ -297,7 +305,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   {hud.practiceTelemetry?.active
                     ? 'SECTOR RUN'
                     : mode === 'time_trial' || mode === 'free_run'
-                      ? 'LAP TIME'
+                      ? teamSession === 'qualifying' ? 'QUALIFYING' : teamSession === 'practice' ? 'PRACTICE' : 'LAP TIME'
                       : `LAP ${hud.lap}/${hud.totalLaps}`}
                 </span>
                 <span
@@ -316,6 +324,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     : hud.currentLapMs
                 )}
               </div>
+              {hud.sessionRemainingMs !== undefined && <span className="font-mono-num text-xs text-amber-200">{formatLapTime(hud.sessionRemainingMs)} left</span>}
               {hud.bestLapMs !== null && !hud.practiceTelemetry?.active && (
                 <div className="font-mono-num text-[10px] md:text-[11px] text-sky-400">
                   <span className="block">BEST {formatLapTime(hud.bestLapMs)}</span>
@@ -465,6 +474,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
       <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
+        {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">DRC · LOCAL YELLOW · SLOW DOWN</div>}
         {hud.phase === 'countdown' && hud.countdownLights >= 0 && (
           <div className="px-5 py-3 rounded-lg bg-[#0B0F14]/95 border border-slate-700 flex flex-col items-center gap-2">
             <div className="flex items-center gap-3">
@@ -480,7 +490,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               ))}
             </div>
             <div className="font-display text-xs uppercase tracking-widest text-slate-300">
-              Hold Brakes · Watch The Lights
+              {hud.startCue ?? 'Hold brakes · Watch the lights'}
             </div>
           </div>
         )}
@@ -543,6 +553,14 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               `SWITCH TO ${hud.suggestedMode?.toUpperCase()} [${modeKeyLabel}]`}
           </button>
         )}
+
+        {teamSession && hud.phase === 'racing' && <button type="button" onClick={onFinishTimeTrialEarly}
+          className="pointer-events-auto rounded border border-sky-300/45 bg-slate-950/90 px-2 py-1.5 text-xs font-bold text-sky-100">
+          {teamSession === 'qualifying' ? 'Finish qualifying' : 'End practice'}
+        </button>}
+        {hud.radio && hud.phase === 'racing' && <div role="status" className="w-full rounded-lg border border-sky-400/50 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow">
+          <strong className="mr-1.5 text-sky-300">{hud.radio.source === 'Stewards' ? 'Dirt Racing Commission' : hud.radio.source}</strong>{hud.radio.text}
+        </div>}
 
         {hud.wrongWay && (
           <div className="px-4 py-2 rounded bg-rose-600 text-white font-display font-bold uppercase tracking-wider text-sm flex items-center gap-2">
@@ -613,10 +631,19 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
           <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${touchControls ? sizeScale : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
+              {hud.phase === 'racing' && <button type="button" onClick={onTeamRadio} title={completedRaces < 3 ? 'More radio topics unlock after three races' : 'Ask for your next engineer update'}
+                className="flex min-h-9 items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
+                <Headphones size={14} /> Team talk
+              </button>}
               {mode !== 'time_trial' && (
                 <button
                   type="button"
-                  onClick={() => onRequestPit(selectedCompound)}
+                  onClick={() => {
+                    const target = !hud.pitRequested && hud.plannedStop && hud.lap >= hud.plannedStop.lap
+                      ? hud.plannedStop.compound : selectedCompound;
+                    setSelectedCompound(target);
+                    onRequestPit(target);
+                  }}
                   className={`flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] font-bold uppercase cursor-pointer min-h-[36px] ${
                     hud.pitRequested || hud.recommendedPitNow
                       ? 'bg-amber-500 border-amber-300 text-slate-950'
@@ -1369,7 +1396,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                       onClick={onFinishTimeTrialEarly}
                       className="w-full py-2 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs uppercase cursor-pointer"
                     >
-                      End Time Trial &amp; Save
+                      {teamSession ? (teamSession === 'qualifying' ? 'Finish qualifying' : 'End practice') : 'End time trial & save'}
                     </button>
                   )}
                   {mode === 'free_run' && (

@@ -1,6 +1,9 @@
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createChampionshipGrid, nextChampionshipEvent, scoreChampionshipRound, worldRaceLaps } from './sim/championship';
+import { activeSeasons, isCarCommitted, createChampionshipGrid, nextChampionshipEvent, scoreChampionshipRound, worldRaceLaps } from './sim/championship';
 import { getTrackById, TRACKS } from './data/tracks';
+import { TeamWeekendView } from './components/TeamWeekendView';
+import { getTeamWeekend, qualifyingOrder, seasonCalendar } from './sim/weekend';
+import { getVenueRules } from './data/venueRules';
 import { PodiumCeremony } from './components/PodiumCeremony';
 import { soundEngine } from './audio/soundEngine';
 import { GarageShopView } from './components/GarageShopView';
@@ -11,7 +14,7 @@ import { RaceSetupModal } from './components/RaceSetupModal';
 import { ResultsModal } from './components/ResultsModal';
 import { RotateDeviceGuard } from './components/RotateDeviceGuard';
 import { SettingsTutorialModal } from './components/SettingsTutorialModal';
-import { canRequestFullscreen, isTouchPrimaryDevice, requestLandscapeFullscreen, useIsPortrait } from './pwa/usePWA';
+import { canRequestFullscreen, isInstalledDisplay, isTouchPrimaryDevice, requestLandscapeFullscreen, useIsPortrait } from './pwa/usePWA';
 import { useTiltControls } from './pwa/useTiltControls';
 import {
   applyRaceRewardToSave,
@@ -37,6 +40,8 @@ import type { ControlInput } from './sim/physics';
 import {
   CameraMode,
   ChampionshipFormat,
+  ChampionshipStanding,
+  ChassisSetup,
   ChampionshipState,
   Difficulty,
   GameScreen,
@@ -47,6 +52,8 @@ import {
   RaceResultSummary,
   SaveData,
   SessionLight,
+  TeamSession,
+  TeamWeekend,
   SteeringWheelType,
   TutorialLesson,
   TyreCompound,
@@ -58,6 +65,16 @@ import {
 const GoogleDriveSyncModal = lazy(() =>
   import('./components/GoogleDriveSyncModal').then((module) => ({ default: module.GoogleDriveSyncModal }))
 );
+
+function weekendDetails(season: ChampionshipState) {
+  const track = getTrackById(season.trackIds[season.roundIndex]);
+  const length = compileTrack(track).totalLength;
+  const laps = season.format === 'world' && season.distance ? worldRaceLaps(length, season.distance) : season.laps ?? 2;
+  const round = season.roundIndex;
+  const weather = round === 0 ? season.opener?.weather ?? 'clear' : round === 1 ? 'rain' : round >= 3 ? 'auto' : 'clear';
+  const light: SessionLight = round === 0 ? season.opener?.light ?? 'venue' : round % 3 === 2 ? 'cycle' : 'venue';
+  return { track, length, laps, weather, light };
+}
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -79,6 +96,8 @@ export default function App() {
   const [setupMode, setSetupMode] = useState<RaceMode>('quick_race');
   const [hud, setHud] = useState<RaceHudSnapshot | null>(null);
   const [lastConfig, setLastConfig] = useState<EngineRaceLaunchConfig | null>(null);
+  const lastConfigRef = useRef<EngineRaceLaunchConfig | null>(null);
+  const [entryNotice, setEntryNotice] = useState('');
   const [results, setResults] = useState<RaceResultSummary | null>(null);
   const [giftCarIds, setGiftCarIds] = useState<string[]>([]);
   const [championship, setChampionship] = useState<ChampionshipState | null>(
@@ -96,7 +115,7 @@ export default function App() {
     const status = await requestLandscapeFullscreen();
     setFullscreenNotice(status === 'landscape' ? 'Landscape fullscreen is on.' : status === 'fullscreen'
       ? 'Rotate your device manually if needed.'
-      : 'Fullscreen isn’t available in this browser. Turn your device sideways to continue.');
+      : 'Install or Add to Home Screen to play without your browser toolbar.');
   }, []);
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -222,6 +241,7 @@ export default function App() {
       screen === 'intro' ||
       screen === 'home' ||
       screen === 'setup' ||
+      screen === 'weekend' ||
       screen === 'garage' ||
       screen === 'shop' ||
       screen === 'rewards' ||
@@ -242,6 +262,19 @@ export default function App() {
   const handleRaceComplete = useCallback(
     (summary: RaceResultSummary) => {
       const champ = championshipRef.current;
+      const session = lastConfigRef.current?.teamSession;
+      if (session && champ?.weekend) {
+        const recorded = session === 'practice' ? 'practiceBestMs' : 'qualifyingBestMs';
+        const best = summary.bestLapMs !== null && (session === 'practice' || summary.penaltySeconds === 0)
+          ? Math.min(champ.weekend[recorded] ?? Infinity, summary.bestLapMs) : champ.weekend[recorded];
+        const next = { ...champ, weekend: { ...champ.weekend, [recorded]: best } };
+        championshipRef.current = next;
+        setChampionship(next);
+        updateSave((prev) => saveActiveChampionship(prev, next));
+        engineRef.current?.enterMenuFlyover(champ.carId, getEquippedForCar(saveRef.current, champ.carId).liveryId);
+        setScreen('weekend');
+        return;
+      }
       let nextChampState: ChampionshipState | null = null;
       if (summary.mode === 'championship' && champ?.active) {
         nextChampState = scoreChampionshipRound(champ, summary);
@@ -319,7 +352,7 @@ export default function App() {
 
     // ?autostart=1 launches straight into Lake Victoria Quick Race for rapid play/testing
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
+    if (params.get('autostart') === '1' && !isCarCommitted(saveRef.current, saveRef.current.selectedCarId)) {
       const currentSave = saveRef.current;
       activeCarIdRef.current = currentSave.selectedCarId;
       const perCarCam = getCameraForCar(currentSave, currentSave.selectedCarId);
@@ -342,6 +375,7 @@ export default function App() {
         previousBestLapMs: currentSave.bestLapsByTrack[TRACKS[0].id]?.bestLapMs ?? null,
         skipIntro: true,
       };
+      lastConfigRef.current = cfg;
       setLastConfig(cfg);
       setScreen('race');
       engine.startRace(cfg);
@@ -381,23 +415,42 @@ export default function App() {
       keepChamp?: boolean;
       championshipFormat?: ChampionshipFormat;
       championshipDistance?: WorldRaceDistance;
+      seasonYear?: number;
+      teamSession?: TeamSession;
+      teamGrid?: ChampionshipStanding[];
+      strategy?: TeamWeekend;
+      chassisSetup?: ChassisSetup;
     }) => {
       unlockAudioOnce();
       soundEngine.stopIntroMusic();
       setFullscreenNotice('');
-      if (isTouchPrimaryDevice() && !isPortrait && !document.fullscreenElement) void requestLandscapeFullscreen();
+      if (isTouchPrimaryDevice() && !isPortrait && !document.fullscreenElement && canRequestFullscreen()) void enableFullscreen();
 
       const currentSave = saveRef.current;
+      const competitiveEntry = opts.mode === 'quick_race' || (opts.mode === 'championship' && !opts.keepChamp);
+      if (competitiveEntry && isCarCommitted(currentSave, opts.carId)) {
+        setEntryNotice('That car is entered in a championship. Finish its season or choose a different car.');
+        setSetupMode(opts.mode);
+        setScreen('setup');
+        return;
+      }
+      if (opts.mode === 'free_run' && getVenueRules(opts.trackId).access !== 'test') {
+        setEntryNotice('This circuit is closed to public free driving. Choose a test venue or enter an organized session.');
+        setSetupMode('free_run');
+        setScreen('setup');
+        return;
+      }
+      setEntryNotice('');
       const resolvedAssist = opts.modeAssist ?? currentSave.settings.assists.modeAssist;
       const resolvedCompound =
         opts.startingCompound ?? currentSave.lastRaceSetup.startingCompound ?? 'hybrid_medium';
 
-      let nextChampForSave: ChampionshipState | null | undefined = undefined;
       if (opts.mode === 'championship' && !opts.keepChamp) {
         const freshChamp: ChampionshipState = {
           active: true,
           roundIndex: 0,
-          trackIds: TRACKS.map((t) => t.id),
+          trackIds: seasonCalendar(opts.seasonYear ?? 2026).map((event) => event.trackId),
+          seasonYear: opts.seasonYear ?? 2026,
           difficulty: opts.difficulty,
           carId: opts.carId,
           format: opts.championshipFormat ?? 'world',
@@ -410,10 +463,15 @@ export default function App() {
             liveryId: getEquippedForCar(currentSave, opts.carId).liveryId,
           }),
         };
+        freshChamp.weekend = {
+          ...getTeamWeekend(freshChamp, opts.laps, opts.weather), chassisSetup: opts.chassisSetup,
+        };
         championshipRef.current = freshChamp;
         setChampionship(freshChamp);
-        nextChampForSave = freshChamp;
-      } else if (opts.mode !== 'championship') {
+        updateSave((prev) => saveActiveChampionship(prev, freshChamp));
+        setScreen('weekend');
+        return;
+      } else if (opts.mode !== 'championship' && !opts.teamSession) {
         setChampionship(null);
       }
 
@@ -446,7 +504,7 @@ export default function App() {
             },
           };
         }
-        if (opts.mode !== 'tutorial') {
+        if (opts.mode !== 'tutorial' && !opts.teamSession) {
           next = {
             ...updateLastRaceSetup(next, {
               trackId: opts.trackId,
@@ -458,12 +516,10 @@ export default function App() {
                 ? next.lastRaceSetup.laps : opts.laps,
               modeAssist: resolvedAssist,
               startingCompound: resolvedCompound,
+              chassisSetup: opts.chassisSetup,
             }),
             selectedCarId: opts.carId,
           };
-        }
-        if (nextChampForSave !== undefined) {
-          next = saveActiveChampionship(next, nextChampForSave);
         }
         return next;
       });
@@ -476,8 +532,13 @@ export default function App() {
         trackId: opts.trackId,
         carId: opts.carId,
         driverName: currentSave.driverName,
-        championshipGrid: opts.mode === 'championship' && championshipRef.current?.format === 'world'
-          ? championshipRef.current.standings : undefined,
+        championshipGrid: opts.teamGrid ?? (opts.mode === 'championship' && championshipRef.current?.format === 'world'
+          ? championshipRef.current.standings : undefined),
+        teamSession: opts.teamSession,
+        strategy: opts.strategy,
+        chassisSetup: opts.chassisSetup,
+        mediaFocus: opts.strategy?.mediaFocus,
+        seasonYear: opts.strategy ? championshipRef.current?.seasonYear : undefined,
         equipped: eq,
         laps: opts.laps,
         difficulty: opts.difficulty,
@@ -485,25 +546,25 @@ export default function App() {
         light: opts.light,
         startingCompound: resolvedCompound,
         modeAssist: resolvedAssist,
-        ghostFrames: opts.mode === 'time_trial' ? bestRec?.ghost : undefined,
-        previousBestLapMs: bestRec?.bestLapMs ?? null,
+        ghostFrames: opts.mode === 'time_trial' && !opts.teamSession ? bestRec?.ghost : undefined,
+        previousBestLapMs: opts.teamSession ? null : bestRec?.bestLapMs ?? null,
         tutorialLesson: opts.tutorialLesson,
         skipIntro: opts.skipIntro,
       };
+      lastConfigRef.current = cfg;
       setLastConfig(cfg);
       setResults(null);
       setScreen('race');
       engineRef.current?.startRace(cfg);
     },
-    [isPortrait, unlockAudioOnce, updateSave]
+    [enableFullscreen, isPortrait, unlockAudioOnce, updateSave]
   );
 
   const handleQuickRaceNow = useCallback(() => {
     const currentSave = saveRef.current;
     const last = currentSave.lastRaceSetup;
-    const carId = currentSave.ownedCarIds.includes(last.carId)
-      ? last.carId
-      : currentSave.selectedCarId;
+    const carId = [last.carId, currentSave.selectedCarId, ...currentSave.ownedCarIds]
+      .find((id) => currentSave.ownedCarIds.includes(id) && !isCarCommitted(currentSave, id)) ?? currentSave.selectedCarId;
     launchRace({
       mode: 'quick_race',
       trackId: last.trackId || TRACKS[0].id,
@@ -514,34 +575,49 @@ export default function App() {
       laps: last.laps,
       modeAssist: last.modeAssist,
       startingCompound: last.startingCompound,
+      chassisSetup: last.chassisSetup,
     });
   }, [launchRace]);
 
   const resumeChampionship = useCallback((state: ChampionshipState | null) => {
     const event = state && nextChampionshipEvent(state);
     if (!event) return;
+    const { laps, weather } = weekendDetails(event);
+    event.weekend = getTeamWeekend(event, laps, weather);
     championshipRef.current = event;
     setChampionship(event);
     updateSave((prev) => saveActiveChampionship(prev, event));
-    const round = event.roundIndex;
-    const trackId = event.trackIds[round];
-    const laps = event.format === 'world' && event.distance
-      ? worldRaceLaps(compileTrack(getTrackById(trackId)).totalLength, event.distance) : event.laps ?? 2;
-    launchRace({
-      mode: 'championship',
-      trackId,
-      carId: event.carId,
-      difficulty: event.difficulty,
-      weather: round === 0 ? event.opener?.weather ?? 'clear' : round === 1 ? 'rain' : round >= 3 ? 'auto' : 'clear',
-      light: round === 0 ? event.opener?.light ?? 'venue' : round % 3 === 2 ? 'cycle' : 'venue',
-      laps,
-      keepChamp: true,
-    });
-  }, [launchRace, updateSave]);
+    const eq = getEquippedForCar(saveRef.current, event.carId);
+    engineRef.current?.enterMenuFlyover(event.carId, eq.liveryId, eq);
+    setScreen('weekend');
+  }, [updateSave]);
 
-  const handleContinueChampionship = useCallback(() => {
-    resumeChampionship(saveRef.current.activeChampionship);
+  const handleContinueChampionship = useCallback((carId: string) => {
+    resumeChampionship(activeSeasons(saveRef.current).find((season) => season.carId === carId) ?? null);
   }, [resumeChampionship]);
+
+  const handleWeekendChange = useCallback((weekend: TeamWeekend) => {
+    const season = championshipRef.current;
+    if (!season) return;
+    const next = { ...season, weekend };
+    championshipRef.current = next;
+    setChampionship(next);
+    updateSave((prev) => saveActiveChampionship(prev, next));
+  }, [updateSave]);
+
+  const handleWeekendDrive = useCallback((teamSession?: TeamSession) => {
+    const season = championshipRef.current;
+    if (!season?.weekend) return;
+    const { track, length, laps, weather, light } = weekendDetails(season);
+    launchRace({
+      mode: teamSession ? 'time_trial' : 'championship',
+      trackId: track.id, carId: season.carId, difficulty: season.difficulty, weather, light,
+      laps: teamSession ? 99 : laps, teamSession, keepChamp: true,
+      startingCompound: season.weekend.startingCompound, strategy: season.weekend,
+      chassisSetup: season.weekend.chassisSetup, skipIntro: Boolean(teamSession),
+      teamGrid: teamSession ? undefined : qualifyingOrder(season, length, weather).map(({ driver }) => driver),
+    });
+  }, [launchRace]);
 
   const handleStartPractice = useCallback(
     (lesson: TutorialLesson) => {
@@ -572,6 +648,10 @@ export default function App() {
       modeAssist: lastConfig.modeAssist,
       startingCompound: lastConfig.startingCompound,
       tutorialLesson: lastConfig.tutorialLesson,
+      teamSession: lastConfig.teamSession,
+      teamGrid: lastConfig.championshipGrid,
+      strategy: lastConfig.strategy,
+      chassisSetup: lastConfig.chassisSetup,
       skipIntro: true,
       keepChamp: championship?.active,
     });
@@ -593,6 +673,7 @@ export default function App() {
         : lastConfig?.laps ?? last.laps,
       modeAssist: lastConfig?.modeAssist ?? last.modeAssist,
       startingCompound: lastConfig?.startingCompound ?? last.startingCompound,
+      chassisSetup: lastConfig?.chassisSetup,
     });
   }, [lastConfig, launchRace]);
 
@@ -629,7 +710,7 @@ export default function App() {
 
   // Predictable Escape key navigation from menus back to Home
   useEffect(() => {
-    if (screen !== 'setup' && screen !== 'garage' && screen !== 'shop' && screen !== 'settings' && screen !== 'rewards' && screen !== 'podium') {
+    if (screen !== 'weekend' && screen !== 'setup' && screen !== 'garage' && screen !== 'shop' && screen !== 'settings' && screen !== 'rewards' && screen !== 'podium') {
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -638,7 +719,7 @@ export default function App() {
       soundEngine.playMenuClick();
       if (screen === 'podium') {
         setScreen('results');
-      } else if (screen === 'garage' || screen === 'shop' || screen === 'rewards') {
+      } else if (screen === 'weekend' || screen === 'garage' || screen === 'shop' || screen === 'rewards') {
         returnToHome();
       } else {
         setScreen('home');
@@ -669,6 +750,7 @@ export default function App() {
             unlockAudioOnce();
             soundEngine.playMenuClick();
             soundEngine.startIntroMusic();
+            if (isTouchPrimaryDevice() && canRequestFullscreen() && !document.fullscreenElement) void enableFullscreen();
             setScreen('home');
           }}
           onQuickRace={handleQuickRaceNow}
@@ -698,6 +780,7 @@ export default function App() {
           onStartMode={(mode) => {
             unlockAudioOnce();
             soundEngine.playMenuClick();
+            setEntryNotice('');
             setSetupMode(mode);
             setScreen('setup');
           }}
@@ -727,6 +810,7 @@ export default function App() {
         <RaceSetupModal
           mode={setupMode}
           save={save}
+          entryNotice={entryNotice}
           onBack={() => setScreen('home')}
           onOpenGarage={openGarage}
           onUpdateSettings={(nextSettings) =>
@@ -790,6 +874,13 @@ export default function App() {
         />
       )}
 
+      {screen === 'weekend' && championship?.weekend && (() => {
+        const { laps, length, weather } = weekendDetails(championship);
+        return <TeamWeekendView season={championship} weekend={championship.weekend} laps={laps} weather={weather}
+          grid={qualifyingOrder(championship, length, weather)} onChange={handleWeekendChange}
+          onDrive={handleWeekendDrive} onRace={() => handleWeekendDrive()} onBack={returnToHome} />;
+      })()}
+
       {screen === 'settings' && (
         <SettingsTutorialModal
           settings={save.settings}
@@ -817,6 +908,8 @@ export default function App() {
         <RaceHUD
           hud={hud}
           mode={lastConfig.mode}
+          teamSession={lastConfig.teamSession}
+          completedRaces={save.totalRaces}
           trackId={lastConfig.trackId}
           settings={save.settings}
           liveTiltSteer={liveTiltSteer}
@@ -830,6 +923,7 @@ export default function App() {
           onTouchInput={handleTouchInput}
           onToggleDrivingMode={() => engineRef.current?.toggleDrivingMode()}
           onCyclePaceMode={() => engineRef.current?.cyclePaceMode()}
+          onTeamRadio={() => engineRef.current?.requestTeamRadio(save.totalRaces)}
           onHorn={(down) => engineRef.current?.setHornPressed(down)}
           onToggleIndicator={(dir) => engineRef.current?.toggleIndicator(dir)}
           onShiftGear={(delta) => engineRef.current?.shiftGear(delta)}
@@ -847,7 +941,7 @@ export default function App() {
           onFullscreen={isTouchPrimaryDevice() && canRequestFullscreen() ? enableFullscreen : undefined}
           fullscreenNotice={fullscreenNotice}
           onRestart={handleRestartRace}
-          onExitToMenu={returnToHome}
+          onExitToMenu={lastConfig.teamSession ? () => resumeChampionship(championshipRef.current) : returnToHome}
           onRequestPit={(compound: TyreCompound) =>
             engineRef.current?.requestPitStop(compound)
           }
@@ -939,6 +1033,12 @@ export default function App() {
       )}
 
       </div>
+      {screen === 'home' && !isPortrait && isTouchPrimaryDevice() && canRequestFullscreen() && !isInstalledDisplay() && !document.fullscreenElement && (
+        <button type="button" onClick={enableFullscreen}
+          className="absolute bottom-1 right-[max(8px,env(safe-area-inset-right))] z-30 rounded bg-slate-950/90 px-2 py-1 text-xs font-bold text-sky-100">
+          Enter fullscreen
+        </button>
+      )}
       {isPortrait && (
         <RotateDeviceGuard
           onForceLandscape={canRequestFullscreen() ? enableFullscreen : undefined}

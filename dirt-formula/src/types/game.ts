@@ -45,7 +45,8 @@ export type GameScreen =
   | 'race'
   | 'results'
   | 'rewards'
-  | 'podium';
+  | 'podium'
+  | 'weekend';
 
 export type RacePhase = 'intro_cam' | 'grid' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -264,6 +265,7 @@ export interface LastRaceSetup {
   laps: number;
   modeAssist: ModeAssistSetting;
   startingCompound: TyreCompound;
+  chassisSetup?: ChassisSetup;
 }
 
 export interface SaveData {
@@ -288,6 +290,7 @@ export interface SaveData {
   rewardedRaceIds: string[];
   lastRaceSetup: LastRaceSetup;
   activeChampionship: ChampionshipState | null;
+  parkedChampionships?: ChampionshipState[];
   settings: GameSettings;
 }
 
@@ -320,6 +323,7 @@ export interface RacerRaceState {
   isPlayer: boolean;
   carId: string;
   liveryId: string;
+  teamId?: string;
   lap: number; // 1-indexed current lap
   completedLaps: number;
   nextCheckpoint: number; // index in checkpointFractions
@@ -375,6 +379,10 @@ export interface LiveStanding {
 export interface RaceHudSnapshot {
   phase: RacePhase;
   countdownLights: number; // 0..5 red lights, -1 = lights out / go
+  startCue?: string;
+  sessionRemainingMs?: number;
+  radio?: RaceRadioMessage;
+  localYellow?: boolean;
   position: number;
   totalCars: number;
   standings: LiveStanding[];
@@ -415,6 +423,7 @@ export interface RaceHudSnapshot {
   partDamage: PartDamage;
   pitStatus: PitStatus;
   pitRequested: boolean;
+  plannedStop?: PitStrategyStop;
   pitTimer: number;
   pitServiceDuration: number;
   pitServiceCompound: TyreCompound | null;
@@ -467,6 +476,8 @@ export interface ClassificationRow {
   name: string;
   isPlayer: boolean;
   carName: string;
+  liveryId?: string;
+  teamId?: string;
   position: number;
   finished: boolean;
   lapsCompleted?: number;
@@ -498,11 +509,26 @@ export interface RaceResultSummary {
   creditsEarned: number;
   medalEarned: 'gold' | 'silver' | 'bronze' | null;
   classification: ClassificationRow[];
+  incidents?: RaceIncident[];
   penalties: PenaltyRecord[];
 }
 
 export type ChampionshipFormat = 'club' | 'world';
-export type WorldRaceDistance = 'quarter' | 'half' | 'full';
+export interface RaceRadioMessage {
+  source: 'Engineer' | 'Commentary' | 'Stewards';
+  text: string;
+}
+
+export interface RaceIncident {
+  lap: number;
+  timeMs: number;
+  s: number;
+  drivers: string[];
+  kind: 'contact' | 'impact' | 'spin';
+}
+
+export type EnduranceDistance = 'quarter' | 'half' | 'full';
+export type WorldRaceDistance = EnduranceDistance | 'sprint' | 'short' | 'standard' | 'long';
 
 export interface ChampionshipStanding {
   teamId?: string;
@@ -517,12 +543,39 @@ export interface ChampionshipStanding {
   finishes?: number[];
 }
 
+export interface SeasonDate {
+  trackId: string;
+  date: string;
+}
+
+export type ChassisSetup = 'balanced' | 'tarmac' | 'gravel';
+export type TeamSession = 'practice' | 'qualifying';
+export type MediaFocus = 'pace' | 'team' | 'conditions';
+
+export interface PitStrategyStop {
+  lap: number;
+  compound: TyreCompound;
+}
+
+export interface TeamWeekend {
+  roundIndex: number;
+  mediaFocus?: MediaFocus;
+  practiceBestMs: number | null;
+  qualifyingBestMs: number | null;
+  startingCompound: TyreCompound;
+  pace: PaceMode;
+  chassisSetup?: ChassisSetup;
+  stops: PitStrategyStop[];
+}
+
 export interface ChampionshipState {
   active: boolean;
   roundIndex: number;
   completedRounds?: number;
   format?: ChampionshipFormat;
   distance?: WorldRaceDistance;
+  seasonYear?: number;
+  weekend?: TeamWeekend;
   laps?: number;
   opener?: { weather: WeatherMode; light?: SessionLight };
   trackIds: string[];

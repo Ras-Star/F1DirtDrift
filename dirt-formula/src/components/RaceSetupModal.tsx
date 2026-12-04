@@ -2,11 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Flag, Lock, MapPin, Play, Sliders, Wrench } from 'lucide-react';
 import { CARS, COMPOUND_SPECS, computeEffectiveCarStats } from '../data/cars';
 import { getTrackById, TRACKS } from '../data/tracks';
-import { WORLD_RACE_DISTANCE_KM, worldRaceLaps } from '../sim/championship';
+import { WORLD_RACE_DISTANCE_KM, WORLD_RACE_LAPS, isCarCommitted, worldRaceLaps } from '../sim/championship';
+import { formatSeasonDate, SEASON_YEARS, seasonCalendar } from '../sim/weekend';
+import { getVenueRules } from '../data/venueRules';
+import { isTouchPrimaryDevice } from '../pwa/usePWA';
+import { applyChassisSetup } from '../sim/carSetup';
+import { ChassisSetupSelector } from './ChassisSetupSelector';
 import { compileTrack, getInterpolatedTrackPoint } from '../sim/trackMath';
 import { getEquippedForCar } from '../storage/saveSystem';
 import {
   ChampionshipFormat,
+  ChassisSetup,
   Difficulty,
   DrivetrainMode,
   GameSettings,
@@ -25,6 +31,7 @@ import {
 interface RaceSetupModalProps {
   mode: RaceMode;
   save: SaveData;
+  entryNotice?: string;
   onBack: () => void;
   onOpenGarage: () => void;
   onUpdateSettings: (next: GameSettings) => void;
@@ -38,6 +45,8 @@ interface RaceSetupModalProps {
     laps: number;
     championshipFormat?: ChampionshipFormat;
     championshipDistance?: WorldRaceDistance;
+    seasonYear?: number;
+    chassisSetup?: ChassisSetup;
     showGhost: boolean;
     modeAssist: ModeAssistSetting;
     startingCompound: TyreCompound;
@@ -74,14 +83,16 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   onOpenGarage,
   onUpdateSettings,
   onLaunch,
+  entryNotice,
 }) => {
-  const initialCarId = save.ownedCarIds.includes(save.lastRaceSetup.carId)
-    ? save.lastRaceSetup.carId
-    : save.selectedCarId;
+  const competing = mode === 'championship' || mode === 'quick_race';
+  const canEnter = (id: string) => save.ownedCarIds.includes(id) && (!competing || !isCarCommitted(save, id));
+  const initialCarId = [save.lastRaceSetup.carId, save.selectedCarId, ...save.ownedCarIds].find(canEnter) ?? save.selectedCarId;
+  const availableTracks = mode === 'free_run' ? TRACKS.filter((track) => getVenueRules(track.id).access === 'test') : TRACKS;
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [trackId, setTrackId] = useState(
-    mode === 'championship' ? TRACKS[0].id : save.lastRaceSetup.trackId || TRACKS[0].id
+    availableTracks.some((track) => track.id === save.lastRaceSetup.trackId) ? save.lastRaceSetup.trackId : availableTracks[0].id
   );
   const [carId, setCarId] = useState(initialCarId);
   const [difficulty, setDifficulty] = useState<Difficulty>(save.lastRaceSetup.difficulty);
@@ -90,7 +101,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   );
   const [light, setLight] = useState<SessionLight>(save.lastRaceSetup.light ?? 'venue');
   const [championshipFormat, setChampionshipFormat] = useState<ChampionshipFormat>('world');
-  const [championshipDistance, setChampionshipDistance] = useState<WorldRaceDistance>('quarter');
+  const [championshipDistance, setChampionshipDistance] = useState<WorldRaceDistance>('sprint');
+  const [seasonYear, setSeasonYear] = useState(SEASON_YEARS[0]);
+  const [chassisSetup, setChassisSetup] = useState<ChassisSetup>(save.lastRaceSetup.chassisSetup ?? 'balanced');
   const [laps, setLaps] = useState(save.lastRaceSetup.laps);
   const [showGhost, setShowGhost] = useState(save.settings.showGhost);
   const [modeAssist, setModeAssist] = useState<ModeAssistSetting>(
@@ -101,15 +114,16 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   );
   const [tutorialLesson, setTutorialLesson] = useState<TutorialLesson>('first_drive');
 
-  const activeTrackId = mode === 'championship' || mode === 'tutorial' ? TRACKS[0].id : trackId;
+  const calendar = useMemo(() => seasonCalendar(seasonYear), [seasonYear]);
+  const activeTrackId = mode === 'championship' ? calendar[0].trackId : mode === 'tutorial' ? TRACKS[0].id : trackId;
   const selectedTrack = getTrackById(activeTrackId);
   const worldSeason = mode === 'championship' && championshipFormat === 'world';
   const seasonLengths = useMemo(() => mode === 'championship'
     ? new Map(TRACKS.map((track) => [track.id, compileTrack(track).totalLength])) : new Map<string, number>(), [mode]);
   const worldLaps = worldSeason ? worldRaceLaps(seasonLengths.get(activeTrackId)!, championshipDistance) : null;
   const effectiveStats = useMemo(
-    () => computeEffectiveCarStats(carId, getEquippedForCar(save, carId)),
-    [carId, save]
+    () => applyChassisSetup(computeEffectiveCarStats(carId, getEquippedForCar(save, carId)), chassisSetup),
+    [carId, save, chassisSetup]
   );
 
   const circuitPreview = useMemo(() => {
@@ -185,6 +199,8 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
       light: mode === 'tutorial' ? 'day' : light,
       laps: worldLaps ?? (mode === 'time_trial' || mode === 'free_run' ? 99 : mode === 'tutorial' ? 2 : laps),
       championshipDistance: worldSeason ? championshipDistance : undefined,
+      seasonYear: mode === 'championship' ? seasonYear : undefined,
+      chassisSetup,
       championshipFormat: mode === 'championship' ? championshipFormat : undefined,
       showGhost,
       modeAssist,
@@ -269,13 +285,17 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
               type="button"
               data-start="true"
               onClick={triggerLaunch}
-              className="flex items-center gap-1.5 px-4 sm:px-6 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase tracking-wider text-xs sm:text-sm whitespace-nowrap shrink-0 cursor-pointer"
+              disabled={!canEnter(carId)}
+              className="disabled:opacity-45 flex items-center gap-1.5 px-4 sm:px-6 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase tracking-wider text-xs sm:text-sm whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
-              Go to Grid
+              {mode === 'championship' ? 'Enter team weekend' : 'Go to Grid'}
             </button>
           )}
         </div>
+
+        {entryNotice && <p role="status" className="mt-2 rounded border border-amber-400/40 px-3 py-2 text-xs text-amber-200">{entryNotice}</p>}
+        {competing && !canEnter(carId) && <p role="status" className="mt-2 text-xs text-amber-200">Finish an active season or use another eligible chassis to enter.</p>}
 
         {/* Tutorial View */}
         {mode === 'tutorial' && (
@@ -396,6 +416,12 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   <div className="text-xs font-semibold uppercase tracking-wider text-amber-400">
                     {TRACKS.length}-Round Championship Calendar
                   </div>
+                  <label className="mt-2 flex items-center gap-3 text-xs text-slate-300">Season year
+                    <select value={seasonYear} onChange={(event) => setSeasonYear(Number(event.target.value))}
+                      className="rounded border border-slate-600 bg-slate-950 px-2 py-1.5 text-sm text-white">
+                      {SEASON_YEARS.map((year) => <option key={year}>{year}</option>)}
+                    </select>
+                  </label>
                   <div className="my-3 grid grid-cols-2 gap-2" aria-label="Championship format">
                     {(['world', 'club'] as const).map((format) => (
                       <button type="button" key={format} aria-pressed={championshipFormat === format}
@@ -409,29 +435,30 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                     ))}
                   </div>
                   <div className="mt-2 sm:mt-3 space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
-                    {TRACKS.map((t, i) => (
-                      <div
+                    {calendar.map(({ trackId: id, date }, i) => {
+                      const t = getTrackById(id);
+                      return <div
                         key={t.id}
                         className="flex items-center justify-between py-2 border-b border-slate-800 last:border-0"
                       >
                         <div>
                           <div className="font-display font-bold text-sm text-white">
-                            Round {i + 1}: {t.name}
+                            {formatSeasonDate(date)} · Round {i + 1}: {t.name}
                           </div>
                           <div className="text-xs text-slate-400">{t.surfaceMixLabel}{worldSeason ? ' · ' + worldRaceLaps(seasonLengths.get(t.id)!, championshipDistance) + ' laps' : ''}</div>
                         </div>
                         <Flag className="w-4 h-4 text-amber-400" />
-                      </div>
-                    ))}
+                      </div>;
+                    })}
                   </div>
                 </div>
               ) : (
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Select Circuit Venue ({TRACKS.length} Circuits)
+                    {mode === 'free_run' ? 'Public test venues' : 'Select Circuit Venue'} ({availableTracks.length} circuits)
                   </div>
                   <div className="space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
-                    {TRACKS.map((t) => {
+                    {availableTracks.map((t) => {
                       const best = save.bestLapsByTrack[t.id];
                       return (
                         <button
@@ -450,7 +477,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                             </span>
                             <span className="text-xs text-slate-400">{t.country}</span>
                           </div>
-                          <div className="text-xs text-slate-400 mt-0.5">{t.surfaceMixLabel}</div>
+                          <div className="text-xs text-slate-400 mt-0.5">{t.surfaceMixLabel} · {getVenueRules(t.id).access === 'closed' ? 'Scheduled sessions only' : 'Public testing'}</div>
                           {best && (
                             <div className="text-xs font-mono-num text-sky-400 mt-1">
                               Personal Best: {formatMs(best.bestLapMs)}
@@ -536,16 +563,19 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   {worldSeason ? (
                     <>
                       <div className="grid grid-cols-3 gap-2">
-                        {([['quarter', '25%'], ['half', '50%'], ['full', 'Full GP']] as const).map(([distance, label]) => (
+                        {([['sprint', 'Sprint'], ['short', 'Short'], ['standard', 'Standard'], ['long', 'Long'],
+                          ...(!isTouchPrimaryDevice() ? [['quarter', '25%'], ['half', '50%'], ['full', 'Full GP']] as const : [])] as const).map(([distance, label]) => (
                           <button type="button" key={distance} aria-pressed={championshipDistance === distance}
                             onClick={() => setChampionshipDistance(distance)}
                             className={championshipDistance === distance ? 'rounded border border-amber-400 bg-amber-400/15 px-2 py-2 text-sm font-bold text-amber-200' : 'rounded border border-slate-700 px-2 py-2 text-sm text-slate-200'}>
                             <span className="block">{label}</span>
-                            <span className="block text-[11px]">{WORLD_RACE_DISTANCE_KM[distance]} km</span>
+                            <span className="block text-[11px]">{distance in WORLD_RACE_LAPS
+                              ? WORLD_RACE_LAPS[distance as keyof typeof WORLD_RACE_LAPS] + ' laps'
+                              : WORLD_RACE_DISTANCE_KM[distance as keyof typeof WORLD_RACE_DISTANCE_KM] + ' km'}</span>
                           </button>
                         ))}
                       </div>
-                      <p className="mt-2 text-xs text-slate-300">Round one: <strong>{worldLaps} laps</strong>. Each venue uses its own lap count to meet the selected distance.</p>
+                      <p className="mt-2 text-xs text-slate-300">Round one: <strong>{worldLaps} laps</strong>. Laps are fixed for Sprint through Long; endurance distances vary by circuit.</p>
                     </>
                   ) : <div className="flex gap-2">
                     {[2, 3, 5].map((count) => (
@@ -679,14 +709,15 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
               <div className="space-y-2">
                 {CARS.map((c) => {
                   const owned = save.ownedCarIds.includes(c.id);
+                  const reserved = competing && isCarCommitted(save, c.id);
                   return (
                     <button
                       key={c.id}
                       type="button"
-                      disabled={!owned}
+                      disabled={!canEnter(c.id)}
                       onClick={() => setCarId(c.id)}
                       className={`w-full flex items-center justify-between p-3.5 rounded border text-left transition-colors ${
-                        !owned
+                        !owned || reserved
                           ? 'bg-[#0E131B] border-slate-800 text-slate-500 cursor-not-allowed'
                           : carId === c.id
                             ? 'bg-amber-500/15 border-amber-500 text-white cursor-pointer'
@@ -697,16 +728,18 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                         <div className="font-display font-bold uppercase text-sm">{c.name}</div>
                         <div className="text-xs text-slate-400">{c.specialty}</div>
                       </div>
-                      {!owned && (
+                      {(!owned || reserved) && (
                         <span className="flex items-center gap-1 text-[11px] text-slate-500">
                           <Lock className="w-3.5 h-3.5" />
-                          {c.price} CR
+                          {reserved ? 'In championship' : c.price + ' CR'}
                         </span>
                       )}
                     </button>
                   );
                 })}
               </div>
+
+              <ChassisSetupSelector value={chassisSetup} onChange={setChassisSetup} />
 
               {/* Effective Stats Preview */}
               <div className="p-3.5 rounded bg-[#161E29] border border-slate-700 space-y-2">

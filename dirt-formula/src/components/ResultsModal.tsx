@@ -167,7 +167,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
         {summary.penalties.length > 0 && (
           <div className="mt-4 p-3 rounded bg-rose-950/35 border border-rose-800/60">
             <div className="text-xs font-bold uppercase text-rose-300 mb-1">
-              Stewards Rulings
+              Dirt Racing Commission rulings
             </div>
             <div className="flex flex-wrap gap-3 text-xs text-rose-200">
               {summary.penalties.map((p) => (
@@ -184,6 +184,13 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
             <strong>Fastest lap</strong><span>{fastest.name}</span><time className="ml-auto font-mono-num">{fmt(fastest.bestLapMs)}</time>
           </div>
         )}
+
+        {Boolean(summary.incidents?.length) && <details className="mt-4 rounded-lg border border-yellow-400/40 bg-slate-900 px-3 py-2">
+          <summary className="cursor-pointer text-sm font-bold text-yellow-200">Dirt Racing Commission · {summary.incidents?.length} incidents</summary>
+          <ul className="mt-1 max-h-40 space-y-1 overflow-auto text-xs text-slate-300">
+            {summary.incidents?.map((incident, index) => <li key={index}>Lap {incident.lap} · {fmt(incident.timeMs)} · {incident.drivers.join(' / ')} · {incident.kind}</li>)}
+          </ul>
+        </details>}
 
         {/* Classification Table */}
         <div className="mt-5 overflow-x-auto" hidden={openSession}>

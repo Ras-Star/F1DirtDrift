@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRallyVisual } from './rallyVisual';
 import { disposeResources } from './disposeResources';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import {
@@ -77,6 +78,7 @@ export interface CarMeshRig {
   shadowPlane: THREE.Mesh;
   basePrimaryColor: THREE.Color;
   baseRideHeight: number;
+  rallyVisual?: ReturnType<typeof createRallyVisual>;
   disposableTextures: THREE.Texture[];
   lastGear: number;
   shiftDir: -1 | 0 | 1;
@@ -1115,6 +1117,10 @@ export function buildDirtFormulaCar(
     handbrakeBlend: 0,
   };
 
+  if (spec.giftGoal && !isGhost) {
+    rig.rallyVisual = createRallyVisual(bodyGroup, spec.id, livery, rideHeight, raceNumber ?? livery.number, disposableTextures);
+  }
+
   // Initialize arm poses immediately so frame 0 / garage looks natural
   updateCarRigAnimation(rig, {
     steerAngle: 0,
@@ -1134,6 +1140,7 @@ export function buildDirtFormulaCar(
 }
 
 export function disposeCarRig(rig: CarMeshRig): void {
+  rig.rallyVisual?.dispose();
   disposeResources(rig.root, rig.disposableTextures);
   rig.disposableTextures.length = 0;
 }
