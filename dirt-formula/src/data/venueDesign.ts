@@ -1,12 +1,15 @@
 type PitArchitecture = 'canopies' | 'workshops' | 'containers' | 'lodge' | 'hangar';
 type Landmark = 'islands' | 'scarps' | 'dunes' | 'mesas' | 'summit' | 'cliffs' | 'pines' | 'kopjes' | 'ridges' | 'breakwater';
 
+import { GLOBAL_VENUES } from './globalCircuits';
+
 export interface VenueDesign {
   pit: PitArchitecture;
   pad: number;
   wall: number;
   trim: number;
   skyline: Landmark;
+  horizonProfile?: { phase: number; elevationScale: number; depthScale: number };
   horizon: number;
   tyreServiceSeconds: number;
 }
@@ -25,5 +28,5 @@ const VENUES: Record<string, VenueDesign> = {
 };
 
 export function getVenueDesign(trackId: string): VenueDesign {
-  return VENUES[trackId] ?? VENUES.lake_victoria;
+  return VENUES[trackId] ?? GLOBAL_VENUES[trackId]?.design ?? VENUES.lake_victoria;
 }

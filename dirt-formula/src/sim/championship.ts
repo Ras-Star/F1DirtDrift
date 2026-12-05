@@ -34,7 +34,7 @@ export function createChampionshipGrid(
 ): ChampionshipStanding[] {
   const world = format === 'world';
   const rivals = AI_RIVAL_PROFILES.flatMap((driver, index) => {
-    const liveryId = world && driver.liveryId === player.liveryId ? 'savanna_gold' : driver.liveryId;
+    const liveryId = driver.liveryId;
     const entry: ChampionshipStanding = {
       racerId: driver.id, name: driver.name, carId: driver.carId, liveryId,
       raceNumber: world ? String(11 + index * 10) : undefined,

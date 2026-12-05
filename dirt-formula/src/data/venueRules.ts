@@ -1,3 +1,5 @@
+import { GLOBAL_VENUES } from './globalCircuits';
+
 export const VENUE_RULES = {
   lake_victoria: { access: 'test', start: 'gantry', cue: 'Lake straight · slipstream to Turn 1' },
   rift_valley: { access: 'closed', start: 'marshal', cue: 'Loose launch · brake before the first crest' },
@@ -12,5 +14,5 @@ export const VENUE_RULES = {
 } as const;
 
 export function getVenueRules(trackId: string) {
-  return VENUE_RULES[trackId as keyof typeof VENUE_RULES] ?? VENUE_RULES.lake_victoria;
+  return VENUE_RULES[trackId as keyof typeof VENUE_RULES] ?? GLOBAL_VENUES[trackId]?.rules ?? VENUE_RULES.lake_victoria;
 }

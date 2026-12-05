@@ -40,12 +40,14 @@ export function buildTrackScene(
   textures: ProceduralTextureSet,
   isSoftwareGl: boolean,
   light: SessionLight = 'venue',
-  seasonYear?: number
+  seasonYear?: number,
+  skinColor?: string
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
 
-  const venue = getVenueDesign(track.spec.id);
+  const style = getVenueDesign(track.spec.id);
+  const venue = skinColor ? { ...style, trim: new THREE.Color(skinColor).getHex() } : style;
   addVenueHorizon(group, track, venue, isSoftwareGl);
   const samples = track.samples;
   const n = samples.length;

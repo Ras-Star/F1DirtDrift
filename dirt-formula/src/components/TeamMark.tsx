@@ -10,9 +10,17 @@ const EMBLEMS = [
   'M4 8 13 4 20 8 16 12 20 16 13 20 4 16 7 12Z',
 ];
 
+export function teamName(teamId: string | undefined, liveryId?: string) {
+  return teamId === 'player_team' ? 'Cruze Works' : getLiveryById(teamId ?? liveryId ?? 'savanna_gold').team;
+}
+
+const GRID_EMBLEMS: Record<string, number> = {
+  player_team: 0, cobalt_factory: 1, crimson_rift: 2, pearl_dune: 3, emerald_victoria: 4, stealth_ochre: 5,
+};
+
 export function TeamMark({ id, liveryId }: { id: string; liveryId?: string }) {
   const livery = getLiveryById(liveryId ?? 'savanna_gold');
-  const key = Array.from(id).reduce((acc, character) => (acc * 19 + character.charCodeAt(0)) % EMBLEMS.length, 0);
+  const key = GRID_EMBLEMS[id] ?? Array.from(id).reduce((acc, character) => (acc * 19 + character.charCodeAt(0)) % EMBLEMS.length, 0);
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" className="inline-block shrink-0 rounded-sm border border-white/30"
     style={{ background: livery.secondary }}><path d={EMBLEMS[key]} fill={livery.accent} fillRule="evenodd" /></svg>;
 }
@@ -23,7 +31,7 @@ export function podiumConstructor(classification: ClassificationRow[]) {
     if (!row.finished || row.classified === false) continue;
     const id = row.teamId ?? row.liveryId ?? row.racerId;
     const team = teamResults.get(id) ?? {
-      id, name: id === 'player_team' ? 'Your Works Team' : getLiveryById(row.teamId ?? row.liveryId ?? 'savanna_gold').team,
+      id, name: teamName(row.teamId, row.liveryId),
       points: 0, best: row.position, liveryId: row.liveryId,
     };
     team.points += row.points;

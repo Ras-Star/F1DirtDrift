@@ -26,6 +26,67 @@
   height: 100%;
   height: 100dvh;
 }
+:root:is(:fullscreen, :-webkit-full-screen) { width: 100%; height: 100%; background: #0b0f14; }
+:root:is(:fullscreen, :-webkit-full-screen) .game-viewport { height: 100%; }
+
+.game-viewport[data-reduced-motion="true"] .brand-wordmark { animation: none; }
+.brand-mark { filter: drop-shadow(0 2px 8px #ffc35333); }
+.brand-wordmark { text-shadow: 0 2px 32px #f5a32138; transform-origin: left center; }
+@media (prefers-reduced-motion: no-preference) {
+  .brand-wordmark { animation: grid-reveal .38s ease-out both; }
+  @keyframes grid-reveal { from { opacity: .25; transform: translateX(-8px) skewX(-4deg); } to { opacity: 1; transform: none; } }
+}
+.career-card {
+  padding: .7rem;
+  border: 1px solid #34465b;
+  border-left: 2px solid #6acbe7;
+  border-radius: .5rem;
+  background: linear-gradient(125deg, #15243a, #111a28 68%);
+  color: #e6eef8;
+  font-size: .77rem;
+}
+.career-button, .race-deployment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 36px;
+  border: 1px solid #4a6377;
+  border-radius: .35rem;
+  padding: .35rem .6rem;
+  background: #0e1928;
+  color: #dff5ff;
+  font-size: .72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.career-button:hover:not(:disabled), .career-button[aria-pressed="true"] { border-color: #8fdcf7; background: #19364a; color: white; }
+.career-button:disabled { opacity: .6; cursor: default; }
+.race-deployment[data-pace="overtake"] { color: #a0f0aa; border-color: #66dc96; }
+.race-deployment[data-pace="eco"] { color: #a8e6ff; border-color: #48b6ed; }
+.race-radio-picker { position: relative; }
+.race-radio-picker summary { list-style: none; }
+.race-radio-picker summary::-webkit-details-marker { display: none; }
+.race-radio-picker ul {
+  position: absolute;
+  bottom: calc(100% + .35rem);
+  left: 0;
+  z-index: 10;
+  width: min(15rem, 36vw);
+  max-height: min(48dvh, 19rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: .3rem;
+  border: 1px solid #4a6377;
+  border-radius: .35rem;
+  background: #0b1421;
+}
+.race-radio-picker li + li { margin-top: .25rem; }
+.race-radio-picker li button { width: 100%; justify-content: space-between; text-align: left; }
+.race-radio-picker small { flex-shrink: 0; color: #b7c9dc; }
+.timing-tower [data-teammate="true"] { background: #153146; color: #ddf8ff; }
+.timing-tower th svg { width: 13px; height: 13px; vertical-align: middle; }
 
 html, body {
   overscroll-behavior: none;

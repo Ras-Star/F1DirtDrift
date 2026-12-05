@@ -1,3 +1,4 @@
+import { BrandMark } from './BrandMark';
 import React, { useEffect } from 'react';
 import { ChevronRight, Volume2, VolumeX } from 'lucide-react';
 
@@ -29,11 +30,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
     <div className="fixed inset-0 z-30 flex flex-col justify-between p-4 sm:p-6 md:p-12 safe-area-inset overflow-y-auto touch-pan-y bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-transparent">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <svg className="w-8 h-8 sm:w-9 sm:h-9 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
-            <rect width="64" height="64" rx="10" fill="#111827" stroke="#F59E0B" strokeWidth="2" />
-            <path d="M12 42 L32 16 L52 42 L43 42 L32 27 L21 42 Z" fill="#F59E0B" />
-            <path d="M18 48 L32 32 L46 48" stroke="#38BDF8" strokeWidth="4" fill="none" />
-          </svg>
+          <BrandMark className="brand-mark size-11 shrink-0 sm:size-14" />
           <div>
             <span className="font-display text-[10px] sm:text-xs tracking-[0.22em] uppercase text-sky-400 font-bold block">
               Cruze Games Presents
@@ -72,7 +69,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
       </div>
 
       <div className="max-w-xl my-auto py-3">
-        <h1 className="font-display text-4xl sm:text-5xl md:text-7xl font-bold uppercase tracking-tight text-white leading-[0.95]">
+        <h1 className="brand-wordmark font-display text-4xl sm:text-5xl md:text-7xl font-bold uppercase tracking-tight text-white leading-[0.95]">
           F1 DIRT <span className="text-amber-500">DRIFT</span>
         </h1>
         <p className="mt-2 sm:mt-4 text-sm sm:text-base md:text-lg text-slate-300 max-w-md leading-relaxed">

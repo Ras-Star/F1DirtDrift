@@ -86,6 +86,7 @@ export interface CarSpec {
   specialty: string;
   price: number;
   unlockWins: number;
+  rallyModel?: 'rift-scout' | 'storm-raid';
   giftGoal?: { amount: number; metric: 'podiums' | 'circuits' };
   silhouette: 'vanguard' | 'apex_aero' | 'terra_raid';
   defaultLiveryId: string;
@@ -269,6 +270,9 @@ export interface LastRaceSetup {
 }
 
 export interface SaveData {
+  championshipCertificates?: ChampionshipCertificate[];
+  driverKit?: string;
+  venueSkin?: string;
   version: number;
   driverName: string;
   credits: number;
@@ -363,6 +367,8 @@ export interface RacerRaceState {
 }
 
 export interface LiveStanding {
+  teamId?: string;
+  liveryId?: string;
   id: string;
   name: string;
   isPlayer: boolean;
@@ -515,6 +521,7 @@ export interface RaceResultSummary {
 
 export type ChampionshipFormat = 'club' | 'world';
 export interface RaceRadioMessage {
+  driverText?: string;
   source: 'Engineer' | 'Commentary' | 'Stewards';
   text: string;
 }
@@ -557,7 +564,39 @@ export interface PitStrategyStop {
   compound: TyreCompound;
 }
 
+export type StrategyProfile = 'adaptive' | 'attack' | 'conserve' | 'weather';
+export type TeamGoal = 'clean' | 'points' | 'team';
+export type DriverReview = 'balance' | 'tyres' | 'traffic';
+
+export interface TeamDebrief {
+  round: number;
+  goal: TeamGoal;
+  achieved: boolean;
+  position: number;
+  points: number;
+  teammatePoints: number | null;
+  cleanRace: boolean;
+  review?: DriverReview;
+}
+
+export interface ChampionshipCertificate {
+  id: string;
+  driver: string;
+  carId: string;
+  year: number;
+  format: ChampionshipFormat;
+  rounds: number;
+  position: number;
+  points: number;
+  wins: number;
+  enteredAt?: string;
+  completedAt: string;
+}
+
 export interface TeamWeekend {
+  profile?: StrategyProfile;
+  goal?: TeamGoal;
+  liveryId?: string;
   roundIndex: number;
   mediaFocus?: MediaFocus;
   practiceBestMs: number | null;
@@ -569,6 +608,9 @@ export interface TeamWeekend {
 }
 
 export interface ChampionshipState {
+  enteredAt?: string;
+  teamStrategy?: StrategyProfile;
+  lastDebrief?: TeamDebrief;
   active: boolean;
   roundIndex: number;
   completedRounds?: number;

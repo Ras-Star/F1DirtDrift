@@ -8,6 +8,8 @@ import {
   getCarById,
   getLiveryById,
 } from '../data/cars';
+import { CAREER_REWARDS, careerRewardProgress } from '../data/careerRewards';
+import { CertificateDownload } from './ChampionshipAwards';
 import { getEquippedForCar, rallyGiftProgress } from '../storage/saveSystem';
 import {
   CarBaseStats,
@@ -27,6 +29,7 @@ interface GarageShopViewProps {
   initialTab: 'garage' | 'shop' | 'rewards';
   save: SaveData;
   onPreviewCar: (carId: string, liveryId: string, equipped?: EquippedSetup) => void;
+  onEquipMerch: (id: string) => void;
   onSelectCar: (carId: string) => void;
   onBuyCar: (carId: string) => PurchaseOutcome;
   onBuyLivery: (liveryId: string) => PurchaseOutcome;
@@ -50,6 +53,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
   initialTab,
   save,
   onPreviewCar,
+  onEquipMerch,
   onSelectCar,
   onBuyCar,
   onBuyLivery,
@@ -61,6 +65,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
 }) => {
   const [tab, setTab] = useState(initialTab);
   const rewards = CARS.filter((car) => car.giftGoal);
+  const [rewardSection, setRewardSection] = useState<'cars' | 'merch' | 'certificates'>('cars');
   const [rewardId, setRewardId] = useState(rewards[0].id);
   const [inspectCarId, setInspectCarId] = useState<string>(save.selectedCarId);
   const [hoveredUpgrade, setHoveredUpgrade] = useState<UpgradeSpec | null>(null);
@@ -125,7 +130,31 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
           <h2 className="ml-auto flex items-center gap-2 rounded bg-slate-950/90 px-3 py-2 text-sm font-bold text-amber-300"><Gift size={16} /> Rally Rewards · {earned}/{rewards.length}</h2>
         </header>
         <div className="pointer-events-auto max-h-[50dvh] overflow-y-auto touch-pan-y bg-slate-950/90 px-3 pb-3 pt-2 backdrop-blur sm:mx-auto sm:mb-5 sm:max-w-4xl sm:rounded-xl sm:border sm:border-slate-700 sm:p-4">
-          <div className="grid gap-2 sm:grid-cols-2">
+          <nav className="mb-2 flex flex-wrap gap-2" aria-label="Reward collection">
+            <button type="button" className="career-button" aria-pressed={rewardSection === 'cars'} onClick={() => setRewardSection('cars')}>Rally gifts</button>
+            <button type="button" className="career-button" aria-pressed={rewardSection === 'merch'} onClick={() => setRewardSection('merch')}>Digital merch</button>
+            <button type="button" className="career-button" aria-pressed={rewardSection === 'certificates'} onClick={() => setRewardSection('certificates')}>Certificates</button>
+          </nav>
+          {rewardSection === 'merch' && <ul className="grid gap-2 sm:grid-cols-2" aria-label="Digital merchandise">{CAREER_REWARDS.map((reward) => {
+            const progress = careerRewardProgress(save, reward);
+            const unlocked = progress === reward.amount;
+            const equipped = reward.slot && save[reward.slot] === reward.id;
+            return <li key={reward.id} className="career-card flex flex-wrap items-center gap-3" style={{ borderLeftColor: reward.color }}>
+              <Gift size={22} color={reward.color} aria-hidden="true" />
+              <div className="flex-1"><h3 className="font-bold">{reward.name}</h3><p className="text-slate-300">{reward.kind} · {unlocked ? 'Unlocked' : progress + '/' + reward.amount + ' ' + reward.milestone}</p></div>
+              {reward.slot && <button type="button" disabled={!unlocked} aria-pressed={Boolean(equipped)} className="career-button" onClick={() => onEquipMerch(reward.id)}>{equipped ? 'Unequip' : 'Equip'}</button>}
+            </li>;
+          })}</ul>}
+          {rewardSection === 'certificates' && <section aria-label="Championship certificates">
+            {!save.championshipCertificates?.length && <p className="career-card">Complete all rounds of a championship to earn its Cruze Games certificate.</p>}
+            <ul className="grid gap-2 sm:grid-cols-2">{[...(save.championshipCertificates ?? [])].reverse().map((award) =>
+              <li key={award.id} className="career-card">
+                <h3 className="font-bold">{award.year} {award.format === 'world' ? 'World' : 'Club'} Championship</h3>
+                <p className="mb-2 text-slate-300">{award.driver} · {getCarById(award.carId).name} · P{award.position} · {award.rounds} rounds</p>
+                <CertificateDownload award={award} />
+              </li>)}</ul>
+          </section>}
+          {rewardSection === 'cars' && <><div className="grid gap-2 sm:grid-cols-2">
             {rewards.map((car) => {
               const owned = save.ownedCarIds.includes(car.id);
               const progress = rallyGiftProgress(save, car)!;
@@ -150,7 +179,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
               );
             })}
           </div>
-          <p className="mt-2 text-xs text-slate-400">Preview either car. Earn the car and its works livery together with penalty-free podiums in Quick Race or Championship.</p>
+          <p className="mt-2 text-xs text-slate-400">Preview any car. Earn its works livery with penalty-free podiums in Quick Race or Championship.</p></>}
         </div>
       </section>
     );

@@ -163,6 +163,8 @@ const SYSTEMS_SPONSORS: SponsorEntry[] = [
   { id: 'cruze-software', title: 'CRUZE SOFTWARE', tagline: 'Custom Applications & Integrations', eyebrow: 'CRUZE INTELLIGENT SYSTEMS', accentColor: '#7dd3fc', secondaryColor: '#0ea5e9', bgColor: '#101d30', localArtworkPath: null, hasOfficialArtwork: false, storeUrl: 'cruzeintelligentsystems.com' },
 ];
 
+import { GLOBAL_CIRCUITS } from './globalCircuits';
+
 const FEATURED_ROSTER: Record<string, string> = {
   lake_victoria: 'cruze-cloud', rift_valley: 'hill-cruze', dune_basin: 'py-champ', kalahari_flats: 'word-safari',
   kilimanjaro_pass: 'history-quest', atlantic_coast: 'cruze-mobile', nordic_timber: 'cruze-automation',
@@ -173,7 +175,9 @@ const SPONSORS = new Map([...CRUZE_SPONSOR_CATALOG, ...SYSTEMS_SPONSORS].map((sp
 
 export function getWeekendSponsor(trackId: string, seasonYear = 2026): SponsorEntry {
   const rotation = [...new Set([...Object.values(FEATURED_ROSTER), ...SPONSORS.keys()])];
-  const start = Math.max(0, rotation.indexOf(FEATURED_ROSTER[trackId]));
+  const expansionIndex = GLOBAL_CIRCUITS.findIndex((track) => track.id === trackId);
+  const start = FEATURED_ROSTER[trackId] ? rotation.indexOf(FEATURED_ROSTER[trackId])
+    : expansionIndex < 0 ? 0 : Object.keys(FEATURED_ROSTER).length + expansionIndex;
   const index = ((start + (seasonYear - 2026) * 4) % rotation.length + rotation.length) % rotation.length;
   return SPONSORS.get(rotation[index]) ?? CRUZE_SPONSOR_CATALOG[0];
 }

@@ -129,7 +129,7 @@ export const CARS: CarSpec[] = [
   ...FACTORY_CARS,
   {
     ...rallyChassis,
-    id: 'rift_scout', name: 'DF-04 Rift Scout', code: 'DF-04',
+    id: 'rift_scout', rallyModel: 'rift-scout', name: 'DF-04 Rift Scout', code: 'DF-04',
     tagline: 'Club Rally Works', specialty: 'Light chassis, sharp rotation on gravel',
     price: 0, unlockWins: 0, giftGoal: { amount: 2, metric: 'podiums' },
     defaultLiveryId: 'rift_works', massKg: 790, enginePitchBase: 57,
@@ -137,11 +137,28 @@ export const CARS: CarSpec[] = [
   },
   {
     ...rallyChassis,
-    id: 'storm_raid', name: 'DF-05 Storm Raid', code: 'DF-05',
+    id: 'storm_raid', rallyModel: 'storm-raid', name: 'DF-05 Storm Raid', code: 'DF-05',
     tagline: 'All-Weather Works', specialty: 'Stable in mud and ruts; trades straight-line pace for grip',
     price: 0, unlockWins: 0, giftGoal: { amount: 4, metric: 'circuits' },
     defaultLiveryId: 'storm_works', massKg: 860, enginePitchBase: 48,
     stats: { ...rallyChassis.stats, topSpeed: 61.8, acceleration: 26, looseGrip: 1.26, suspensionTravel: 1.4, driftControl: 1.28 },
+  },
+  {
+    ...rallyChassis,
+    id: 'ember_sprint', rallyModel: 'rift-scout', name: 'DF-06 Ember Sprint', code: 'DF-06',
+    tagline: 'Rallycross Edition', specialty: 'Fast launch and short gearing for mixed-surface sprints',
+    price: 0, unlockWins: 0, giftGoal: { amount: 7, metric: 'podiums' },
+    defaultLiveryId: 'ember_works', massKg: 770, enginePitchBase: 59,
+    gearThresholds: [0, 14, 24, 35, 45, 54, 62],
+    stats: { ...rallyChassis.stats, topSpeed: 63.5, acceleration: 29.6, driftControl: 1.2, looseGrip: 1.16 },
+  },
+  {
+    ...rallyChassis,
+    id: 'icefall_enduro', rallyModel: 'storm-raid', name: 'DF-07 Icefall Enduro', code: 'DF-07',
+    tagline: 'Cross-Country Edition', specialty: 'Long-travel suspension for rough stages and wet endurance',
+    price: 0, unlockWins: 0, giftGoal: { amount: 8, metric: 'circuits' },
+    defaultLiveryId: 'icefall_works', massKg: 890, enginePitchBase: 45,
+    stats: { ...rallyChassis.stats, topSpeed: 59.5, acceleration: 25.2, looseGrip: 1.31, suspensionTravel: 1.49, driftControl: 1.26 },
   },
 ];
 
@@ -150,6 +167,8 @@ export const LIVERIES: LiverySpec[] = [
     id: 'rift_works', name: 'Rift Works', team: 'Ngong Rally Works',
     primary: '#F2BF42', secondary: '#192B23', accent: '#F5F8EA', number: '41', price: 0,
   },
+  { id: 'ember_works', name: 'Ember Sprint', team: 'Ember Rallycross', primary: '#fa5b24', secondary: '#31242c', accent: '#ffdcb0', number: '66', price: 0 },
+  { id: 'icefall_works', name: 'Icefall Works', team: 'Polar Raid', primary: '#99d9f6', secondary: '#1d4363', accent: '#e6fcff', number: '71', price: 0 },
   {
     id: 'storm_works', name: 'Storm Works', team: 'Tidal Motorsport',
     primary: '#096F96', secondary: '#101D31', accent: '#A7F3D0', number: '52', price: 0,
@@ -353,7 +372,11 @@ export function getCarById(carId: string): CarSpec {
 }
 
 export function getLiveryById(liveryId: string): LiverySpec {
-  return LIVERIES.find((l) => l.id === liveryId) ?? LIVERIES[0];
+  const [id, edition] = liveryId.split(':');
+  const base = LIVERIES.find((livery) => livery.id === id) ?? LIVERIES[0];
+  return edition === 'weekend'
+    ? { ...base, id: liveryId, name: base.name + ' · Weekend edition', primary: base.secondary, secondary: base.primary }
+    : base;
 }
 
 export function getUpgradeById(upgradeId: string | null): UpgradeSpec | undefined {

@@ -18,6 +18,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { getCarById } from '../data/cars';
+import { BrandMark } from './BrandMark';
 import { DriverProfile } from './DriverProfile';
 import { activeSeasons, isCarCommitted, nextChampionshipEvent } from '../sim/championship';
 import { getTrackById, TRACKS } from '../data/tracks';
@@ -87,11 +88,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
       {/* Top Broadcast Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3">
-          <svg className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" viewBox="0 0 64 64" aria-hidden="true">
-            <rect width="64" height="64" rx="10" fill="#111827" stroke="#F59E0B" strokeWidth="2.5" />
-            <path d="M12 42 L32 16 L52 42 L43 42 L32 27 L21 42 Z" fill="#F59E0B" />
-            <path d="M18 48 L32 32 L46 48" stroke="#38BDF8" strokeWidth="4" fill="none" />
-          </svg>
+          <BrandMark className="brand-mark size-10 shrink-0 sm:size-12" />
           <div>
             <div className="font-display text-lg sm:text-2xl font-bold uppercase tracking-tight text-white leading-none">
               F1 DIRT <span className="text-amber-500">DRIFT</span>
@@ -376,11 +373,12 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
           <div className="max-w-sm w-full rounded-lg bg-[#141B24] border border-slate-700 p-6">
             <h3 className="font-display text-xl font-bold uppercase text-white">
-              Install F1 Dirt Drift on iOS
+              Install F1 Dirt Drift on iPhone or iPad
             </h3>
             <p className="mt-2 text-sm text-slate-300 leading-relaxed">
               1. Tap the <strong>Share</strong> button in Safari.<br />
-              2. Select <strong>Add to Home Screen</strong> and turn on <strong>Open as Web App</strong> if shown.
+              2. Select <strong>Add to Home Screen</strong> and turn on <strong>Open as Web App</strong> if shown.<br />
+              3. Open the new icon in landscape. This removes Safari’s toolbar; iOS or iPadOS may still show its status bar.
             </p>
             <button
               type="button"

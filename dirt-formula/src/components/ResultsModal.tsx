@@ -5,13 +5,16 @@ import { getConstructorStandings } from '../sim/championship';
 import { getTrackById } from '../data/tracks';
 import { CARS, getCarById } from '../data/cars';
 import { rallyGiftProgress } from '../storage/saveSystem';
-import { ChampionshipState, RaceResultSummary, SaveData } from '../types/game';
+import { CertificateDownload, TeamDebriefPanel } from './ChampionshipAwards';
+import { TeamMark, teamName } from './TeamMark';
+import { ChampionshipState, DriverReview, RaceResultSummary, SaveData } from '../types/game';
 
 interface ResultsModalProps {
   summary: RaceResultSummary;
   save: SaveData;
   giftCarIds: string[];
   championship: ChampionshipState | null;
+  onDriverReview: (review: DriverReview) => void;
   onRestart: () => void;
   onNextEvent: () => void;
   onNextChampRound: () => void;
@@ -25,6 +28,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   save,
   giftCarIds,
   championship,
+  onDriverReview,
   onRestart,
   onNextEvent,
   onNextChampRound,
@@ -37,6 +41,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   const totalChampRounds = championship?.trackIds.length ?? 5;
   const hasMoreRounds = isChampActive && (championship?.roundIndex ?? 0) < totalChampRounds - 1;
 
+  const award = isChampActive && !hasMoreRounds ? save.championshipCertificates?.find((item) => item.id === (championship?.enteredAt ? championship.enteredAt + ':' + championship.carId : summary.raceId)) : undefined;
   const fastest = fastestTimedLap(summary.classification);
   const winningLaps = summary.classification[0]?.lapsCompleted ?? 0;
   const constructors = championship ? getConstructorStandings(championship.standings) : [];
@@ -62,6 +67,8 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 md:p-8 bg-[#0B0F14]/92 safe-area-inset overflow-y-auto touch-pan-y">
       <div className="w-full max-w-4xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-5 md:p-7 max-h-[92vh] overflow-y-auto touch-pan-y">
+        {isChampActive && championship?.lastDebrief && <TeamDebriefPanel debrief={championship.lastDebrief} onReview={onDriverReview} />}
+        {award && <div className="career-card mt-2"><CertificateDownload award={award} /></div>}
         {/* Header Summary */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
@@ -218,7 +225,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                   }`}
                 >
                   <td className="py-2 pr-3 font-display font-bold">P{row.position}</td>
-                  <td className="py-2 pr-3">{row.name}</td>
+                  <td className="py-2 pr-3"><span className="flex items-center gap-1.5">{row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}{row.name}{row.isPlayer ? ' · You' : row.teamId === 'player_team' ? ' · Teammate' : ''}</span>{row.teamId && <small className="text-slate-400">{teamName(row.teamId, row.liveryId)}</small>}</td>
                   <td className="py-2 pr-3 text-slate-400">{row.carName}</td>
                   <td className="py-2 pr-3 font-mono-num">{row.finished ? fmt(row.rawTimeMs) : '—'}</td>
                   <td className="py-2 pr-3 font-mono-num text-rose-400">

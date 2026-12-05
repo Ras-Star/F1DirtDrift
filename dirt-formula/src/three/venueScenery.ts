@@ -69,6 +69,7 @@ const FORMS: Record<VenueDesign['skyline'], { geometry: () => THREE.BufferGeomet
 
 export function addVenueHorizon(group: THREE.Group, track: CompiledTrack, venue: VenueDesign, lowDetail: boolean): void {
   const form = FORMS[venue.skyline];
+  const { phase, elevationScale, depthScale } = venue.horizonProfile ?? { phase: .07, elevationScale: 1, depthScale: 1 };
   const bounds = new THREE.Box3();
   const pose = new THREE.Object3D();
   track.samples.forEach((sample) => bounds.expandByPoint(pose.position.set(sample.x, sample.y, sample.z)));
@@ -80,17 +81,17 @@ export function addVenueHorizon(group: THREE.Group, track: CompiledTrack, venue:
   const color = new THREE.Color();
   const cargoColor = new THREE.Color();
   for (let index = 0; index < count; index++) {
-    const angle = index / count * Math.PI * 2 + 0.07;
+    const angle = index / count * Math.PI * 2 + phase;
     const variation = 0.72 + 0.47 * (Math.sin(index * 47.1 + 3) * 0.5 + 0.5);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const distance = Math.min((halfSize.x + 45) / Math.max(0.001, Math.abs(cos)), (halfSize.z + 45) / Math.max(0.001, Math.abs(sin)));
     const x = center.x + cos * (distance + form.w * 0.85);
-    const z = center.z + sin * (distance + form.d * 0.85);
+    const z = center.z + sin * (distance + form.d * depthScale * .85);
     const y = terrainHeightAt(track, x, z);
     pose.position.set(x, y + form.h * 0.16, z);
     pose.rotation.y = angle;
-    pose.scale.set(form.w * variation, form.h * variation, form.d);
+    pose.scale.set(form.w * variation, form.h * variation * elevationScale, form.d * depthScale);
     pose.updateMatrix();
     landmarks.setMatrixAt(index, pose.matrix);
     color.setHex(venue.horizon).multiplyScalar(0.78 + variation * 0.22);

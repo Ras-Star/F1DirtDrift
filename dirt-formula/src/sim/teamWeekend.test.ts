@@ -8,10 +8,13 @@ import type { ChampionshipState, RaceIncident } from '../types/game';
 import { applyChassisSetup } from './carSetup';
 import { getCarById } from '../data/cars';
 import { isCarCommitted, createChampionshipGrid, worldRaceLaps } from './championship';
+import { evaluateTeamGoal, makeChampionshipCertificate } from './teamProgress';
+import { careerRewardProgress, CAREER_REWARDS, equippedAppearance } from '../data/careerRewards';
+import type { RaceResultSummary } from '../types/game';
 import { createInitialRaceRules } from './raceRules';
 import { barrierFoot, compileTrack, hasOuterBarrier, terrainHeightAt } from './trackMath';
 import { collectRaceIncidents, isUnderLocalYellow } from './incidents';
-import { getTeamWeekend, qualifyingOrder, recommendedStrategy, SEASON_YEARS, seasonCalendar } from './weekend';
+import { getTeamWeekend, qualifyingOrder, recommendedStrategy, savedSeasonCalendar, SEASON_YEARS, seasonCalendar } from './weekend';
 
 function season(carId = 'vanguard'): ChampionshipState {
   return {
@@ -26,13 +29,67 @@ test('Every published season has dated rounds, distinct venue partners and acces
     const calendar = seasonCalendar(year);
     assert.equal(new Set(calendar.map(({ trackId }) => trackId)).size, TRACKS.length);
     assert.ok(calendar.every(({ date }, index) => date.startsWith(String(year)) && (!index || date > calendar[index - 1].date)));
-    assert.equal(new Set(calendar.map(({ trackId }) => getWeekendSponsor(trackId, year).id)).size, TRACKS.length);
+    assert.equal(new Set(calendar.map(({ trackId }) => getWeekendSponsor(trackId, year).id)).size, 19);
+    assert.ok(calendar.slice(1).every(({ trackId }, index) => getWeekendSponsor(trackId, year).id !== getWeekendSponsor(calendar[index].trackId, year).id));
   }
   assert.notEqual(seasonCalendar(2026)[0].trackId, seasonCalendar(2027)[0].trackId);
   assert.ok(TRACKS.some(({ id }) => getVenueRules(id).access === 'closed'));
   assert.ok(TRACKS.some(({ id }) => getVenueRules(id).access === 'test'));
   assert.deepEqual(['sprint', 'short', 'standard', 'long'].map((distance) =>
     worldRaceLaps(2700, distance as 'sprint' | 'short' | 'standard' | 'long')), [6, 12, 24, 40]);
+});
+
+test('A saved season uses its exact signup time and retains the original circuit list', () => {
+  const enteredAt = '2026-12-05T12:43:10.113Z';
+  const fresh = { ...season(), seasonYear: 2027, enteredAt, teamStrategy: 'conserve' as const };
+  const calendar = savedSeasonCalendar(fresh);
+  assert.equal(calendar[0].date, enteredAt);
+  assert.equal(calendar[1].date, '2026-12-19T12:43:10.113Z');
+  assert.equal(calendar.length, 24);
+  const legacy = { ...fresh, enteredAt: undefined, trackIds: fresh.trackIds.slice(0, 10) };
+  assert.equal(savedSeasonCalendar(legacy).length, 10);
+  assert.equal(savedSeasonCalendar(legacy)[9].date.length, 10);
+  assert.equal(getTeamWeekend(fresh, 6, 'clear').pace, 'eco');
+  assert.equal(recommendedStrategy('rift_valley', 40, 'clear', 'attack').pace, 'overtake');
+});
+
+test('Weekend liveries match on teammates and do not erase stable constructor identity', () => {
+  const entered = season();
+  entered.weekend = { ...getTeamWeekend(entered, 6, 'clear'), liveryId: 'cobalt_factory' };
+  const grid = qualifyingOrder(entered, 2700, 'clear').map(({ driver }) => driver);
+  assert.equal(grid.filter((driver) => driver.teamId === 'player_team').length, 2);
+  assert.ok(grid.filter((driver) => driver.teamId === 'player_team').every((driver) => driver.liveryId === 'cobalt_factory'));
+  assert.ok(grid.filter((driver) => driver.teamId === 'cobalt_factory').every((driver) => driver.liveryId === 'cobalt_factory:weekend'));
+  assert.equal(new Set(grid.map(({ teamId }) => teamId)).size, 6);
+});
+
+test('Round goals rely on actual driver results and the PNG award is gated on season completion', () => {
+  const state = { ...season(), enteredAt: '2026-12-05T12:00:00.000Z' };
+  const finalRound = state.trackIds.length - 1;
+  const result = {
+    mode: 'championship', trackId: state.trackIds.at(-1), playerPosition: 3, cleanRace: true, penaltySeconds: 0,
+    classification: [
+      { isPlayer: true, teamId: 'player_team', position: 3, finished: true, classified: true, points: 15 },
+      { isPlayer: false, teamId: 'player_team', position: 8, finished: true, classified: true, points: 4 },
+    ],
+  } as RaceResultSummary;
+  state.roundIndex = finalRound;
+  state.weekend = { ...getTeamWeekend(state, 6, 'clear'), goal: 'team' };
+  const debrief = evaluateTeamGoal(state, result);
+  assert.equal(debrief.achieved, true);
+  assert.equal(debrief.teammatePoints, 4);
+  assert.equal(evaluateTeamGoal(state, { ...result, classification: result.classification.slice(0, 1) }).achieved, false);
+  assert.equal(makeChampionshipCertificate(state, result, state.enteredAt), null);
+  const award = makeChampionshipCertificate({ ...state, completedRounds: finalRound + 1 }, result, state.enteredAt);
+  assert.equal(award?.rounds, 24);
+  assert.equal(award?.driver, 'Racer');
+  assert.equal(makeChampionshipCertificate({ ...state, completedRounds: 24 }, { ...result, trackId: state.trackIds[0] }, state.enteredAt), null);
+
+  const save = { ...createDefaultSaveData(), driverKit: 'season-kit' };
+  assert.equal(equippedAppearance(save).driverAppearance, undefined);
+  const completed = { ...save, championshipCertificates: [award!] };
+  assert.equal(careerRewardProgress(completed, CAREER_REWARDS.find(({ id }) => id === 'season-kit')!), 1);
+  assert.ok(equippedAppearance(completed).driverAppearance?.helmet);
 });
 
 test('A chassis stays reserved across parked seasons and is released only when its own season ends', () => {

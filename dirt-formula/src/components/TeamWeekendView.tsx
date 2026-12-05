@@ -1,12 +1,16 @@
 import { useMemo } from 'react';
 import { ArrowLeft, Flag, Headphones, Plus, Wrench } from 'lucide-react';
-import { COMPOUND_SPECS, getCarById } from '../data/cars';
+import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { getWeekendSponsor } from '../data/sponsors';
 import { getVenueRules } from '../data/venueRules';
 import { formatRaceTime } from '../sim/raceTiming';
-import { formatSeasonDate, recommendedStrategy, seasonCalendar } from '../sim/weekend';
+import { formatSeasonDate, recommendedStrategy, savedSeasonCalendar, TEAM_STRATEGIES } from '../sim/weekend';
 import type { ChampionshipState, MediaFocus, PaceMode, TeamSession, TeamWeekend, TyreCompound, WeatherMode } from '../types/game';
+import { TEAM_GOALS } from '../sim/teamProgress';
+import { TeamMark, teamName } from './TeamMark';
+import { TeamDebriefPanel } from './ChampionshipAwards';
+import type { ChampionshipStanding, StrategyProfile, TeamGoal } from '../types/game';
 import { ChassisSetupSelector } from './ChassisSetupSelector';
 
 const MEDIA: Record<MediaFocus, { label: string; response: string }> = {
@@ -16,12 +20,13 @@ const MEDIA: Record<MediaFocus, { label: string; response: string }> = {
 };
 const COMPOUNDS = Object.keys(COMPOUND_SPECS) as TyreCompound[];
 
-export function TeamWeekendView({ season, weekend, laps, weather, grid, onChange, onDrive, onRace, onBack }: {
+export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onDrive, onRace, onBack }: {
   season: ChampionshipState;
   weekend: TeamWeekend;
   laps: number;
   weather: WeatherMode;
-  grid: Array<{ driver: { name: string; racerId: string; isPlayer: boolean }; bestMs: number | null }>;
+  grid: Array<{ driver: ChampionshipStanding; bestMs: number | null }>;
+  ownedLiveryIds: string[];
   onChange: (next: TeamWeekend) => void;
   onDrive: (session: TeamSession) => void;
   onRace: () => void;
@@ -29,9 +34,14 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, onChange
 }) {
   const track = getTrackById(season.trackIds[season.roundIndex]);
   const year = season.seasonYear ?? 2026;
-  const eventDate = seasonCalendar(year).find((event) => event.trackId === track.id);
+  const calendar = savedSeasonCalendar(season);
+  const eventDate = calendar[season.roundIndex];
   const sponsor = getWeekendSponsor(track.id, year);
-  const recommended = useMemo(() => recommendedStrategy(track.id, laps, weather), [track.id, laps, weather]);
+  const profile = weekend.profile ?? season.teamStrategy ?? 'adaptive';
+  const recommended = useMemo(() => recommendedStrategy(track.id, laps, weather, profile), [track.id, laps, weather, profile]);
+  const teamLiveries = [...new Map(grid.map(({ driver }) => [driver.teamId ?? driver.liveryId, driver])).values()];
+  const playerLivery = grid.find(({ driver }) => driver.isPlayer)?.driver.liveryId;
+  const goal = weekend.goal ?? 'clean';
   const gridPosition = grid.findIndex(({ driver }) => driver.isPlayer) + 1;
   const stopsValid = weekend.stops.every((stop, index) => stop.lap >= 2 && stop.lap < laps &&
     (index === 0 || stop.lap > weekend.stops[index - 1].lap));
@@ -55,8 +65,44 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, onChange
           </button>
         </header>
 
+        <details className="career-card">
+          <summary className="cursor-pointer font-bold text-sky-200">Season schedule · {season.trackIds.length} rounds</summary>
+          <ol className="mt-2 grid gap-1 sm:grid-cols-2" aria-label="Season schedule">
+            {calendar.map(({ trackId, date }, index) => <li key={trackId} aria-current={season.roundIndex === index ? 'step' : undefined}
+              className={season.roundIndex === index ? 'text-amber-300' : 'text-slate-300'}>
+              <time dateTime={date}>{formatSeasonDate(date)}</time> · {index + 1}. {getTrackById(trackId).name}
+            </li>)}
+          </ol>
+        </details>
+        {season.lastDebrief && <TeamDebriefPanel debrief={season.lastDebrief} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-3">
+            <section className="career-card" aria-label="Pre-race team talk">
+              <h2 className="font-display font-bold">Pre-race team talk</h2>
+              <div className="mt-2 flex flex-wrap gap-2">{(Object.keys(TEAM_GOALS) as TeamGoal[])
+                .filter((id) => id !== 'team' || season.format === 'world').map((id) =>
+                <button key={id} type="button" aria-pressed={goal === id} onClick={() => onChange({ ...weekend, goal: id })}
+                  className="career-button">{TEAM_GOALS[id].label}</button>)}</div>
+              <p className="mt-2 text-xs text-sky-200">Engineer: {TEAM_GOALS[goal].briefing}</p>
+            </section>
+            <details className="career-card" open>
+              <summary className="cursor-pointer font-bold text-sky-200">Weekend livery showcase</summary>
+              <label className="mt-2 flex flex-wrap items-center gap-2">Cruze Works paint
+                <select className={selectClass} value={playerLivery} onChange={(event) => onChange({ ...weekend, liveryId: event.target.value })}>
+                  {[...new Set([playerLivery, ...ownedLiveryIds].filter((id): id is string => Boolean(id)))].map((id) =>
+                    <option key={id} value={id}>{getLiveryById(id).name}</option>)}
+                </select>
+              </label>
+              <ul className="mt-2 grid grid-cols-2 gap-1.5">{teamLiveries.map((driver) => {
+                const livery = getLiveryById(driver.liveryId);
+                return <li key={driver.teamId ?? driver.liveryId} className="rounded bg-slate-950/70 p-2">
+                  <span className="flex items-center gap-1.5 font-bold"><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} />{teamName(driver.teamId, driver.liveryId)}</span>
+                  <span className="mt-1 flex h-2 overflow-hidden rounded" aria-hidden="true">{[livery.primary, livery.secondary, livery.accent].map((color, index) =>
+                    <i key={index} className="flex-1" style={{ backgroundColor: color }} />)}</span>
+                  <span className="mt-1 block text-slate-300">{livery.name}</span>
+                </li>;
+              })}</ul>
+            </details>
             <section aria-label="Media day" className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
               <a href={'https://www.' + sponsor.storeUrl} target="_blank" rel="noopener noreferrer" className="mb-2 block rounded border-l-2 bg-slate-950 px-2 py-1 text-xs font-bold" style={{ borderColor: sponsor.accentColor, color: sponsor.accentColor }}>Weekend sponsor · {sponsor.title}</a>
               <h2 className="flex items-center gap-2 font-display font-bold"><Headphones size={16} className="text-amber-300" /> Media day</h2>
@@ -88,7 +134,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, onChange
                 <summary className="cursor-pointer font-bold text-sky-200">Grid · AI benchmark times</summary>
                 <ol className="mt-1 max-h-32 overflow-y-auto" aria-label="Team qualifying order">
                   {grid.map(({ driver, bestMs }, index) => <li key={driver.racerId} className={'flex items-center justify-between gap-2 py-1 ' + (driver.isPlayer ? 'text-amber-300' : 'text-slate-300')}>
-                    <span>P{index + 1} · {driver.name}</span><time className="font-mono-num">{formatRaceTime(bestMs)}</time>
+                    <span className="flex items-center gap-1.5"><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} /> P{index + 1} · {driver.name}{driver.isPlayer ? ' · You' : driver.teamId === 'player_team' ? ' · Teammate' : ''}</span><time className="font-mono-num">{formatRaceTime(bestMs)}</time>
                   </li>)}
                 </ol>
               </details>
@@ -100,6 +146,17 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, onChange
             <div className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
               <h2 className="flex items-center gap-2 font-display font-bold"><Wrench size={16} className="text-amber-300" /> Race strategy</h2>
               <p className="mt-1 text-xs text-slate-300">{recommended.lapKm.toFixed(2)} km per lap · {Math.round(recommended.looseShare * 100)}% loose surface · {weather === 'auto' ? 'Changeable forecast' : weather}</p>
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">Weekend tactics
+                <select className={selectClass} value={weekend.profile ?? ''} onChange={(event) => {
+                  const profile = (event.target.value || undefined) as StrategyProfile | undefined;
+                  const { startingCompound, pace, stops } = recommendedStrategy(track.id, laps, weather, profile ?? season.teamStrategy);
+                  onChange({ ...weekend, profile, startingCompound, pace, stops });
+                }}>
+                  <option value="">Season default · {TEAM_STRATEGIES[season.teamStrategy ?? 'adaptive'].label}</option>
+                  {(Object.keys(TEAM_STRATEGIES) as StrategyProfile[]).map((id) => <option key={id} value={id}>{TEAM_STRATEGIES[id].label}</option>)}
+                </select>
+              </label>
+              <p className="mt-1 text-xs text-slate-300">{TEAM_STRATEGIES[profile].briefing}</p>
               <button type="button" className="mt-2 text-xs font-bold text-sky-200" onClick={() => onChange({ ...weekend, startingCompound: recommended.startingCompound, pace: recommended.pace, stops: recommended.stops })}>Apply engineer’s plan</button>
               <div className="my-2 grid grid-cols-2 gap-2">
                 <label className="flex flex-col gap-1 text-xs text-slate-300">Starting tyre
@@ -131,6 +188,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, onChange
                 <Plus size={14} /> Add pit window
               </button>}
               <p className="mt-2 text-xs text-slate-300">{stopsValid ? 'The engineer calls your windows. You decide when to box.' : 'Enter increasing lap numbers before the final lap.'}</p>
+              {season.format === 'world' && <p className="mt-1 text-xs text-slate-300">Your teammate shares the opening plan and aims to box a lap later, unless conditions force an earlier stop.</p>}
             </div>
           </section>
         </div>

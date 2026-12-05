@@ -17,7 +17,7 @@ export function usePWAInstall() {
     setIsInstalled(standalone);
 
     const ua = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(ua));
+    setIsIOS(/iphone|ipad|ipod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -149,18 +149,60 @@ export function isInstalledDisplay(): boolean {
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-export function canRequestFullscreen(): boolean {
-  return Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+type FullscreenDocument = Document & { webkitFullscreenElement?: Element; webkitFullscreenEnabled?: boolean };
+type FullscreenRoot = HTMLElement & { webkitRequestFullscreen?: () => void };
+
+export function isFullscreenActive() {
+  return Boolean(document.fullscreenElement || (document as FullscreenDocument).webkitFullscreenElement);
 }
 
-export type FullscreenStatus = 'landscape' | 'fullscreen' | 'unavailable';
+export function useFullscreenActive() {
+  const [active, setActive] = useState(isFullscreenActive);
+  useEffect(() => {
+    const update = () => setActive(isFullscreenActive());
+    document.addEventListener('fullscreenchange', update);
+    document.addEventListener('webkitfullscreenchange', update);
+    update();
+    return () => {
+      document.removeEventListener('fullscreenchange', update);
+      document.removeEventListener('webkitfullscreenchange', update);
+    };
+  }, []);
+  return active;
+}
+
+export function canRequestFullscreen(): boolean {
+  const root = document.documentElement as FullscreenRoot;
+  return Boolean((document.fullscreenEnabled && root.requestFullscreen) ||
+    ((document as FullscreenDocument).webkitFullscreenEnabled && root.webkitRequestFullscreen));
+}
+
+export type FullscreenStatus = 'landscape' | 'fullscreen' | 'installed' | 'unavailable';
 
 export async function requestLandscapeFullscreen(): Promise<FullscreenStatus> {
   const standalone = isInstalledDisplay();
-  if (!document.fullscreenElement && !standalone) {
+  if (!isFullscreenActive() && !standalone) {
     if (!canRequestFullscreen()) return 'unavailable';
     try {
-      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      const root = document.documentElement as FullscreenRoot;
+      if (document.fullscreenEnabled && root.requestFullscreen) {
+        await root.requestFullscreen({ navigationUI: 'hide' });
+      } else {
+        root.webkitRequestFullscreen?.();
+        // WebKit's older API does not return a promise; wait for its actual state.
+        if (!isFullscreenActive()) {
+          await new Promise<void>((resolve) => {
+            const finish = () => {
+              window.clearTimeout(timeout);
+              document.removeEventListener('webkitfullscreenchange', finish);
+              resolve();
+            };
+            const timeout = window.setTimeout(finish, 800);
+            document.addEventListener('webkitfullscreenchange', finish, { once: true });
+          });
+        }
+      }
+      if (!isFullscreenActive()) return 'unavailable';
     } catch {
       return 'unavailable';
     }
@@ -169,10 +211,10 @@ export async function requestLandscapeFullscreen(): Promise<FullscreenStatus> {
   if (orientation?.lock) {
     try {
       await orientation.lock('landscape');
-      return 'landscape';
+      return standalone ? 'installed' : 'landscape';
     } catch {
       // Fullscreen and rotation permission are independent.
     }
   }
-  return 'fullscreen';
+  return standalone ? 'installed' : 'fullscreen';
 }

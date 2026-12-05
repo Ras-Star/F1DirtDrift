@@ -4,11 +4,10 @@ import type { RaceHudSnapshot } from '../types/game';
 interface Props {
   hud: RaceHudSnapshot;
   surfaceLabel: string;
-  onCyclePaceMode: () => void;
 }
 
 /** A compact instrument cluster: speed first, with gear, shift lights and energy in one sight line. */
-export function RaceTelemetry({ hud, surfaceLabel, onCyclePaceMode }: Props) {
+export function RaceTelemetry({ hud, surfaceLabel }: Props) {
   const rally = hud.drivingMode === 'rally';
   const energy = Math.round(Math.max(0, Math.min(1, hud.ersEnergy)) * 100);
   const manual = hud.transmission === 'manual';
@@ -35,13 +34,13 @@ export function RaceTelemetry({ hud, surfaceLabel, onCyclePaceMode }: Props) {
           <span>{surfaceLabel}</span>
         </div>
       </div>
-      <button type="button" className="race-dash-energy" data-testid="hud-pace-toggle" onClick={onCyclePaceMode} title="Cycle energy deployment [O]" aria-label={`Energy deployment ${hud.paceMode}, ${energy} percent. Cycle pace mode.`}>
+      <div className="race-dash-energy">
         <span>{hud.paceMode === 'overtake' ? 'OVERTAKE' : hud.paceMode === 'eco' ? 'HARVEST' : 'BALANCED'}</span>
         <span className="race-dash-energy-track" role="meter" aria-label="ERS charge" aria-valuemin={0} aria-valuemax={100} aria-valuenow={energy}>
           <span style={{ width: `${energy}%` }} />
         </span>
         <span>{energy}%</span>
-      </button>
+      </div>
     </section>
   );
 }

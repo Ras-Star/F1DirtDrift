@@ -74,6 +74,8 @@ import {
   TyreCompound,
   WeatherMode,
 } from '../types/game';
+import type { DriverAppearance } from '../data/careerRewards';
+import { RADIO_PROMPTS, type RadioTopic } from '../sim/teamRadio';
 import { buildDirtFormulaCar, CarMeshRig, disposeCarRig, updateCarRigAnimation } from './carBuilder';
 import { createProceduralTextureSet, ProceduralTextureSet } from './proceduralTextures';
 import { buildTrackScene, TrackSceneObjects } from './trackBuilder';
@@ -106,6 +108,8 @@ export interface EngineRaceLaunchConfig {
   trackId: string;
   carId: string;
   driverName?: string;
+  driverAppearance?: DriverAppearance;
+  venueSkinColor?: string;
   championshipGrid?: ChampionshipStanding[];
   teamSession?: TeamSession;
   seasonYear?: number;
@@ -159,7 +163,6 @@ export class RaceEngine {
   private launchConfig: EngineRaceLaunchConfig | null = null;
   private incidents: RaceIncident[] = [];
   private radio: (RaceRadioMessage & { untilMs: number }) | null = null;
-  private radioRequestCount = 0;
   private strategyWindowCalled = -1;
   private dryCompound: TyreCompound = 'hybrid_medium';
   private lastIncidentCommentMs = -Infinity;
@@ -876,13 +879,15 @@ export class RaceEngine {
     }
   }
 
-  private queueRadio(source: RaceRadioMessage['source'], text: string): void {
+  private queueRadio(source: RaceRadioMessage['source'], text: string, driverText?: string): void {
     const elapsed = this.rules?.raceElapsedMs ?? 0;
-    this.radio = { source, text, untilMs: elapsed + Math.min(13_000, 5_500 + text.length * 26) };
+    this.radio = { source, text, driverText, untilMs: elapsed + Math.min(13_000, 5_500 + text.length * 26) };
     soundEngine.playCoachCallout(text, source === 'Stewards' ? 'high' : 'normal');
   }
 
-  public requestTeamRadio(completedRaces: number): void {
+  public requestTeamRadio(completedRaces: number, topic: RadioTopic): void {
+    const prompt = RADIO_PROMPTS[topic];
+    if (!prompt || completedRaces < prompt.unlockAt) return;
     if (this.activeMode !== 'race' || !this.rules || this.racePhase !== 'racing') return;
     const player = this.rules.racers.find((driver) => driver.isPlayer);
     if (!player) return;
@@ -895,12 +900,21 @@ export class RaceEngine {
       : player.tyreWear > 0.59 ? 'Consider boxing for fresh tyres.' : 'No stop scheduled. Keep monitoring grip.';
     const conditions = this.conditions?.forecast?.weather === 'rain' ? 'Rain is on the way. Keep the wet tyres in mind.' : 'Keep an eye on the next surface change.';
     const team = teammate ? teammate.name + ' is P' + (ranked.indexOf(teammate) + 1) + '.' : 'We’re focused on your car this session.';
-    const focus = this.launchConfig?.mediaFocus;
-    const topics = focus === 'team' ? [team, strategy, conditions] : focus === 'conditions' ? [conditions, strategy, team] : [strategy, conditions, team];
-    const topic = topics[this.radioRequestCount++ % topics.length];
-    const basic = 'P' + position + '. Tyres at ' + life + ' percent.';
-    this.queueRadio('Engineer', completedRaces >= 10 ? [basic, topic, 'Keep the next lap clean and we’ll update you again.'].join(' ')
-      : completedRaces >= 3 ? basic + ' ' + topic : basic);
+    const damage = Object.entries(player.partDamage).filter(([, wear]) => wear >= .1);
+    const parts: Record<string, string> = { frontWing: 'front wing', suspension: 'suspension', steering: 'steering' };
+    const report = damage.length ? damage.map(([part, wear]) => parts[part] + ' ' + Math.round(wear * 100) + '% damage').join(', ') + '.'
+      : 'No significant damage on our readings.';
+    const tyreAdvice = player.tyreWear >= .62 ? 'Avoid sliding and consider stopping.' : 'Wear is still manageable; be smooth on throttle.';
+    const replies: Record<RadioTopic, string> = {
+      position: 'P' + position + '. ' + team,
+      tyres: 'Tyres at ' + life + ' percent. ' + tyreAdvice,
+      damage: report + (damage.length ? 'Brake early and consider repairs in the pits.' : 'Tell us if the handling changes.'),
+      balance: report + (player.partDamage.steering >= .1 ? 'Expect the car to pull under braking.' : 'Brake in a straight line and bring the throttle in progressively.'),
+      strategy: strategy + ' ' + conditions,
+      conditions: (this.conditions?.weather === 'rain' ? 'It’s raining at the circuit. ' : 'No rain at the circuit right now. ') + conditions,
+      traffic: team + ' ' + strategy + ' If traffic is costing time, look for a clean release rather than forcing a pass.',
+    };
+    this.queueRadio('Engineer', replies[topic], prompt.driverText);
     this.pushHudSnapshot();
   }
 
@@ -1240,7 +1254,6 @@ export class RaceEngine {
     this.playerStats = applyChassisSetup(computeEffectiveCarStats(config.carId, config.equipped), config.chassisSetup);
     this.incidents = [];
     this.radio = null;
-    this.radioRequestCount = 0;
     this.strategyWindowCalled = -1;
     this.lastIncidentCommentMs = -Infinity;
     this.pitRequested = false;
@@ -1273,7 +1286,7 @@ export class RaceEngine {
     this.hornPressed = false;
     soundEngine.setHornActive(false);
 
-    this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light, config.seasonYear);
+    this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light, config.seasonYear, config.venueSkinColor);
     this.trackScene.racingLineMesh.visible = this.settings.assists.racingLine;
     this.scene.add(this.trackScene.group);
     this.applyTrackAtmosphere(compiled, this.resolvedWeather, this.conditions);
@@ -1305,7 +1318,9 @@ export class RaceEngine {
     }
     rules.racers.forEach((racer, index) => {
       if (racer.isPlayer) return;
-      racer.compound = this.resolvedWeather === 'rain' ? 'wet_tread' : this.dryCompound;
+      const teammatePlan = racer.id === 'ai_teammate' ? config.strategy : undefined;
+      racer.compound = teammatePlan?.startingCompound ?? (this.resolvedWeather === 'rain' ? 'wet_tread' : this.dryCompound);
+      if (teammatePlan) physicsCars[index].paceMode = teammatePlan.pace;
       racer.pitTargetCompound = racer.compound;
       physicsCars[index].tyreTemperatureC = freshTyreTemperature(racer.compound);
     });
@@ -1325,7 +1340,8 @@ export class RaceEngine {
         false,
         racer.isPlayer ? config.equipped : undefined,
         racer.isPlayer,
-        config.championshipGrid?.find((driver) => driver.racerId === racer.id)?.raceNumber
+        config.championshipGrid?.find((driver) => driver.racerId === racer.id)?.raceNumber,
+        racer.isPlayer ? config.driverAppearance : undefined
       );
       this.scene.add(rig.root);
       this.carRigs.set(racer.id, rig);
@@ -1712,10 +1728,16 @@ export class RaceEngine {
           const wantsWet = wetness > 0.6 && racer.compound !== 'wet_tread';
           const wantsDry = wetness < 0.2 && rules.weather === 'clear' && racer.compound === 'wet_tread';
           const worn = racer.tyreWear > 0.61 + (phys.aiSeed % 4) * 0.036;
+          const stop = racer.id === 'ai_teammate'
+            ? this.launchConfig?.strategy?.stops[rules.pitStopsByRacer[racer.id] ?? 0] : undefined;
+          // Stagger the works cars when the window allows. Weather, wear and damage still take priority.
+          const teamBoxLap = stop && Math.min(stop.lap + 1, rules.totalLaps - 1);
+          const plannedBox = teamBoxLap !== undefined && racer.lap >= teamBoxLap;
           const needsPit = !racer.finished && racer.lap < rules.totalLaps &&
-            (wantsWet || wantsDry || worn || racer.partDamage.frontWing > 0.42);
+            (wantsWet || wantsDry || worn || racer.partDamage.frontWing > 0.42 || plannedBox);
           if (needsPit && racer.pitStatus === 'on_track') {
-            racer.pitTargetCompound = wetness > 0.48 ? 'wet_tread' : this.dryCompound;
+            const dryPlan = plannedBox && stop?.compound !== 'wet_tread' ? stop?.compound : undefined;
+            racer.pitTargetCompound = wetness > 0.48 ? 'wet_tread' : dryPlan ?? this.dryCompound;
           }
           phys.pitLimiterActive = phys.inPitLane;
           input = computeAiInput(
@@ -2148,7 +2170,7 @@ export class RaceEngine {
         hideDriverHead: racer.isPlayer && inFirstPerson,
         braking: (racer.isPlayer ? playerInput.brake : phys.brakeDemand) > 0.15,
         headlightsOn,
-        paceMode: racer.isPlayer ? phys.paceMode : 'balanced',
+        paceMode: phys.paceMode,
         indicatorLeftOn: indLeftOn,
         indicatorRightOn: indRightOn,
         dt,

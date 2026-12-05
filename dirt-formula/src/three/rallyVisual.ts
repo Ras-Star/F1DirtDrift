@@ -5,7 +5,7 @@ import { loadImportedModel } from './importedModels';
 import { disposeResources } from './disposeResources';
 
 export function createRallyVisual(
-  body: THREE.Group, carId: string, livery: ReturnType<typeof getLiveryById>, rideHeight: number,
+  body: THREE.Group, assetName: 'rift-scout' | 'storm-raid', livery: ReturnType<typeof getLiveryById>, rideHeight: number,
   number: string, ownedTextures: THREE.Texture[]
 ) {
   const cockpit = body.children.slice();
@@ -39,7 +39,6 @@ export function createRallyVisual(
   }
 
   let disposed = false;
-  const assetName = carId === 'rift_scout' ? 'rift-scout' : 'storm-raid';
   void loadImportedModel(assetName).then((model) => {
     if (disposed) {
       disposeResources(model);
@@ -78,7 +77,7 @@ export function createRallyVisual(
     exterior.add(model);
     exterior.userData.importedRally = assetName;
   }).catch((error: unknown) => {
-    if (!disposed) console.warn('Using the local rally shell for ' + carId, error);
+    if (!disposed) console.warn('Using the local rally shell for ' + assetName, error);
   });
 
   let cockpitVisible: boolean | undefined;

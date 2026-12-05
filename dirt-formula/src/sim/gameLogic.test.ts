@@ -55,8 +55,8 @@ import { PartDamage, PitStatus } from '../types/game';
 
 const ZERO_DAMAGE: PartDamage = { frontWing: 0, suspension: 0, steering: 0 };
 
-test('All 10 circuits compile smoothly (>1500m) with connected pit corridor, box, and exit', () => {
-  assert.ok(TRACKS.length >= 10, `Expected at least 10 tracks, got ${TRACKS.length}`);
+test('All 24 circuits compile smoothly (>1500m) with connected pit corridor, box, and exit', () => {
+  assert.equal(TRACKS.length, 24);
   for (const spec of TRACKS) {
     const compiled = compileTrack(spec);
     assert.ok(compiled.totalLength > 1500, `${spec.id} length (${compiled.totalLength.toFixed(0)}m) should exceed 1500m`);

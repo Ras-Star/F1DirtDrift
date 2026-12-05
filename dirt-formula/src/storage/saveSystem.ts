@@ -137,6 +137,7 @@ export function loadSaveDataWithStatus(
         cameraByCar: { ...(parsed.cameraByCar ?? {}) },
         bestLapsByTrack: { ...(parsed.bestLapsByTrack ?? {}) },
         lastRaceSetup,
+        championshipCertificates: Array.isArray(parsed.championshipCertificates) ? parsed.championshipCertificates : [],
         activeChampionship: parsed.activeChampionship ?? null,
         parkedChampionships: Array.isArray(parsed.parkedChampionships) ? parsed.parkedChampionships : [],
         settings: {

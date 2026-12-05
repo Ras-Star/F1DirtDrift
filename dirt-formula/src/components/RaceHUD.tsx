@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { COMPOUND_SPECS } from '../data/cars';
+import { RADIO_PROMPTS, type RadioTopic } from '../sim/teamRadio';
 import { RaceTelemetry } from './RaceTelemetry';
 import { TouchShifterSelector } from './TouchShifterSelector';
 import { Headphones } from 'lucide-react';
@@ -44,7 +45,7 @@ interface RaceHUDProps {
   mode: RaceMode;
   teamSession?: TeamSession;
   completedRaces: number;
-  onTeamRadio: () => void;
+  onTeamRadio: (topic: RadioTopic) => void;
   trackId: string;
   settings: GameSettings;
   liveTiltSteer: number;
@@ -559,6 +560,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           {teamSession === 'qualifying' ? 'Finish qualifying' : 'End practice'}
         </button>}
         {hud.radio && hud.phase === 'racing' && <div role="status" className="w-full rounded-lg border border-sky-400/50 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow">
+          {hud.radio.driverText && <p className="mb-1 text-slate-200"><strong className="text-amber-300">Driver:</strong> {hud.radio.driverText}</p>}
           <strong className="mr-1.5 text-sky-300">{hud.radio.source === 'Stewards' ? 'Dirt Racing Commission' : hud.radio.source}</strong>{hud.radio.text}
         </div>}
 
@@ -631,10 +633,27 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
           <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${touchControls ? sizeScale : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
-              {hud.phase === 'racing' && <button type="button" onClick={onTeamRadio} title={completedRaces < 3 ? 'More radio topics unlock after three races' : 'Ask for your next engineer update'}
-                className="flex min-h-9 items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
-                <Headphones size={14} /> Team talk
-              </button>}
+              <button type="button" onClick={onCyclePaceMode} data-testid="hud-pace-toggle"
+                className="race-deployment" data-pace={hud.paceMode} aria-label={'Cycle energy deployment: ' + hud.paceMode}
+                title="Cycle energy deployment [O]">
+                ERS · {hud.paceMode === 'overtake' ? 'OVK' : hud.paceMode === 'eco' ? 'ECO' : 'BAL'}
+              </button>
+              {hud.phase === 'racing' && <details className="race-radio-picker">
+                <summary className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
+                  <Headphones size={14} /> Team talk
+                </summary>
+                <ul aria-label="Driver radio calls">
+                  {(Object.keys(RADIO_PROMPTS) as RadioTopic[]).map((topic) => {
+                    const prompt = RADIO_PROMPTS[topic];
+                    const locked = completedRaces < prompt.unlockAt;
+                    return <li key={topic}><button type="button" className="career-button" disabled={locked}
+                      onClick={(event) => {
+                        event.currentTarget.closest('details')?.removeAttribute('open');
+                        onTeamRadio(topic);
+                      }}>{prompt.label}{locked && <small>{prompt.unlockAt} races</small>}</button></li>;
+                  })}
+                </ul>
+              </details>}
               {mode !== 'time_trial' && (
                 <button
                   type="button"
@@ -919,24 +938,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     >
                       {isRallyMode ? 'RALLY' : 'FORMULA'}
                     </span>
-                    <button
-                      type="button"
-                      data-testid="hud-pace-toggle"
-                      onClick={onCyclePaceMode}
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase cursor-pointer ${
-                        hud.paceMode === 'overtake'
-                          ? 'bg-emerald-500 text-slate-950'
-                          : hud.paceMode === 'eco'
-                            ? 'bg-sky-500 text-slate-950'
-                            : 'bg-slate-800 text-slate-200'
-                      }`}
-                    >
-                      {hud.paceMode === 'overtake' ? 'OVK' : hud.paceMode === 'eco' ? 'ECO' : 'BAL'}
-                    </button>
+                    <span className="text-[9px] text-emerald-300">{Math.round(hud.ersEnergy * 100)}% ERS</span>
                   </div>
                 </div>
               ) : (
-                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} onCyclePaceMode={onCyclePaceMode} />
+                <RaceTelemetry hud={hud} surfaceLabel={surfMeta.text} />
               )}
             </div>
           ) : (
@@ -946,14 +952,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   DRIFT · {hud.driftScore} PTS
                 </div>
               )}
-              <button
-                type="button"
-                data-testid="hud-pace-toggle"
-                onClick={onCyclePaceMode}
-                className="px-2.5 py-0.5 rounded bg-[#0B0F14]/88 border border-slate-700 text-[10px] font-bold uppercase text-emerald-300 cursor-pointer"
-              >
-                ERS {hud.paceMode.toUpperCase()} · {Math.round(hud.ersEnergy * 100)}%
-              </button>
+              <span className="px-2.5 py-0.5 rounded bg-slate-950/90 text-[10px] font-bold uppercase text-emerald-300">
+                {Math.round(hud.ersEnergy * 100)}% ERS
+              </span>
             </div>
           )}
 

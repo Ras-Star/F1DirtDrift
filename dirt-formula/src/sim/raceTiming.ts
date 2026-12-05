@@ -77,7 +77,7 @@ export class RaceTiming {
         }
       }
       return {
-        id: racer.id, name: racer.name, isPlayer: racer.isPlayer, position: index + 1,
+        id: racer.id, name: racer.name, isPlayer: racer.isPlayer, teamId: racer.teamId, liveryId: racer.liveryId, position: index + 1,
         gapMs, lapsBehind, pitStatus: racer.pitStatus, compound: racer.compound,
         finished: racer.finished, penaltySeconds: racer.penaltySeconds, bestLapMs: racer.bestLapMs,
       };

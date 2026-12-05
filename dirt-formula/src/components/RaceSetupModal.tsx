@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Flag, Lock, MapPin, Play, Sliders, Wrench } from
 import { CARS, COMPOUND_SPECS, computeEffectiveCarStats } from '../data/cars';
 import { getTrackById, TRACKS } from '../data/tracks';
 import { WORLD_RACE_DISTANCE_KM, WORLD_RACE_LAPS, isCarCommitted, worldRaceLaps } from '../sim/championship';
-import { formatSeasonDate, SEASON_YEARS, seasonCalendar } from '../sim/weekend';
+import { SEASON_YEARS, seasonCalendar, TEAM_STRATEGIES } from '../sim/weekend';
 import { getVenueRules } from '../data/venueRules';
 import { isTouchPrimaryDevice } from '../pwa/usePWA';
 import { applyChassisSetup } from '../sim/carSetup';
@@ -12,6 +12,7 @@ import { compileTrack, getInterpolatedTrackPoint } from '../sim/trackMath';
 import { getEquippedForCar } from '../storage/saveSystem';
 import {
   ChampionshipFormat,
+  StrategyProfile,
   ChassisSetup,
   Difficulty,
   DrivetrainMode,
@@ -44,6 +45,7 @@ interface RaceSetupModalProps {
     light?: SessionLight;
     laps: number;
     championshipFormat?: ChampionshipFormat;
+    teamStrategy?: StrategyProfile;
     championshipDistance?: WorldRaceDistance;
     seasonYear?: number;
     chassisSetup?: ChassisSetup;
@@ -100,6 +102,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
     mode === 'time_trial' && save.lastRaceSetup.weather === 'auto' ? 'clear' : save.lastRaceSetup.weather
   );
   const [light, setLight] = useState<SessionLight>(save.lastRaceSetup.light ?? 'venue');
+  const [teamStrategy, setTeamStrategy] = useState<StrategyProfile>('adaptive');
   const [championshipFormat, setChampionshipFormat] = useState<ChampionshipFormat>('world');
   const [championshipDistance, setChampionshipDistance] = useState<WorldRaceDistance>('sprint');
   const [seasonYear, setSeasonYear] = useState(SEASON_YEARS[0]);
@@ -201,6 +204,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
       championshipDistance: worldSeason ? championshipDistance : undefined,
       seasonYear: mode === 'championship' ? seasonYear : undefined,
       chassisSetup,
+      teamStrategy: mode === 'championship' ? teamStrategy : undefined,
       championshipFormat: mode === 'championship' ? championshipFormat : undefined,
       showGhost,
       modeAssist,
@@ -434,8 +438,14 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                       </button>
                     ))}
                   </div>
+                  <label className="mt-2 flex items-center gap-3 text-xs text-slate-300">Season tactics
+                    <select className="career-button" value={teamStrategy} onChange={(event) => setTeamStrategy(event.target.value as StrategyProfile)}>
+                      {(Object.keys(TEAM_STRATEGIES) as StrategyProfile[]).map((id) => <option key={id} value={id}>{TEAM_STRATEGIES[id].label}</option>)}
+                    </select>
+                  </label>
+                  <p className="mt-2 text-xs text-slate-300">Round 1 is scheduled when you enter; later rounds are two weeks apart. You can drive them anytime.</p>
                   <div className="mt-2 sm:mt-3 space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
-                    {calendar.map(({ trackId: id, date }, i) => {
+                    {calendar.map(({ trackId: id }, i) => {
                       const t = getTrackById(id);
                       return <div
                         key={t.id}
@@ -443,7 +453,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                       >
                         <div>
                           <div className="font-display font-bold text-sm text-white">
-                            {formatSeasonDate(date)} · Round {i + 1}: {t.name}
+                            Round {i + 1}: {t.name}
                           </div>
                           <div className="text-xs text-slate-400">{t.surfaceMixLabel}{worldSeason ? ' · ' + worldRaceLaps(seasonLengths.get(t.id)!, championshipDistance) + ' laps' : ''}</div>
                         </div>

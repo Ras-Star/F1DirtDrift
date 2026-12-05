@@ -100,7 +100,7 @@ test('Lapped World drivers finish at the flag and get points only if classified'
 
 test('Each circuit has its own skyline and service times vary across paddocks', () => {
   const venues = TRACKS.map((track) => getVenueDesign(track.id));
-  assert.equal(new Set(venues.map((venue) => venue.skyline)).size, TRACKS.length);
+  assert.equal(new Set(venues.map((venue) => JSON.stringify([venue.skyline, venue.horizonProfile]))).size, TRACKS.length);
   assert.ok(new Set(venues.map((venue) => venue.pit)).size >= 5);
   assert.ok(new Set(venues.map((venue) => venue.tyreServiceSeconds)).size >= 5);
 });

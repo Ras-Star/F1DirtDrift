@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DriverAppearance } from '../data/careerRewards';
 import { createRallyVisual } from './rallyVisual';
 import { disposeResources } from './disposeResources';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
@@ -107,7 +108,8 @@ export function buildDirtFormulaCar(
   isGhost = false,
   equipped?: EquippedSetup,
   enableLiveTelemetry = false,
-  raceNumber?: string
+  raceNumber?: string,
+  appearance?: DriverAppearance
 ): CarMeshRig {
   const spec = getCarById(carId);
   const livery = getLiveryById(liveryId);
@@ -452,7 +454,7 @@ export function buildDirtFormulaCar(
 
   // Works kits share the mechanical platform, not the bodywork.
   if (spec.giftGoal) {
-    const scout = spec.id === 'rift_scout';
+    const scout = spec.rallyModel === 'rift-scout';
     const marker = isGhost ? accentMat : new THREE.MeshStandardMaterial({
       color: scout ? 0xffeca3 : 0xafebff, emissive: scout ? 0xa4600c : 0x146681, emissiveIntensity: 0.65,
     });
@@ -562,7 +564,7 @@ export function buildDirtFormulaCar(
   const driverSuitMat = isGhost
     ? paintMat
     : new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
+        color: appearance?.suit ?? 0x1e293b,
         roughness: 0.78,
         metalness: 0.1,
       });
@@ -597,7 +599,8 @@ export function buildDirtFormulaCar(
   bodyGroup.add(driverTorso);
 
   const driverHeadGroup = new THREE.Group();
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12), accentMat);
+  const helmetMat = !isGhost && appearance?.helmet ? new THREE.MeshStandardMaterial({ color: appearance.helmet, roughness: .38 }) : accentMat;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12), helmetMat);
   helmet.position.set(0, cockpitCfg.shoulderLocal[1] + 0.175, cockpitCfg.shoulderLocal[2] + 0.005);
   const visor = new THREE.Mesh(
     new THREE.BoxGeometry(0.20, 0.065, 0.135),
@@ -1117,8 +1120,8 @@ export function buildDirtFormulaCar(
     handbrakeBlend: 0,
   };
 
-  if (spec.giftGoal && !isGhost) {
-    rig.rallyVisual = createRallyVisual(bodyGroup, spec.id, livery, rideHeight, raceNumber ?? livery.number, disposableTextures);
+  if (spec.rallyModel && !isGhost) {
+    rig.rallyVisual = createRallyVisual(bodyGroup, spec.rallyModel, livery, rideHeight, raceNumber ?? livery.number, disposableTextures);
   }
 
   // Initialize arm poses immediately so frame 0 / garage looks natural

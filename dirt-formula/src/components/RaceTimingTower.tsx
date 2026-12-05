@@ -1,3 +1,4 @@
+import { TeamMark, teamName } from './TeamMark';
 import { useState } from 'react';
 import { COMPOUND_SPECS } from '../data/cars';
 import { fastestTimedLap, formatRaceTime } from '../sim/raceTiming';
@@ -39,10 +40,11 @@ export function RaceTimingTower({ rows }: { rows: LiveStanding[] }) {
         <thead className="sr-only"><tr><th>Position</th><th>Driver</th><th>Tyres</th><th>Gap to leader</th></tr></thead>
         <tbody>
           {rows.map(row => (
-            <tr key={row.id} data-player={row.isPlayer} data-compact={row.position <= 2 || row.isPlayer}>
+            <tr key={row.id} data-player={row.isPlayer} data-teammate={row.teamId === 'player_team' && !row.isPlayer} data-compact={row.position <= 2 || row.isPlayer || row.teamId === 'player_team'}>
               <td>{String(row.position).padStart(2, '0')}</td>
-              <th scope="row" title={row.name}>
-                {row.name}
+              <th scope="row" title={row.name + (row.teamId ? ' · ' + teamName(row.teamId, row.liveryId) : '')}>
+                {row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}
+                {row.teamId === 'player_team' && !row.isPlayer && <abbr className="text-sky-300" title="Teammate" aria-label="Teammate"> TM</abbr>} {row.name}
                 {row.id === fastest?.id && <span className="timing-fastest" title="Fastest lap" aria-label="Fastest lap"> ●</span>}
               </th>
               <td>
