@@ -31,8 +31,8 @@ export default defineConfig(() => {
           description: 'Original 3D hybrid-surface motorsport racing combining formula precision with loose-surface rally driving.',
           theme_color: '#0B0F14',
           background_color: '#0B0F14',
-          display: 'fullscreen',
-          display_override: ['fullscreen', 'standalone'],
+          // Installed chrome and user-initiated DOM fullscreen have separate lifecycles.
+          display: 'standalone',
           orientation: 'landscape',
           start_url: './',
           scope: './',

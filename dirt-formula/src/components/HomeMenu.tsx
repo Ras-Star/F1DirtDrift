@@ -20,6 +20,7 @@ import {
 import { getCarById } from '../data/cars';
 import { BrandMark } from './BrandMark';
 import { DriverProfile } from './DriverProfile';
+import { seasonKey } from '../sim/careerContracts';
 import { activeSeasons, isCarCommitted, nextChampionshipEvent } from '../sim/championship';
 import { getTrackById, TRACKS } from '../data/tracks';
 import { RaceMode, SaveData, TutorialLesson } from '../types/game';
@@ -244,16 +245,22 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               Event Setup
             </button>
           </div>
+          {Boolean(save.careerWithdrawals?.length) && <details className="career-card mt-2"><summary>Championship record · Reputation {save.careerReputation ?? 50}/100</summary><ol className="mt-1 space-y-2">
+            {save.careerWithdrawals?.slice().reverse().map((record, index) => <li key={index}>
+              <strong>{record.year} {record.teamName}</strong> · withdrew after {record.roundsCompleted} rounds · {record.driverPoints} driver points retained · {record.reputationLoss} reputation lost.
+              {record.reserve && <p>{record.reserve} replaced you. Simulated team finish: P{record.simulatedConstructorPosition}, {record.simulatedConstructorPoints} points (had {record.constructorPoints} at withdrawal).</p>}
+            </li>)}
+          </ol></details>}
           {championships.map((nextChampionship) => (
-            <button key={nextChampionship.carId}
+            <button key={seasonKey(nextChampionship)}
               type="button"
               onClick={() => {
-                onContinueChampionship(nextChampionship.carId);
+                onContinueChampionship(seasonKey(nextChampionship));
               }}
               className="mt-2.5 w-full flex items-center justify-between px-3.5 py-2 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-200 text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               <span>
-                Resume {nextChampionship.seasonYear ?? 2026} season · {getCarById(nextChampionship.carId).code} · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
+                Resume {nextChampionship.seasonYear ?? 2026} season · {nextChampionship.contract?.teamName ?? getCarById(nextChampionship.carId).code} · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
               </span>
               <Play className="w-3.5 h-3.5 text-sky-400" />
             </button>

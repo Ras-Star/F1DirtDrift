@@ -83,6 +83,34 @@ const CIRCUITS: Circuit[] = [
     bends: [[-160,11,-288,'G'],[-52,27,-285,'G'],[50,36,-217,'A'],[102,29,-265,'A'],[226,23,-234,'M'],[280,13,-151,'M'],[232,10,-56,'G'],[315,4,68,'G'],[227,2,199,'A'],[123,6,257,'G'],[-46,3,254,'A']] },
 ];
 
+const SPECIALS: Circuit[] = [
+  { id: 'rufiji_safari', name: 'Rufiji Safari Circuit', location: 'River delta floodplain', country: 'Tanzania',
+    cue: 'Flat launch into a fast levee; expect grip to fall away in the floodplain', mix: 'Fast asphalt levee · Mud bowls · Sandbar gravel',
+    width: 18, heading: .17, palette: ['#4790a0','#f8dda8','#77744a',0xfbce62], lighting: 'golden_savanna',
+    pit: 'canopies', skyline: 'islands', water: -1.3, test: true,
+    bends: [[-184,4,-299,'A'],[-42,8,-337,'A'],[134,7,-312,'G'],[247,4,-237,'G'],[332,1,-143,'M'],[268,1,-78,'M'],[327,2,31,'M'],[284,3,162,'D'],[144,5,287,'G'],[-32,4,287,'A']] },
+  { id: 'copper_switchbacks', name: 'Copperbelt Switchbacks', location: 'Terraced mine ridge', country: 'Zambia',
+    cue: 'Uphill launch; brake early before the steep downhill hairpin', mix: 'Red clay steps · Ridge gravel · Banked asphalt',
+    width: 15.4, heading: -.35, palette: ['#6486a5','#f4c4a5','#a05a45',0xf97f58], lighting: 'afternoon',
+    pit: 'workshops', skyline: 'scarps',
+    bends: [[-171,18,-262,'D'],[-62,30,-308,'G'],[39,47,-247,'G'],[105,60,-154,'A',.06],[185,67,-242,'A'],[304,48,-204,'G'],[298,30,-80,'D'],[220,24,-24,'D'],[298,17,109,'G'],[192,10,248,'D'],[49,7,299,'A'],[-52,3,263,'A']] },
+  { id: 'salar_twilight', name: 'Salar Twilight GP', location: 'High-altitude salt pans', country: 'Bolivia',
+    cue: 'Floodlit launch on firm salt crust; leave room for the off-camber chicane', mix: 'Salt gravel · Cold asphalt · Soft clay',
+    width: 19, heading: .53, palette: ['#19243f','#937994','#b0a6a3',0x9ad9f9], lighting: 'floodlit_night',
+    pit: 'hangar', skyline: 'mesas', test: true,
+    bends: [[-142,0,-275,'G'],[30,1,-292,'G'],[175,1,-282,'A'],[322,0,-230,'A'],[353,0,-45,'G'],[318,1,101,'D'],[219,3,86,'D'],[169,3,182,'G'],[80,2,263,'G'],[-65,1,257,'A']] },
+  { id: 'tasman_storm', name: 'Tasman Storm Circuit', location: 'Exposed headland and scrub', country: 'Australia',
+    cue: 'Downhill launch toward an exposed coast; protect the rear on the camber change', mix: 'Wet clay · Banked rock gravel · Coastal asphalt',
+    width: 16.4, heading: -.49, palette: ['#425571','#bec8c0','#4e5e4d',0x67c6bd], lighting: 'overcast_highland',
+    pit: 'lodge', skyline: 'cliffs',
+    bends: [[-170,9,-292,'A'],[-52,24,-293,'A'],[47,36,-213,'G',-.04],[163,43,-288,'G'],[262,29,-238,'D'],[330,20,-132,'M'],[253,9,-19,'M'],[321,6,102,'D'],[187,17,228,'G'],[72,13,281,'A'],[-59,5,260,'A']] },
+  { id: 'arctic_crown', name: 'Arctic Crown Grand Prix', location: 'Fell plateau above a glacial valley', country: 'Finland',
+    cue: 'Steep launch toward the fell; allow for low grip over the blind crest', mix: 'Frost-toned granite · Forest gravel · Paved bends',
+    width: 16, heading: .61, palette: ['#54718f','#dce8ed','#72857c',0xc6dfff], lighting: 'overcast_highland',
+    pit: 'lodge', skyline: 'summit', test: true,
+    bends: [[-171,17,-297,'G'],[-55,32,-285,'G'],[57,47,-303,'A'],[184,65,-249,'G'],[120,57,-149,'G'],[229,45,-94,'D'],[329,40,-153,'D'],[353,26,-16,'G'],[276,15,113,'A',.045],[194,12,237,'G'],[47,7,292,'G'],[-64,3,256,'A']] },
+];
+
 const start: Bend[] = [[-236,0,168,'A'],[-236,0,64,'A'],[-236,0,-83,'A'],[-222,1,-206,'A']];
 const returnToStraight: Bend = [-175,0,224,'A'];
 const pit: Array<[number, number, number]> = [[-207,0,218],[-221,0,168],[-221,0,81],[-221,0,-8],[-221,0,-91],[-226,0.3,-146]];
@@ -126,7 +154,8 @@ function buildCircuit(definition: Circuit, index: number): TrackSpec {
 }
 
 export const GLOBAL_CIRCUITS = CIRCUITS.map(buildCircuit);
-export const GLOBAL_VENUES = Object.fromEntries(CIRCUITS.map((course, index) => [
+export const SPECIAL_CIRCUITS = SPECIALS.map((track, index) => buildCircuit(track, index + CIRCUITS.length));
+export const GLOBAL_VENUES = Object.fromEntries([...CIRCUITS, ...SPECIALS].map((course, index) => [
   course.id,
   {
     rules: {

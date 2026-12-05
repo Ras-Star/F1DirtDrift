@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { VenueDesign } from '../data/venueDesign';
-import { terrainHeightAt, type CompiledTrack } from '../sim/trackMath';
+import { groundInstance } from './terrainGrounding';
+import { type CompiledTrack } from '../sim/trackMath';
 
 export function addVenuePaddock(paddock: THREE.Group, venue: VenueDesign): void {
   const wall = new THREE.MeshStandardMaterial({ color: venue.wall, roughness: 0.76 });
@@ -67,7 +68,7 @@ const FORMS: Record<VenueDesign['skyline'], { geometry: () => THREE.BufferGeomet
   breakwater: { geometry: () => new THREE.BoxGeometry(1, 1, 1), count: 27, w: 12, h: 12, d: 32 },
 };
 
-export function addVenueHorizon(group: THREE.Group, track: CompiledTrack, venue: VenueDesign, lowDetail: boolean): void {
+export function addVenueHorizon(group: THREE.Group, track: CompiledTrack, venue: VenueDesign, lowDetail: boolean, groundAt: (x: number, z: number) => number): void {
   const form = FORMS[venue.skyline];
   const { phase, elevationScale, depthScale } = venue.horizonProfile ?? { phase: .07, elevationScale: 1, depthScale: 1 };
   const bounds = new THREE.Box3();
@@ -88,10 +89,10 @@ export function addVenueHorizon(group: THREE.Group, track: CompiledTrack, venue:
     const distance = Math.min((halfSize.x + 45) / Math.max(0.001, Math.abs(cos)), (halfSize.z + 45) / Math.max(0.001, Math.abs(sin)));
     const x = center.x + cos * (distance + form.w * 0.85);
     const z = center.z + sin * (distance + form.d * depthScale * .85);
-    const y = terrainHeightAt(track, x, z);
-    pose.position.set(x, y + form.h * 0.16, z);
+    pose.position.set(x, 0, z);
     pose.rotation.y = angle;
     pose.scale.set(form.w * variation, form.h * variation * elevationScale, form.d * depthScale);
+    groundInstance(pose, landmarks.geometry, groundAt(x, z), 1.6);
     pose.updateMatrix();
     landmarks.setMatrixAt(index, pose.matrix);
     color.setHex(venue.horizon).multiplyScalar(0.78 + variation * 0.22);

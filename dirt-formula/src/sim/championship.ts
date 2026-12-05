@@ -1,5 +1,5 @@
 import { AI_RIVAL_PROFILES, getLiveryById } from '../data/cars';
-import type { ChampionshipFormat, ChampionshipStanding, ChampionshipState, EnduranceDistance, RaceResultSummary, SaveData, WorldRaceDistance } from '../types/game';
+import type { ChampionshipFormat, ChampionshipStanding, ChampionshipState, EnduranceDistance, RaceResultSummary, SaveData, TeamContract, WorldRaceDistance } from '../types/game';
 
 export const WORLD_RACE_DISTANCE_KM: Record<EnduranceDistance, number> = { quarter: 76.25, half: 152.5, full: 305 };
 export const WORLD_RACE_LAPS = { sprint: 6, short: 12, standard: 24, long: 40 } as const;
@@ -18,7 +18,7 @@ export function isCarCommitted(save: Pick<SaveData, 'activeChampionship' | 'park
   return activeSeasons(save).some((season) => season.carId === carId);
 }
 
-const PARTNERS = [
+export const CHAMPIONSHIP_PARTNERS = [
   { id: 'ai_6', name: 'N. Kimani', pace: 0.965 },
   { id: 'ai_7', name: 'L. Sørensen', pace: 0.945 },
   { id: 'ai_8', name: 'R. Sato', pace: 0.955 },
@@ -26,26 +26,27 @@ const PARTNERS = [
   { id: 'ai_10', name: 'Z. Dlamini', pace: 0.895 },
 ];
 const TEAMMATE = { id: 'ai_teammate', name: 'A. Njoroge', pace: 0.942 };
-export const CHAMPIONSHIP_AI = [...AI_RIVAL_PROFILES, ...PARTNERS, TEAMMATE];
+export const CHAMPIONSHIP_AI = [...AI_RIVAL_PROFILES, ...CHAMPIONSHIP_PARTNERS, TEAMMATE];
 
 export function createChampionshipGrid(
   format: ChampionshipFormat,
-  player: Pick<ChampionshipStanding, 'name' | 'carId' | 'liveryId'>
+  player: Pick<ChampionshipStanding, 'name' | 'carId' | 'liveryId'>,
+  contract?: TeamContract
 ): ChampionshipStanding[] {
   const world = format === 'world';
   const rivals = AI_RIVAL_PROFILES.flatMap((driver, index) => {
-    const liveryId = driver.liveryId;
+    const liveryId = driver.liveryId === contract?.teamId ? 'savanna_gold' : driver.liveryId;
     const entry: ChampionshipStanding = {
-      racerId: driver.id, name: driver.name, carId: driver.carId, liveryId,
+      racerId: driver.id, name: driver.liveryId === contract?.teamId ? 'A. Njoroge' : driver.name, carId: driver.carId, liveryId,
       raceNumber: world ? String(11 + index * 10) : undefined,
-      teamId: world ? driver.liveryId : undefined, isPlayer: false, points: 0, wins: 0,
+      teamId: world ? liveryId : undefined, isPlayer: false, points: 0, wins: 0,
     };
-    const partner = PARTNERS[index];
-    return world ? [entry, { ...entry, racerId: partner.id, name: partner.name, raceNumber: String(12 + index * 10) }] : [entry];
+    const partner = CHAMPIONSHIP_PARTNERS[index];
+    return world ? [entry, { ...entry, racerId: partner.id, name: driver.liveryId === contract?.teamId ? 'T. Otieno' : partner.name, raceNumber: String(12 + index * 10) }] : [entry];
   });
   if (world) {
     rivals.push({
-      ...player, racerId: TEAMMATE.id, name: TEAMMATE.name, teamId: 'player_team', raceNumber: '72',
+      ...player, racerId: TEAMMATE.id, name: contract?.teammate ?? TEAMMATE.name, teamId: 'player_team', raceNumber: '72',
       isPlayer: false, points: 0, wins: 0,
     });
   }
@@ -94,7 +95,7 @@ export function getConstructorStandings(standings: ChampionshipStanding[]) {
     if (!driver.teamId) return;
     const id = driver.teamId;
     const team = teams.get(id) ?? {
-      id, name: id === 'player_team' ? 'Your Works Team' : getLiveryById(id).team,
+      id, name: id === 'player_team' ? getLiveryById(driver.liveryId).team : getLiveryById(id).team,
       points: 0, wins: 0, finishes: [], isPlayer: id === 'player_team',
     };
     team.points += driver.points;

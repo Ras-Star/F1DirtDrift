@@ -1,3 +1,4 @@
+import { seasonKey } from '../sim/careerContracts';
 import { CARS, LIVERIES, UPGRADES, getCarById } from '../data/cars';
 import { DEFAULT_DRIVER_NAME, normalizeDriverName } from '../data/driverProfile';
 import {
@@ -189,8 +190,8 @@ export function setDriverName(save: SaveData, value: string): SaveData {
 }
 
 export function saveActiveChampionship(save: SaveData, champ: ChampionshipState | null): SaveData {
-  const parked = (save.parkedChampionships ?? []).filter((season) => season.carId !== champ?.carId);
-  if (champ && save.activeChampionship?.active && save.activeChampionship.carId !== champ.carId) {
+  const parked = (save.parkedChampionships ?? []).filter((season) => !champ || seasonKey(season) !== seasonKey(champ));
+  if (champ && save.activeChampionship?.active && seasonKey(save.activeChampionship) !== seasonKey(champ)) {
     parked.push(save.activeChampionship);
   }
   return { ...save, activeChampionship: champ ?? parked.shift() ?? null, parkedChampionships: parked };
@@ -277,7 +278,8 @@ export function applyRaceRewardToSave(save: SaveData, summary: RaceResultSummary
     ...save,
     credits: save.credits + summary.creditsEarned,
     totalRaces: save.totalRaces + (competitive ? 1 : 0),
-    totalWins: save.totalWins + (competitive && summary.playerPosition === 1 ? 1 : 0),
+    competitiveDriveMs: (save.competitiveDriveMs ?? save.totalRaces * 60_000) + (competitive ? Math.max(0, summary.rawTimeMs) : 0),
+    totalWins: save.totalWins + (competitive && summary.classification.some((row) => row.isPlayer && row.position === 1 && row.classified !== false && row.finished && !row.retirement) ? 1 : 0),
     medals: {
       gold: save.medals.gold + (medal === 'gold' ? 1 : 0),
       silver: save.medals.silver + (medal === 'silver' ? 1 : 0),

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, Flag, Headphones, Plus, Wrench } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
@@ -11,6 +11,8 @@ import { TEAM_GOALS } from '../sim/teamProgress';
 import { TeamMark, teamName } from './TeamMark';
 import { TeamDebriefPanel } from './ChampionshipAwards';
 import type { ChampionshipStanding, StrategyProfile, TeamGoal } from '../types/game';
+import { departureImpact } from '../sim/careerContracts';
+import { TrackBriefing } from './TrackBriefing';
 import { ChassisSetupSelector } from './ChassisSetupSelector';
 
 const MEDIA: Record<MediaFocus, { label: string; response: string }> = {
@@ -20,7 +22,7 @@ const MEDIA: Record<MediaFocus, { label: string; response: string }> = {
 };
 const COMPOUNDS = Object.keys(COMPOUND_SPECS) as TyreCompound[];
 
-export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onDrive, onRace, onBack }: {
+export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onMeeting, onDrive, onLeave, onRace, onBack }: {
   season: ChampionshipState;
   weekend: TeamWeekend;
   laps: number;
@@ -28,11 +30,16 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
   grid: Array<{ driver: ChampionshipStanding; bestMs: number | null }>;
   ownedLiveryIds: string[];
   onChange: (next: TeamWeekend) => void;
+  onLeave: () => void;
+  onMeeting: (driverChoice: StrategyProfile, agreed: StrategyProfile, wholeSeason: boolean) => void;
   onDrive: (session: TeamSession) => void;
   onRace: () => void;
   onBack: () => void;
 }) {
   const track = getTrackById(season.trackIds[season.roundIndex]);
+  const [inspectTrackId, setInspectTrackId] = useState<string>();
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const impact = departureImpact(season);
   const year = season.seasonYear ?? 2026;
   const calendar = savedSeasonCalendar(season);
   const eventDate = calendar[season.roundIndex];
@@ -74,6 +81,21 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             </li>)}
           </ol>
         </details>
+        <details className="career-card">
+          <summary className="cursor-pointer font-bold text-sky-200">3D track analysis and strategy meeting</summary>
+          <TrackBriefing track={getTrackById(inspectTrackId ?? track.id)} season={season} weekend={weekend} weather={weather} laps={laps} onInspect={setInspectTrackId} onAgree={onMeeting} />
+        </details>
+        {season.contract && <section className="career-card" aria-label="Season driver announcement">
+          <h2 className="font-bold">{season.contract.teamName} driver line-up</h2>
+          <p>Race drivers: {grid.find(({ driver }) => driver.isPlayer)?.driver.name} and {season.contract.teammate}</p>
+          <p>Reserve: {season.contract.reserve} · eligible for free practice only</p>
+        </section>}
+        <section className="career-card" aria-label="Championship withdrawal">
+          <button type="button" className="career-button" aria-expanded={confirmLeave} onClick={() => setConfirmLeave((open) => !open)}>Leave championship</button>
+          {confirmLeave && <div className="mt-2"><p>Existing results stay on record: {impact.driverPoints} driver points{impact.constructorPoints !== null && ', ' + impact.constructorPoints + ' team points'}. No further personal points for the {impact.roundsMissed} remaining rounds. {season.contract ? 'The reserve becomes the team’s replacement; you lose ' + impact.reputationLoss + ' reputation.' : 'Custom entries carry no reputation penalty.'}</p>
+            <button type="button" className="career-button mt-2 !border-rose-500" onClick={onLeave}>Confirm withdrawal</button>
+          </div>}
+        </section>
         {season.lastDebrief && <TeamDebriefPanel debrief={season.lastDebrief} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-3">
@@ -88,7 +110,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             <details className="career-card" open>
               <summary className="cursor-pointer font-bold text-sky-200">Weekend livery showcase</summary>
               <label className="mt-2 flex flex-wrap items-center gap-2">Cruze Works paint
-                <select className={selectClass} value={playerLivery} onChange={(event) => onChange({ ...weekend, liveryId: event.target.value })}>
+                <select disabled={Boolean(season.contract)} className={selectClass} value={playerLivery} onChange={(event) => onChange({ ...weekend, liveryId: event.target.value })}>
                   {[...new Set([playerLivery, ...ownedLiveryIds].filter((id): id is string => Boolean(id)))].map((id) =>
                     <option key={id} value={id}>{getLiveryById(id).name}</option>)}
                 </select>
@@ -123,6 +145,10 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                 <div><h2 className="font-display font-bold">Free practice</h2><p className="text-xs text-slate-300">Best lap: {formatRaceTime(weekend.practiceBestMs)}</p></div>
                 <button type="button" className={actionClass} onClick={() => onDrive('practice')}>Drive practice</button>
               </div>
+              {season.contract && <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-700 pt-2">
+                <div><h3 className="font-bold">Reserve practice · {season.contract.reserve}</h3><p>Best lap: {formatRaceTime(weekend.reserveBestMs ?? null)}</p></div>
+                <button type="button" className={actionClass} onClick={() => onDrive('reserve_practice')}>Drive as reserve</button>
+              </div>}
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-700 pt-3">
                 <div><h2 className="font-display font-bold">Qualifying</h2>
                   <p className="text-xs text-slate-300">6 minutes · best clean lap sets your grid spot</p>

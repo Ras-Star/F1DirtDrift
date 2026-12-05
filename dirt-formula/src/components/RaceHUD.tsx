@@ -13,11 +13,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { COMPOUND_SPECS } from '../data/cars';
-import { RADIO_PROMPTS, type RadioTopic } from '../sim/teamRadio';
+import { STRATEGY_CALLS } from '../sim/raceDecisions';
+import { SignalControls } from './SignalControls';
+import { RADIO_PROMPTS, radioUnlocked, type RadioTopic } from '../sim/teamRadio';
 import { RaceTelemetry } from './RaceTelemetry';
 import { TouchShifterSelector } from './TouchShifterSelector';
 import { Headphones } from 'lucide-react';
-import type { TeamSession } from '../types/game';
+import type { RaceStrategyCall, StewardReview, TeamSession } from '../types/game';
 import { MobileShiftRail } from './MobileShiftRail';
 import { formatRaceTime as formatLapTime } from '../sim/raceTiming';
 import { RaceTimingTower } from './RaceTimingTower';
@@ -45,6 +47,9 @@ interface RaceHUDProps {
   mode: RaceMode;
   teamSession?: TeamSession;
   completedRaces: number;
+  driveMs: number;
+  onStrategyCall: (call: RaceStrategyCall) => void;
+  onReportDriver: (id: string, reason: StewardReview['reason']) => void;
   onTeamRadio: (topic: RadioTopic) => void;
   trackId: string;
   settings: GameSettings;
@@ -71,6 +76,7 @@ interface RaceHUDProps {
   onTogglePause: () => void;
   onResume: () => void;
   onFullscreen?: () => void;
+  fullscreenActive: boolean;
   fullscreenNotice?: string;
   onRestart: () => void;
   onExitToMenu: () => void;
@@ -118,6 +124,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onToggleDrivingMode,
   onCyclePaceMode,
   onTeamRadio,
+  driveMs,
+  onStrategyCall,
+  onReportDriver,
   teamSession,
   completedRaces,
   onHorn,
@@ -129,6 +138,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onTogglePause,
   onResume,
   onFullscreen,
+  fullscreenActive,
   fullscreenNotice,
   onRestart,
   onExitToMenu,
@@ -335,7 +345,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             </div>
           </div>
 
-          {hud.phase !== 'paused' && <RaceTimingTower rows={hud.standings} />}
+          {hud.phase !== 'paused' && <RaceTimingTower rows={hud.standings} reviews={hud.stewardReviews} nearby={hud.recentlyInvolved}
+            onReport={hud.phase === 'racing' && (mode === 'championship' || mode === 'quick_race') ? onReportDriver : undefined} />}
           <div className="race-weather-strip" aria-label="Track conditions">
             <span>{hud.lightLabel}</span>
             {hud.trackWetness > 0.05 && <span>{Math.round(hud.trackWetness * 100)}% wet</span>}
@@ -588,8 +599,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
+        {hud.phase === 'racing' && (hud.wake ?? 0) > .33 && !hud.localYellow && <div className="rounded border border-sky-400/60 bg-slate-950/90 px-2 py-1 text-[10px] font-bold uppercase text-sky-200">Slipstream <span className="font-normal normal-case">· less downforce in corners</span></div>}
         {hud.phase === 'finished' && (
-          <div className="race-finish-banner" role="status"><Flag className="w-4 h-4" /> Chequered flag · Finalizing results{hud.classificationSeconds ? ' · ' + hud.classificationSeconds + 's' : ''}</div>
+          <div className="race-finish-banner" role="status"><Flag className="w-4 h-4" /> {hud.retirement ? 'DNF · ' + hud.retirement : 'Chequered flag · Finalizing results'}{hud.classificationSeconds ? ' · ' + hud.classificationSeconds + 's' : ''}</div>
         )}
 
         {hud.activeNotice && hud.pitStatus !== 'servicing' && (
@@ -642,17 +654,30 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 <summary className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
                   <Headphones size={14} /> Team talk
                 </summary>
+                <div className="radio-content">
+                  {mode === 'championship' && hud.liveStrategy && <section aria-label="Live race strategy" className="mb-2 border-b border-slate-600 pb-2">
+                    <p className="px-1 text-xs font-bold text-amber-300">{hud.liveStrategy.label}{hud.liveStrategy.stop ? ' · Box L' + hud.liveStrategy.stop.lap + ' · ' + COMPOUND_SPECS[hud.liveStrategy.stop.compound].short : ''}</p>
+                    <div className="mt-1 grid grid-cols-2 gap-1">{(Object.keys(STRATEGY_CALLS) as RaceStrategyCall[]).map((call) => <button key={call} type="button" className="career-button" onClick={(event) => {
+                      event.currentTarget.closest('details')?.removeAttribute('open'); onStrategyCall(call);
+                    }}>{STRATEGY_CALLS[call].label}</button>)}</div>
+                  </section>}
                 <ul aria-label="Driver radio calls">
                   {(Object.keys(RADIO_PROMPTS) as RadioTopic[]).map((topic) => {
                     const prompt = RADIO_PROMPTS[topic];
-                    const locked = completedRaces < prompt.unlockAt;
+                    const locked = !radioUnlocked(topic, completedRaces, driveMs);
                     return <li key={topic}><button type="button" className="career-button" disabled={locked}
                       onClick={(event) => {
                         event.currentTarget.closest('details')?.removeAttribute('open');
                         onTeamRadio(topic);
-                      }}>{prompt.label}{locked && <small>{prompt.unlockAt} races</small>}</button></li>;
+                      }}>{prompt.label}{locked && <small>{prompt.unlockAt} races{'minutes' in prompt ? ' / ' + prompt.minutes + ' min' : ''}</small>}</button></li>;
                   })}
                 </ul>
+                {hud.liveStrategy?.transcript.length ? <details className="mt-2 p-1 text-xs"><summary>Radio transcript</summary>
+                  <ol className="mt-1 space-y-2">{hud.liveStrategy.transcript.slice().reverse().map((message, index) => <li key={index}>
+                    {message.driverText && <p className="text-amber-200">Driver: {message.driverText}</p>}
+                    <p>{message.source}: {message.text}</p>
+                  </li>)}</ol></details> : null}
+                </div>
               </details>}
               {mode !== 'time_trial' && (
                 <button
@@ -679,75 +704,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                         : 'Pit'}
                 </button>
               )}
-
-              {touchControls && <><button
-                type="button"
-                data-testid="hud-horn-btn"
-                aria-label="Horn"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  onHorn(true);
-                }}
-                onPointerUp={() => onHorn(false)}
-                onPointerCancel={() => onHorn(false)}
-                onLostPointerCapture={() => onHorn(false)}
-                className={`px-2.5 py-1.5 rounded border text-[11px] font-bold uppercase cursor-pointer min-h-[36px] touch-none ${
-                  hud.hornActive
-                    ? 'bg-amber-500 border-amber-300 text-slate-950'
-                    : 'bg-[#0B0F14]/88 border-slate-700 text-slate-200'
-                }`}
-              >
-                Horn
-              </button>
-
-              <div className="flex items-center rounded bg-[#0B0F14]/88 border border-slate-700 p-0.5 gap-0.5 min-h-[36px]">
-                <button
-                  type="button"
-                  data-testid="hud-indicator-left"
-                  aria-label="Left turn indicator"
-                  onClick={() => onToggleIndicator('left')}
-                  className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer ${
-                    (hud.indicator === 'left' || hud.indicator === 'hazard') && hud.indicatorBlinkOn
-                      ? 'bg-amber-500 text-slate-950'
-                      : hud.indicator === 'left'
-                        ? 'bg-amber-500/30 text-amber-300'
-                        : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  ◀
-                </button>
-                <button
-                  type="button"
-                  data-testid="hud-indicator-hazard"
-                  aria-label="Hazard lights"
-                  onClick={() => onToggleIndicator('hazard')}
-                  className={`px-1.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
-                    hud.indicator === 'hazard' && hud.indicatorBlinkOn
-                      ? 'bg-rose-500 text-white'
-                      : hud.indicator === 'hazard'
-                        ? 'bg-rose-500/30 text-rose-300'
-                        : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  ⚠
-                </button>
-                <button
-                  type="button"
-                  data-testid="hud-indicator-right"
-                  aria-label="Right turn indicator"
-                  onClick={() => onToggleIndicator('right')}
-                  className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer ${
-                    (hud.indicator === 'right' || hud.indicator === 'hazard') && hud.indicatorBlinkOn
-                      ? 'bg-amber-500 text-slate-950'
-                      : hud.indicator === 'right'
-                        ? 'bg-amber-500/30 text-amber-300'
-                        : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  ▶
-                </button>
-              </div></>}
 
               {(hud.offTrack || hud.wrongWay || hud.stuckOrOverturned) && (
                 <button
@@ -964,6 +920,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             <MobileShiftRail mode={hud.drivingMode} manual={hud.transmission === 'manual'} gear={hud.gear}
               shifterStyle={touchSettings.shifterStyle}
               onMode={onToggleDrivingMode} onShift={onShiftGear} />
+            <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive} onHorn={onHorn} onSignal={onToggleIndicator} />
             <div className="flex flex-col gap-1.5">
               <button
                 type="button"
@@ -1047,7 +1004,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </button>
             </div>
 
-            {onFullscreen && <button type="button" onClick={onFullscreen} className="mt-3 rounded border border-slate-600 px-3 py-2 text-xs font-bold text-slate-100">Enter fullscreen</button>}
+            {onFullscreen && <button type="button" onClick={onFullscreen} className="mt-3 rounded border border-slate-600 px-3 py-2 text-xs font-bold text-slate-100" >{fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}</button>}
             {fullscreenNotice && <p role="status" className="mt-2 text-xs text-slate-300">{fullscreenNotice}</p>}
             <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Left column: Camera, Steering Mode, Audio, Graphics */}

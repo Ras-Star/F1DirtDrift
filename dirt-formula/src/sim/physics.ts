@@ -82,6 +82,8 @@ export interface CollisionEvent {
   y: number;
   z: number;
   severity: number; // 0..1
+  responsibleId?: string;
+  unsafeRejoinId?: string;
   label?: string;
 }
 
@@ -654,6 +656,21 @@ export function computePitSteerAssist(
   return Math.max(-0.85, Math.min(0.85, yawErr * 1.95));
 }
 
+export function aerodynamicWake(car: CarPhysicsState, others: readonly CarPhysicsState[]) {
+  if (car.surface !== 'asphalt' || car.inPitCorridor || car.offTrack || car.speed < 18) return 0;
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  let strength = 0;
+  for (const other of others) {
+    if (other.id === car.id || other.inPitCorridor || other.offTrack || other.speed < 14 || Math.abs(car.y - other.y) > 2.2) continue;
+    const dx = other.x - car.x, dz = other.z - car.z;
+    const ahead = dx * fx + dz * fz;
+    const lateral = Math.abs(dx * fz - dz * fx);
+    if (ahead < 3 || ahead > 36 || lateral > 2.8 || Math.cos(other.yaw - car.yaw) < .83) continue;
+    strength = Math.max(strength, (1 - (ahead - 3) / 33) * (1 - lateral / 2.8));
+  }
+  return strength;
+}
+
 export function stepCarPhysics(
   car: CarPhysicsState,
   input: ControlInput,
@@ -669,7 +686,8 @@ export function stepCarPhysics(
   pitSpeedLimitKmh: number,
   allowMovement: boolean,
   timeElapsed: number,
-  wetness = weather === 'rain' ? 1 : 0
+  wetness = weather === 'rain' ? 1 : 0,
+  wake = 0,
 ): { wearDelta: number; barrierEvents: CollisionEvent[]; newDamage: PartDamage } {
   car.brakeDemand = input.brake;
   const proj = projectOntoTrack(track, car.x, car.z, car.lastProj?.sampleIndex);
@@ -747,7 +765,7 @@ export function stepCarPhysics(
     totalSpeed,
     partDamage,
     wetness
-  ) * tyreTemperatureGrip(compound, car.tyreTemperatureC);
+  ) * tyreTemperatureGrip(compound, car.tyreTemperatureC) * (1 - (isAsphalt ? wake * formulaWeight * .085 : 0));
   // Subtle real electronic diff/suspension & drivetrain balance without breaking gameplay:
   // 4WD gives slight loose-surface traction confidence; 2WD gives nimble turn-in & slight top-end aero efficiency
   const is4wd = car.drivetrain === '4wd';
@@ -860,7 +878,7 @@ export function stepCarPhysics(
   const offTrackDrag = car.offTrack ? 1.45 : 0;
   // Damaged front wing adds turbulent aero drag; Rally mode has softer ride/aero trim penalty at high asphalt speed
   const aeroDrag =
-    0.0022 *
+    0.0022 * (1 - (isAsphalt && forwardSpeed > 0 ? wake * .24 : 0)) *
     (1 + stats.aeroDownforce * 0.25 + partDamage.frontWing * 0.32 + (isAsphalt ? rallyWeight * 0.09 : 0)) *
     forwardSpeed *
     Math.abs(forwardSpeed);
@@ -1199,8 +1217,17 @@ export function resolveCarCollisions(
                 if (damages[j]) applyImpactDamage(damages[j], severity, frontB, 1 - frontB);
               }
 
+              const headingA = afx * bestNx + afz * bestNz;
+              const headingB = bfx * bestNx + bfz * bestNz;
+              const rejoining = a.offTrack !== b.offTrack ? (a.offTrack ? a : b) : undefined;
+              const rejoinProjection = rejoining?.lastProj;
+              const inwardSpeed = rejoining && rejoinProjection ? (rejoining.vx * rejoinProjection.rx + rejoining.vz * rejoinProjection.rz) * -Math.sign(rejoinProjection.lateralOffset) : 0;
+              const unsafeRejoinId = inwardSpeed > 2 ? rejoining?.id : undefined;
+              const responsibleId = headingA > .78 && headingB > .78 ? a.id : headingA < -.78 && headingB < -.78 ? b.id : undefined;
               events.push({
                 type: 'car',
+                responsibleId,
+                unsafeRejoinId,
                 carAId: a.id,
                 carBId: b.id,
                 x: (bestAx + bestBx) * 0.5,

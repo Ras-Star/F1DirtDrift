@@ -67,7 +67,7 @@
 .race-radio-picker { position: relative; }
 .race-radio-picker summary { list-style: none; }
 .race-radio-picker summary::-webkit-details-marker { display: none; }
-.race-radio-picker ul {
+.race-radio-picker > .radio-content {
   position: absolute;
   bottom: calc(100% + .35rem);
   left: 0;
@@ -86,7 +86,22 @@
 .race-radio-picker li button { width: 100%; justify-content: space-between; text-align: left; }
 .race-radio-picker small { flex-shrink: 0; color: #b7c9dc; }
 .timing-tower [data-teammate="true"] { background: #153146; color: #ddf8ff; }
-.timing-tower th svg { width: 13px; height: 13px; vertical-align: middle; }
+.timing-tower th svg { width: 12px; height: 12px; }
+.timing-driver { display: flex; align-items: center; gap: .2rem; }
+.timing-driver abbr { flex-shrink: 0; font-size: 8px; }
+.timing-driver-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+.steward-picker { position: relative; pointer-events: auto; padding: .2rem .4rem; font-size: .67rem; }
+.steward-picker summary { cursor: pointer; font-weight: 700; color: #fcd68e; }
+.steward-picker form { position: absolute; z-index: 12; inset-inline-start: 0; width: min(14rem, 44vw); display: grid; gap: .3rem; padding: .45rem; background: #0b1523; border: 1px solid #627789; border-radius: .35rem; }
+.steward-picker label { display: grid; gap: .18rem; }
+.steward-picker select { min-width: 0; width: 100%; padding: .25rem; border: 1px solid #395064; background: #121e30; }
+.signal-controls { position: absolute; right: 0; bottom: calc(100% + .3rem); display: flex; gap: .2rem; touch-action: none; }
+.signal-controls .career-button { min-height: 34px; padding: .24rem .44rem; min-width: 34px; }
+.signal-controls [data-lit="true"] { color: #28200d; background: #f4ae44; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .timing-tower[data-expanded="false"] .timing-compound-column { display: none; }
+  .timing-tower[data-expanded="false"] .timing-driver svg { display: none; }
+}
 
 html, body {
   overscroll-behavior: none;

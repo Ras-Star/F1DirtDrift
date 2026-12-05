@@ -270,6 +270,9 @@ export interface LastRaceSetup {
 }
 
 export interface SaveData {
+  careerReputation?: number;
+  careerWithdrawals?: CareerWithdrawal[];
+  competitiveDriveMs?: number;
   championshipCertificates?: ChampionshipCertificate[];
   driverKit?: string;
   venueSkin?: string;
@@ -300,7 +303,7 @@ export interface SaveData {
 
 export interface PenaltyRecord {
   id: string;
-  reason: 'track_cut' | 'jump_start' | 'pit_speed' | 'recovery';
+  reason: 'track_cut' | 'jump_start' | 'pit_speed' | 'recovery' | 'stewards';
   label: string;
   seconds: number;
   lap: number;
@@ -322,6 +325,7 @@ export type PitStatus =
   | 'released';
 
 export interface RacerRaceState {
+  retirement?: string;
   id: string;
   name: string;
   isPlayer: boolean;
@@ -367,6 +371,7 @@ export interface RacerRaceState {
 }
 
 export interface LiveStanding {
+  retirement?: string;
   teamId?: string;
   liveryId?: string;
   id: string;
@@ -383,6 +388,11 @@ export interface LiveStanding {
 }
 
 export interface RaceHudSnapshot {
+  retirement?: string;
+  wake?: number;
+  liveStrategy?: LiveRaceStrategy;
+  stewardReviews?: StewardReview[];
+  recentlyInvolved?: string[];
   phase: RacePhase;
   countdownLights: number; // 0..5 red lights, -1 = lights out / go
   startCue?: string;
@@ -478,6 +488,7 @@ export interface RaceHudSnapshot {
 }
 
 export interface ClassificationRow {
+  retirement?: string;
   racerId: string;
   name: string;
   isPlayer: boolean;
@@ -516,6 +527,8 @@ export interface RaceResultSummary {
   medalEarned: 'gold' | 'silver' | 'bronze' | null;
   classification: ClassificationRow[];
   incidents?: RaceIncident[];
+  stewardReviews?: StewardReview[];
+  strategyLog?: RaceRadioMessage[];
   penalties: PenaltyRecord[];
 }
 
@@ -531,7 +544,11 @@ export interface RaceIncident {
   timeMs: number;
   s: number;
   drivers: string[];
-  kind: 'contact' | 'impact' | 'spin';
+  driverIds?: string[];
+  severity?: number;
+  responsibleId?: string;
+  unsafeRejoinId?: string;
+  kind: 'contact' | 'impact' | 'spin' | 'retirement';
 }
 
 export type EnduranceDistance = 'quarter' | 'half' | 'full';
@@ -556,7 +573,7 @@ export interface SeasonDate {
 }
 
 export type ChassisSetup = 'balanced' | 'tarmac' | 'gravel';
-export type TeamSession = 'practice' | 'qualifying';
+export type TeamSession = 'practice' | 'qualifying' | 'reserve_practice';
 export type MediaFocus = 'pace' | 'team' | 'conditions';
 
 export interface PitStrategyStop {
@@ -593,7 +610,50 @@ export interface ChampionshipCertificate {
   completedAt: string;
 }
 
+export interface TeamContract {
+  id: string;
+  teamId: string;
+  teamName: string;
+  carId: string;
+  teammate: string;
+  reserve: string;
+  goal: TeamGoal;
+  recommendedProfile: StrategyProfile;
+}
+
+export interface CareerWithdrawal {
+  teamName: string;
+  year: number;
+  driverPoints: number;
+  constructorPoints: number | null;
+  roundsCompleted: number;
+  roundsMissed: number;
+  reputationLoss: number;
+  reserve?: string;
+  simulatedConstructorPoints?: number;
+  simulatedConstructorPosition?: number;
+}
+
+export type RaceStrategyCall = 'push' | 'protect' | 'crossover' | 'extend' | 'box';
+export interface LiveRaceStrategy {
+  label: string;
+  stop?: PitStrategyStop;
+  compound: TyreCompound;
+  transcript: RaceRadioMessage[];
+}
+
+export interface StewardReview {
+  driverId: string;
+  driverName: string;
+  reason: 'contact' | 'unsafe_rejoin';
+  filedAtMs: number;
+  verdict: 'pending' | 'penalty' | 'no_action';
+  explanation?: string;
+}
+
 export interface TeamWeekend {
+  reserveBestMs?: number | null;
+  meeting?: { driverChoice: StrategyProfile; agreed: StrategyProfile };
   profile?: StrategyProfile;
   goal?: TeamGoal;
   liveryId?: string;
@@ -608,6 +668,7 @@ export interface TeamWeekend {
 }
 
 export interface ChampionshipState {
+  contract?: TeamContract;
   enteredAt?: string;
   teamStrategy?: StrategyProfile;
   lastDebrief?: TeamDebrief;

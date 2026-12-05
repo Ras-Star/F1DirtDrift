@@ -8,6 +8,7 @@ import {
   getCarById,
   getLiveryById,
 } from '../data/cars';
+import { TRACK_REWARDS, trackRewardProgress } from '../data/trackRewards';
 import { CAREER_REWARDS, careerRewardProgress } from '../data/careerRewards';
 import { CertificateDownload } from './ChampionshipAwards';
 import { getEquippedForCar, rallyGiftProgress } from '../storage/saveSystem';
@@ -65,7 +66,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
 }) => {
   const [tab, setTab] = useState(initialTab);
   const rewards = CARS.filter((car) => car.giftGoal);
-  const [rewardSection, setRewardSection] = useState<'cars' | 'merch' | 'certificates'>('cars');
+  const [rewardSection, setRewardSection] = useState<'cars' | 'merch' | 'certificates' | 'circuits'>('cars');
   const [rewardId, setRewardId] = useState(rewards[0].id);
   const [inspectCarId, setInspectCarId] = useState<string>(save.selectedCarId);
   const [hoveredUpgrade, setHoveredUpgrade] = useState<UpgradeSpec | null>(null);
@@ -133,8 +134,15 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
           <nav className="mb-2 flex flex-wrap gap-2" aria-label="Reward collection">
             <button type="button" className="career-button" aria-pressed={rewardSection === 'cars'} onClick={() => setRewardSection('cars')}>Rally gifts</button>
             <button type="button" className="career-button" aria-pressed={rewardSection === 'merch'} onClick={() => setRewardSection('merch')}>Digital merch</button>
+            <button type="button" className="career-button" aria-pressed={rewardSection === 'circuits'} onClick={() => setRewardSection('circuits')}>Reward circuits</button>
             <button type="button" className="career-button" aria-pressed={rewardSection === 'certificates'} onClick={() => setRewardSection('certificates')}>Certificates</button>
           </nav>
+          {rewardSection === 'circuits' && <section aria-label="Reward circuits" className="grid gap-2 sm:grid-cols-2">{TRACK_REWARDS.map(({ track }) => {
+            const progress = trackRewardProgress(save, track.id)!;
+            return <article key={track.id} className="career-card"><h3 className="font-bold">{track.name}</h3>
+              <p>{track.surfaceMixLabel}</p><p className="text-sky-200">{progress.unlocked ? 'Unlocked · available in event setup' : Math.min(progress.elapsed, progress.minutes) + '/' + progress.minutes + ' race minutes' + (progress.podiums ? ' · ' + Math.min(progress.earnedPodiums, progress.podiums) + '/' + progress.podiums + ' clean podiums' : '')}</p>
+            </article>;
+          })}</section>}
           {rewardSection === 'merch' && <ul className="grid gap-2 sm:grid-cols-2" aria-label="Digital merchandise">{CAREER_REWARDS.map((reward) => {
             const progress = careerRewardProgress(save, reward);
             const unlocked = progress === reward.amount;

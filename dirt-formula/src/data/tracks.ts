@@ -1,5 +1,5 @@
 import { TrackSpec } from '../types/game';
-import { GLOBAL_CIRCUITS } from './globalCircuits';
+import { GLOBAL_CIRCUITS, SPECIAL_CIRCUITS } from './globalCircuits';
 import { EXPANSION_TRACKS } from './expansionTracks';
 
 export const TRACKS: TrackSpec[] = [
@@ -620,5 +620,5 @@ export const TRACKS: TrackSpec[] = [
 TRACKS.push(...EXPANSION_TRACKS, ...GLOBAL_CIRCUITS);
 
 export function getTrackById(trackId: string): TrackSpec {
-  return TRACKS.find((t) => t.id === trackId) ?? TRACKS[0];
+  return TRACKS.find((t) => t.id === trackId) ?? SPECIAL_CIRCUITS.find((t) => t.id === trackId) ?? TRACKS[0];
 }

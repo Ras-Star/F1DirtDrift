@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { groundInstance, makeRenderedGround } from './terrainGrounding';
 import { addGroundedBarriers, addPitDressing } from './safetyBarriers';
 import { getVenueRules } from '../data/venueRules';
 import { disposeResources } from './disposeResources';
@@ -12,6 +13,7 @@ import {
   isPitOpeningOnRightSide,
   projectOntoPit,
   terrainHeightAt,
+  projectOntoTrack,
 } from '../sim/trackMath';
 import { SessionLight, SurfaceType } from '../types/game';
 import {
@@ -48,13 +50,15 @@ export function buildTrackScene(
 
   const style = getVenueDesign(track.spec.id);
   const venue = skinColor ? { ...style, trim: new THREE.Color(skinColor).getHex() } : style;
-  addVenueHorizon(group, track, venue, isSoftwareGl);
   const samples = track.samples;
   const n = samples.length;
   const isNight = light === 'night' || (light === 'venue' && track.spec.lighting === 'floodlit_night');
 
-  const isClearOfPit = (x: number, z: number, minDist = 6.8): boolean =>
-    projectOntoPit(track, x, z).distance > minDist;
+  const isClearOfPit = (x: number, z: number, minDist = 6.8): boolean => {
+    if (projectOntoPit(track, x, z).distance <= minDist) return false;
+    const road = projectOntoTrack(track, x, z);
+    return road.absLateral > road.halfWidth + 3;
+  };
 
   // 0. Procedural Gradient Sky Dome + Sun / Moon Disc + Stars / Clouds
   const skyGeo = new THREE.SphereGeometry(590, 28, 16);
@@ -174,6 +178,17 @@ export function buildTrackScene(
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
   disposables.push(terrainGeo, terrainMat);
+  const groundAt = makeRenderedGround(posAttr, terrainSize, segs);
+  addVenueHorizon(group, track, venue, isSoftwareGl, groundAt);
+
+  // Fill cut slopes beneath track and pit edges so raised ribbons meet the visible ground.
+  const supports: number[] = [];
+  function plantRoadEdge(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
+    const ay = Math.min(a.y, groundAt(a.x, a.z) - .18);
+    const by = Math.min(b.y, groundAt(b.x, b.z) - .18);
+    if (ay + .3 >= a.y && by + .3 >= b.y) return;
+    supports.push(a.x, a.y, a.z, a.x, ay, a.z, b.x, b.y, b.z, b.x, b.y, b.z, a.x, ay, a.z, b.x, by, b.z);
+  }
 
   // Water plane + sailboats for Lake Victoria GP
   if (track.spec.waterLevel !== null) {
@@ -191,11 +206,11 @@ export function buildTrackScene(
     group.add(waterMesh);
     disposables.push(waterGeo, waterMat);
 
-    // 3 distant sailboats on Lake Victoria for waterfront scale
+    // Boat positions were authored for Lake Victoria, not for the rotated expansion courses.
     const hullMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
     const sailMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.7, side: THREE.DoubleSide });
     disposables.push(hullMat, sailMat);
-    [
+    if (track.spec.id === 'lake_victoria') [
       [-260, -140],
       [-310, 45],
       [-255, 195],
@@ -226,6 +241,10 @@ export function buildTrackScene(
       s0.x + s0.rx * shw0, s0.y - b0 - 0.02, s0.z + s0.rz * shw0,
       s1.x - s1.rx * shw1, s1.y + b1 - 0.02, s1.z - s1.rz * shw1,
       s1.x + s1.rx * shw1, s1.y - b1 - 0.02, s1.z + s1.rz * shw1
+    );
+    for (const side of [-1, 1]) plantRoadEdge(
+      { x: s0.x + s0.rx * shw0 * side, y: s0.y - b0 * side - .02, z: s0.z + s0.rz * shw0 * side },
+      { x: s1.x + s1.rx * shw1 * side, y: s1.y - b1 * side - .02, z: s1.z + s1.rz * shw1 * side },
     );
     const base = i * 4;
     shoulderIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
@@ -455,6 +474,10 @@ export function buildTrackScene(
       b.x - brx * pw, b.y + 0.068, b.z - brz * pw,
       b.x + brx * pw, b.y + 0.068, b.z + brz * pw
     );
+    for (const side of [-1, 1]) plantRoadEdge(
+      { x: a.x + arx * pw * side, y: a.y + .068, z: a.z + arz * pw * side },
+      { x: b.x + brx * pw * side, y: b.y + .068, z: b.z + brz * pw * side },
+    );
     pitUvs.push(0, i * 0.42, 1, i * 0.42, 0, (i + 1) * 0.42, 1, (i + 1) * 0.42);
     const base = i * 4;
     pitIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
@@ -473,6 +496,12 @@ export function buildTrackScene(
   pitMesh.receiveShadow = true;
   group.add(pitMesh);
   disposables.push(pitGeo, pitMat);
+  const cutFaces = new THREE.BufferGeometry();
+  cutFaces.setAttribute('position', new THREE.Float32BufferAttribute(supports, 3));
+  cutFaces.computeVertexNormals();
+  const cutMat = new THREE.MeshStandardMaterial({ color: track.spec.groundColor, side: THREE.DoubleSide, roughness: 1 });
+  group.add(new THREE.Mesh(cutFaces, cutMat));
+  disposables.push(cutFaces, cutMat);
 
   // Pit wall separating pit straight from main track (p in [0.18..0.82])
   const pitWallGeo = new THREE.BoxGeometry(0.5, 1, 1);
@@ -485,7 +514,7 @@ export function buildTrackScene(
     const bx = b.x - b.rx * 4.35, bz = b.z - b.rz * 4.35;
     const x = (ax + bx) / 2, z = (az + bz) / 2;
     const baseline = (a.y + b.y) / 2;
-    const foot = Math.min(baseline, terrainHeightAt(track, x, z)) - 0.13;
+    const foot = Math.min(baseline, groundAt(x, z)) - 0.13;
     const top = baseline + 0.92;
     const wall = new THREE.Mesh(pitWallGeo, pitWallMat);
     wall.position.set(x, (top + foot) / 2, z);
@@ -874,7 +903,7 @@ export function buildTrackScene(
       emissiveIntensity: isNight ? 0.72 : 0.2,
     });
     const bbGroup = new THREE.Group();
-    bbGroup.position.set(bx, terrainHeightAt(track, bx, bz), bz);
+    bbGroup.position.set(bx, groundAt(bx, bz), bz);
     // Aim +Z billboard face UPSTREAM toward oncoming drivers so artwork is clearly visible!
     bbGroup.lookAt(s.x - s.tx * 28, s.y + 3.4, s.z - s.tz * 28);
     const panel = new THREE.Mesh(new THREE.BoxGeometry(9.8, 4.9, 0.35), frameMat);
@@ -914,7 +943,8 @@ export function buildTrackScene(
 
   // 11. Main Grandstand + Varied Spectators + Cheering Row
   const standGroup = new THREE.Group();
-  standGroup.position.set(startPt.x - startPt.rx * 22, startPt.y, startPt.z - startPt.rz * 22);
+  const standX = startPt.x - startPt.rx * 22, standZ = startPt.z - startPt.rz * 22;
+  standGroup.position.set(standX, groundAt(standX, standZ), standZ);
   standGroup.rotation.y = Math.atan2(startPt.tx, startPt.tz);
 
   const standTierMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
@@ -950,7 +980,7 @@ export function buildTrackScene(
       const sin = Math.sin(yaw);
       const wx = standGroup.position.x + localX * cos + localZ * sin;
       const wz = standGroup.position.z - localX * sin + localZ * cos;
-      dummy.position.set(wx, startPt.y + localY, wz);
+      dummy.position.set(wx, standGroup.position.y + localY, wz);
     } else {
       const sIdx = ((i - 128) * 6) % n;
       const s = samples[sIdx];
@@ -962,7 +992,7 @@ export function buildTrackScene(
       if (!isClearOfPit(wx, wz, 7.2)) {
         dummy.position.set(0, -999, 0);
       } else {
-        dummy.position.set(wx, terrainHeightAt(track, wx, wz) + 0.75, wz);
+        dummy.position.set(wx, groundAt(wx, wz) + .67, wz);
       }
     }
     dummy.rotation.set(0, (i * 1.3) % (Math.PI * 2), 0);
@@ -998,11 +1028,10 @@ export function buildTrackScene(
     );
     arm.position.set(0.26, 1.15, 0);
     fan.add(shirt, head, arm);
-    fan.position.set(
-      startPt.x - startPt.rx * 12,
-      startPt.y + 0.05,
-      startPt.z - 22 + i * 6.2
-    );
+    const along = -22 + i * 6.2;
+    const x = startPt.x - startPt.rx * 12 + startPt.tx * along;
+    const z = startPt.z - startPt.rz * 12 + startPt.tz * along;
+    fan.position.set(x, groundAt(x, z) - .1, z);
     group.add(fan);
     cheeringSpectators.push(fan);
   }
@@ -1018,7 +1047,7 @@ export function buildTrackScene(
       const point = getInterpolatedTrackPoint(track, fraction);
       const x = point.x + point.rx * 43;
       const z = point.z + point.rz * 43;
-      const y = terrainHeightAt(track, x, z);
+      const y = groundAt(x, z) - .15;
       const turbine = new THREE.Group();
       turbine.position.set(x, y, z);
       turbine.rotation.y = 0.55;
@@ -1052,7 +1081,7 @@ export function buildTrackScene(
       const lateral = point.width * 0.5 + 17 + Math.floor((i % 6) / 2) * 3.2;
       const x = point.x - point.rx * lateral;
       const z = point.z - point.rz * lateral;
-      dummy.position.set(x, terrainHeightAt(track, x, z) + 1.35 + (i % 2) * 2.7, z);
+      dummy.position.set(x, groundAt(x, z) + 1.19 + (i % 2) * 2.7, z);
       dummy.rotation.y = point.yaw + Math.PI / 2;
       dummy.updateMatrix();
       containers.setMatrixAt(i, dummy.matrix);
@@ -1073,7 +1102,7 @@ export function buildTrackScene(
       const s = samples[sIdx % n];
       const px = s.x - s.rx * (s.width * 0.5 + 11);
       const pz = s.z - s.rz * (s.width * 0.5 + 11);
-      const py = terrainHeightAt(track, px, pz);
+      const py = groundAt(px, pz) - .18;
       const pole = new THREE.Mesh(towerPoleGeo, poleMat);
       pole.position.set(px, py + 8, pz);
       const head = new THREE.Mesh(towerHeadGeo, lampMat);
@@ -1112,9 +1141,10 @@ export function buildTrackScene(
         dummy.position.set(0, -999, 0);
       } else {
         const sc = 0.9 + (i % 4) * 0.45;
-        dummy.position.set(rx, terrainHeightAt(track, rx, rz) + sc * 2.0, rz);
+        dummy.position.set(rx, 0, rz);
         dummy.rotation.set(i * 0.25, i * 0.9, 0);
         dummy.scale.set(sc * 1.7, sc * 0.85, sc * 1.35);
+        groundInstance(dummy, mesaGeo, groundAt(rx, rz), sc * .8);
       }
       dummy.updateMatrix();
       mesas.setMatrixAt(i, dummy.matrix);
@@ -1146,7 +1176,7 @@ export function buildTrackScene(
         palmCrowns.setMatrixAt(i, dummy.matrix);
         continue;
       }
-      const py = terrainHeightAt(track, px, pz);
+      const py = groundAt(px, pz) - .18;
       const sc = 0.85 + (i % 3) * 0.16;
       dummy.position.set(px, py + 3.0 * sc, pz);
       dummy.rotation.set(0.08 * (i % 2 === 0 ? 1 : -1), i * 1.2, 0.06);
@@ -1185,10 +1215,11 @@ export function buildTrackScene(
       if (!isClearOfPit(rx, rz, 12)) {
         dummy.position.set(0, -999, 0);
       } else {
-        dummy.position.set(rx, terrainHeightAt(track, rx, rz) + 1.5, rz);
+        dummy.position.set(rx, 0, rz);
         dummy.rotation.set(i * 0.4, i * 1.1, i * 0.3);
         const sc = 0.75 + (i % 4) * 0.5;
         dummy.scale.set(sc * 1.4, sc * 1.1, sc * 1.2);
+        groundInstance(dummy, rockGeo, groundAt(rx, rz), sc * .6);
       }
       dummy.updateMatrix();
       rocks.setMatrixAt(i, dummy.matrix);
@@ -1219,7 +1250,7 @@ export function buildTrackScene(
           pCrowns.setMatrixAt(i, dummy.matrix);
           continue;
         }
-        const ty = terrainHeightAt(track, tx, tz);
+        const ty = groundAt(tx, tz) - .15;
         const sc = 0.9 + (i % 4) * 0.2;
         dummy.position.set(tx, ty + 2.4 * sc, tz);
         dummy.rotation.set(0, i * 0.7, 0);
@@ -1253,10 +1284,11 @@ export function buildTrackScene(
       if (rx < -220 || !isClearOfPit(rx, rz, 12)) {
         dummy.position.set(0, -999, 0);
       } else {
-        dummy.position.set(rx, terrainHeightAt(track, rx, rz) + 1.2, rz);
+        dummy.position.set(rx, 0, rz);
         dummy.rotation.set(i * 0.3, i * 1.1, i * 0.2);
         const sc = 0.8 + (i % 4) * 0.45;
         dummy.scale.set(sc * 1.5, sc * 0.85, sc * 1.2);
+        groundInstance(dummy, boulderGeo, groundAt(rx, rz), sc * .55);
       }
       dummy.updateMatrix();
       boulders.setMatrixAt(i, dummy.matrix);
@@ -1305,7 +1337,7 @@ export function buildTrackScene(
         canopies.setMatrixAt(i, dummy.matrix);
         continue;
       }
-      const ty = terrainHeightAt(track, tx, tz);
+      const ty = groundAt(tx, tz) - .15;
       const sc = 0.85 + (i % 4) * 0.14;
       dummy.position.set(tx, ty + 2.5 * sc, tz);
       dummy.rotation.set(0, i * 0.8, 0);

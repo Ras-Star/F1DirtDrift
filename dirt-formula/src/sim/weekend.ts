@@ -96,7 +96,7 @@ export function recommendedStrategy(trackId: string, laps: number, weather: Weat
 export function getTeamWeekend(season: ChampionshipState, laps: number, weather: WeatherMode): TeamWeekend {
   if (season.weekend?.roundIndex === season.roundIndex) return season.weekend;
   const { startingCompound, pace, stops } = recommendedStrategy(season.trackIds[season.roundIndex], laps, weather, season.teamStrategy);
-  return { roundIndex: season.roundIndex, practiceBestMs: null, qualifyingBestMs: null, startingCompound, pace, stops };
+  return { roundIndex: season.roundIndex, goal: season.contract?.goal, practiceBestMs: null, qualifyingBestMs: null, startingCompound, pace, stops };
 }
 
 function weekendPaint(season: ChampionshipState, driver: ChampionshipStanding) {

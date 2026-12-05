@@ -5,7 +5,14 @@ export const RADIO_PROMPTS = {
   balance: { label: 'Car feels unsettled', driverText: 'The car feels unsettled on entry. How should I manage it?', unlockAt: 3 },
   strategy: { label: 'Talk through the stop', driverText: 'Can we run through the pit window and the conditions?', unlockAt: 5 },
   conditions: { label: 'Track and weather update', driverText: 'Grip keeps changing. What’s happening with the weather?', unlockAt: 8 },
+  fuel: { label: 'Review energy budget', driverText: 'Can we use deployment to defend, or do I need to harvest now?', unlockAt: 11, minutes: 25 },
+  undercut: { label: 'Discuss the undercut', driverText: 'I’m losing time in dirty air. Can we use an earlier stop without getting released into the next pack?', unlockAt: 18, minutes: 45 },
   traffic: { label: 'Traffic and teammate plan', driverText: 'I’m losing time in traffic. Where is my teammate, and do we have a pit window?', unlockAt: 15 },
 };
 
 export type RadioTopic = keyof typeof RADIO_PROMPTS;
+
+export function radioUnlocked(topic: RadioTopic, races: number, driveMs: number) {
+  const prompt = RADIO_PROMPTS[topic];
+  return races >= prompt.unlockAt || ('minutes' in prompt && driveMs >= prompt.minutes * 60_000);
+}

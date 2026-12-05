@@ -80,7 +80,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 ? 'Time Trial Complete'
                 : summary.mode === 'free_run'
                   ? 'Free Run Session Complete'
-                  : `Finished P${summary.playerPosition}`}
+                  : summary.classification.find((driver) => driver.isPlayer)?.retirement ? 'Did not finish' : `Finished P${summary.playerPosition}`}
               {summary.medalEarned && (
                 <span className="ml-3 text-lg text-amber-400 uppercase">
                   · {summary.medalEarned} Medal
@@ -192,6 +192,12 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </div>
         )}
 
+        {Boolean(summary.stewardReviews?.length) && <section className="career-card mt-3" aria-label="Steward decisions"><h3 className="font-bold">Stewards’ decisions</h3>
+          <ul>{summary.stewardReviews?.map((entry) => <li key={entry.driverId + entry.filedAtMs}>{entry.driverName} · {entry.reason.replace('_', ' ')} · {entry.explanation}</li>)}</ul>
+        </section>}
+        {Boolean(summary.strategyLog?.length) && <details className="career-card mt-2"><summary>Race radio transcript</summary><ul className="mt-2 space-y-1">
+          {summary.strategyLog?.map((call, index) => <li key={index}>{call.driverText && <p className="text-amber-200">Driver: {call.driverText}</p>}<p>{call.source}: {call.text}</p></li>)}
+        </ul></details>}
         {Boolean(summary.incidents?.length) && <details className="mt-4 rounded-lg border border-yellow-400/40 bg-slate-900 px-3 py-2">
           <summary className="cursor-pointer text-sm font-bold text-yellow-200">Dirt Racing Commission · {summary.incidents?.length} incidents</summary>
           <ul className="mt-1 max-h-40 space-y-1 overflow-auto text-xs text-slate-300">
@@ -232,7 +238,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                     {row.penaltySeconds > 0 ? `+${row.penaltySeconds}s` : '—'}
                   </td>
                   <td className="py-2 pr-3 font-mono-num text-amber-300">
-                    {!row.finished || row.classified === false ? <abbr title="Not classified">NC</abbr>
+                    {row.retirement ? <abbr title={row.retirement}>DNF</abbr> : !row.finished || row.classified === false ? <abbr title="Not classified">NC</abbr>
                       : (row.lapsCompleted ?? winningLaps) < winningLaps ? '+' + (winningLaps - row.lapsCompleted!) + 'L' : fmt(row.classifiedTimeMs)}
                   </td>
                   <td className="py-2 pr-3 font-mono-num">{row.lapsCompleted ?? '—'}</td>

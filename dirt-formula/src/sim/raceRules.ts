@@ -1,3 +1,4 @@
+import { structuralFailure } from './raceDecisions';
 import { AI_RIVAL_PROFILES, getCarById } from '../data/cars';
 import { getVenueRules } from '../data/venueRules';
 import { getVenueDesign } from '../data/venueDesign';
@@ -365,9 +366,21 @@ export function stepRaceRules(
   for (let i = 0; i < rules.racers.length; i++) {
     const racer = rules.racers[i];
     const phys = physicsCars[i];
-    if (!racer || !phys || racer.finished) continue;
+    if (!racer || !phys || racer.finished || racer.retirement) continue;
 
     racer.damage = aggregateDamage(racer.partDamage);
+    if (rules.mode === 'quick_race' || rules.mode === 'championship') {
+      const structural = structuralFailure(racer.partDamage);
+      if (structural && (structural.critical || (phys.inPitBox && Math.abs(phys.speed) < 1.6))) {
+        racer.retirement = structural.reason;
+        racer.cleanRace = false;
+        racer.pitStatus = 'on_track';
+        racer.rawFinishTimeMs = null;
+        phys.vx = phys.vz = phys.speed = phys.angularVel = 0;
+        if (racer.isPlayer) playerFinishedJustNow = true;
+        continue;
+      }
+    }
     racer.drivingMode = phys.modeBlend >= 0.5 ? 'rally' : 'formula';
 
     const proj = phys.lastProj;
@@ -670,7 +683,7 @@ export function stepRaceRules(
 
   if (worldRace && rules.checkeredFlagMs !== null) {
     for (const { racer, time } of lapCrossings) {
-      if (racer.finished || time < rules.checkeredFlagMs) continue;
+      if (racer.finished || racer.retirement || time < rules.checkeredFlagMs) continue;
       racer.finished = true;
       racer.rawFinishTimeMs = time;
       if (racer.isPlayer) playerFinishedJustNow = true;
@@ -707,6 +720,7 @@ export function performManualRecovery(
 
 export function getSortedStandings(racers: RacerRaceState[]): RacerRaceState[] {
   return [...racers].sort((a, b) => {
+    if (Boolean(a.retirement) !== Boolean(b.retirement)) return a.retirement ? 1 : -1;
     if (a.finished && b.finished) {
       const ta = (a.rawFinishTimeMs ?? 0) + a.penaltySeconds * 1000;
       const tb = (b.rawFinishTimeMs ?? 0) + b.penaltySeconds * 1000;
@@ -743,7 +757,8 @@ export function buildRaceSummary(
       teamId: r.teamId,
       position: 1,
       finished: r.finished,
-      classified: r.finished && r.completedLaps >= minimumLaps,
+      retirement: r.retirement,
+      classified: r.finished && !r.retirement && r.completedLaps >= minimumLaps,
       lapsCompleted: r.completedLaps,
       rawTimeMs: Math.round(raw),
       penaltySeconds: r.penaltySeconds,
@@ -771,14 +786,14 @@ export function buildRaceSummary(
 
   // Reward credits: meaningful early rewards so player can buy an upgrade after 1-2 races
   const diffBonus = rules.difficulty === 'legend' ? 1.35 : rules.difficulty === 'pro' ? 1.15 : 1.0;
-  const finishBase =
+  const finishBase = player.retirement ? 120 :
     rules.mode === 'free_run'
       ? 180
       : rules.mode === 'time_trial'
         ? 220
         : Math.max(260, 780 - (pos - 1) * 110);
   const podiumBonus =
-    !competitive
+    !competitive || !playerRow.classified
       ? 0
       : pos === 1
         ? 350

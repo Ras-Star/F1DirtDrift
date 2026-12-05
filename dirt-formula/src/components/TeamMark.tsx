@@ -11,7 +11,7 @@ const EMBLEMS = [
 ];
 
 export function teamName(teamId: string | undefined, liveryId?: string) {
-  return teamId === 'player_team' ? 'Cruze Works' : getLiveryById(teamId ?? liveryId ?? 'savanna_gold').team;
+  return getLiveryById((teamId === 'player_team' ? liveryId : teamId ?? liveryId) ?? 'savanna_gold').team;
 }
 
 const GRID_EMBLEMS: Record<string, number> = {
