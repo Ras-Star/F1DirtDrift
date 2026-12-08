@@ -43,7 +43,8 @@ export function buildTrackScene(
   isSoftwareGl: boolean,
   light: SessionLight = 'venue',
   seasonYear?: number,
-  skinColor?: string
+  skinColor?: string,
+  lowDetail = false
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -52,6 +53,7 @@ export function buildTrackScene(
   const venue = skinColor ? { ...style, trim: new THREE.Color(skinColor).getHex() } : style;
   const samples = track.samples;
   const n = samples.length;
+  const reducedSceneDetail = isSoftwareGl || lowDetail;
   const isNight = light === 'night' || (light === 'venue' && track.spec.lighting === 'floodlit_night');
 
   const isClearOfPit = (x: number, z: number, minDist = 6.8): boolean => {
@@ -107,8 +109,9 @@ export function buildTrackScene(
   disposables.push(celestialGeo, celestialMat);
 
   if (isNight) {
-    const starPositions = new Float32Array(240 * 3);
-    for (let i = 0; i < 240; i++) {
+    const starCount = reducedSceneDetail ? 100 : 240;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
       const theta = ((i * 137.5) % 360) * (Math.PI / 180);
       const phi = 0.12 + ((i * 29) % 100) / 115;
       const r = 560;
@@ -136,8 +139,9 @@ export function buildTrackScene(
       opacity: track.spec.lighting === 'overcast_highland' ? 0.55 : 0.32,
       fog: false,
     });
-    for (let c = 0; c < 14; c++) {
-      const angle = (c / 14) * Math.PI * 2;
+    const cloudCount = reducedSceneDetail ? 7 : 14;
+    for (let c = 0; c < cloudCount; c++) {
+      const angle = (c / cloudCount) * Math.PI * 2;
       const dist = 420 + (c % 3) * 35;
       const puff = new THREE.Mesh(cloudGeo, cloudMat);
       puff.position.set(Math.cos(angle) * dist, 155 + (c % 4) * 24, Math.sin(angle) * dist);
@@ -179,7 +183,7 @@ export function buildTrackScene(
   group.add(terrainMesh);
   disposables.push(terrainGeo, terrainMat);
   const groundAt = makeRenderedGround(posAttr, terrainSize, segs);
-  addVenueHorizon(group, track, venue, isSoftwareGl, groundAt);
+  addVenueHorizon(group, track, venue, reducedSceneDetail, groundAt);
 
   // Fill cut slopes beneath track and pit edges so raised ribbons meet the visible ground.
   const supports: number[] = [];
@@ -963,13 +967,14 @@ export function buildTrackScene(
 
   const specGeo = new THREE.CapsuleGeometry(0.24, 0.9, 4, 6);
   const specMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
-  const specCount = 200;
+  const standSpectators = reducedSceneDetail ? 72 : 128;
+  const specCount = reducedSceneDetail ? 112 : 200;
   const specInst = new THREE.InstancedMesh(specGeo, specMat, specCount);
   const palette = [0xef4444, 0xf59e0b, 0x38bdf8, 0x10b981, 0xf8fafc, 0xa855f7, 0xf97316];
   const colorTmp = new THREE.Color();
 
   for (let i = 0; i < specCount; i++) {
-    if (i < 128) {
+    if (i < standSpectators) {
       const tier = i % 4;
       const col = Math.floor(i / 4);
       const localX = tier * 2.2 - 0.4;
@@ -982,7 +987,7 @@ export function buildTrackScene(
       const wz = standGroup.position.z - localX * sin + localZ * cos;
       dummy.position.set(wx, standGroup.position.y + localY, wz);
     } else {
-      const sIdx = ((i - 128) * 6) % n;
+      const sIdx = ((i - standSpectators) * 9) % n;
       const s = samples[sIdx];
       let sideDir = i % 2 === 0 ? 1 : -1;
       if (sideDir === 1 && isPitOpeningOnRightSide(track, s.s)) sideDir = -1;
@@ -1010,7 +1015,7 @@ export function buildTrackScene(
   disposables.push(specGeo, specMat);
 
   const cheeringSpectators: THREE.Group[] = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < (reducedSceneDetail ? 4 : 8); i++) {
     const fan = new THREE.Group();
     const shirt = new THREE.Mesh(
       new THREE.CylinderGeometry(0.22, 0.2, 0.9, 7),
@@ -1097,7 +1102,7 @@ export function buildTrackScene(
     const towerHeadGeo = new THREE.BoxGeometry(3.2, 1.1, 0.8);
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
-    const towerIndices = [0, 70, 140, 210, 280, 350];
+    const towerIndices = reducedSceneDetail ? [0, 140, 280] : [0, 70, 140, 210, 280, 350];
     towerIndices.forEach((sIdx, idx) => {
       const s = samples[sIdx % n];
       const px = s.x - s.rx * (s.width * 0.5 + 11);
@@ -1110,7 +1115,7 @@ export function buildTrackScene(
       head.lookAt(s.x, s.y, s.z);
       group.add(pole, head);
 
-      if (idx < 4) {
+      if (idx < (reducedSceneDetail ? 2 : 4)) {
         const ptLight = new THREE.PointLight(0xffe4b5, isSoftwareGl ? 18 : 26, 105, 1.35);
         ptLight.position.set(px, py + 14.5, pz);
         group.add(ptLight);
@@ -1129,7 +1134,7 @@ export function buildTrackScene(
       roughness: 0.94,
       metalness: 0.04,
     });
-    const mesaCount = 38;
+    const mesaCount = reducedSceneDetail ? 20 : 38;
     const mesas = new THREE.InstancedMesh(mesaGeo, mesaMat, mesaCount);
     for (let i = 0; i < mesaCount; i++) {
       const s = samples[(i * 11) % n];
@@ -1160,7 +1165,7 @@ export function buildTrackScene(
       color: isKalahari ? 0x5c6b2f : isSerengeti ? 0x4d7c2b : 0x3b7a38,
       roughness: 0.84,
     });
-    const palmCount = 36;
+    const palmCount = reducedSceneDetail ? 18 : 36;
     const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmCount);
     const palmCrowns = new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, palmCount);
     for (let i = 0; i < palmCount; i++) {
@@ -1205,7 +1210,7 @@ export function buildTrackScene(
       roughness: 0.92,
       metalness: 0.05,
     });
-    const rockCount = 58;
+    const rockCount = reducedSceneDetail ? 30 : 58;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     for (let i = 0; i < rockCount; i++) {
       const s = samples[(i * 7) % n];
@@ -1234,7 +1239,7 @@ export function buildTrackScene(
       const pineCrownGeo = new THREE.ConeGeometry(2.4, 5.4, 7);
       const pineTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.9 });
       const pineCrownMat = new THREE.MeshStandardMaterial({ color: isNordic ? 0x163820 : 0x1e4620, roughness: 0.85 });
-      const pineCount = isNordic ? 82 : 56;
+      const pineCount = reducedSceneDetail ? (isNordic ? 42 : 28) : isNordic ? 82 : 56;
       const pTrunks = new THREE.InstancedMesh(pineTrunkGeo, pineTrunkMat, pineCount);
       const pCrowns = new THREE.InstancedMesh(pineCrownGeo, pineCrownMat, pineCount);
       for (let i = 0; i < pineCount; i++) {
@@ -1274,7 +1279,7 @@ export function buildTrackScene(
     // Skeleton Coast GP: coastal granite boulders + windswept dunes & lighthouse tower
     const boulderGeo = new THREE.DodecahedronGeometry(3.8, 0);
     const boulderMat = new THREE.MeshStandardMaterial({ color: 0x7c6f64, roughness: 0.94, metalness: 0.05 });
-    const boulderCount = 52;
+    const boulderCount = reducedSceneDetail ? 28 : 52;
     const boulders = new THREE.InstancedMesh(boulderGeo, boulderMat, boulderCount);
     for (let i = 0; i < boulderCount; i++) {
       const s = samples[(i * 8) % n];
@@ -1321,7 +1326,7 @@ export function buildTrackScene(
     const canopyGeo = new THREE.ConeGeometry(3.4, 2.2, 8);
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9 });
     const canopyMat = new THREE.MeshStandardMaterial({ color: 0x2f6b32, roughness: 0.85 });
-    const treeCount = 68;
+    const treeCount = reducedSceneDetail ? 34 : 68;
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCount);
     for (let i = 0; i < treeCount; i++) {

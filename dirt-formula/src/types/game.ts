@@ -326,6 +326,7 @@ export type PitStatus =
 
 export interface RacerRaceState {
   retirement?: string;
+  raceNumber?: string;
   id: string;
   name: string;
   isPlayer: boolean;
@@ -372,6 +373,11 @@ export interface RacerRaceState {
 
 export interface LiveStanding {
   retirement?: string;
+  raceNumber?: string;
+  carId?: string;
+  lastLapMs?: number | null;
+  tyreWear?: number;
+  pitStops?: number;
   teamId?: string;
   liveryId?: string;
   id: string;

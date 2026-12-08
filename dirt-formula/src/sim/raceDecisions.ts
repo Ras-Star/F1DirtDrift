@@ -1,11 +1,11 @@
 import type { LiveRaceStrategy, PartDamage, PaceMode, PitStrategyStop, RaceIncident, RaceStrategyCall, StewardReview, TyreCompound } from '../types/game';
 
 export const STRATEGY_CALLS: Record<RaceStrategyCall, { label: string; driver: string }> = {
-  push: { label: 'Push now', driver: 'I have clear air. Can we push this stint?' },
-  protect: { label: 'Protect the tyres', driver: 'The tyres are sliding. Let’s manage this stint.' },
-  crossover: { label: 'Cover the weather', driver: 'Grip is changing. Set up the crossover stop.' },
-  extend: { label: 'Extend one lap', driver: 'Can we stay out one more lap?' },
-  box: { label: 'Box this lap', driver: 'Box this lap. Confirm the tyres.' },
+  push: { label: 'Use boost', driver: 'I have clear track. Can I use the energy boost now?' },
+  protect: { label: 'Save the tyres', driver: 'The tyres are sliding. Let’s slow the wear this lap.' },
+  crossover: { label: 'Prepare rain tyres', driver: 'Grip is changing. Should we prepare for wet tyres?' },
+  extend: { label: 'Stay out one more lap', driver: 'Can we stay out one more lap?' },
+  box: { label: 'Pit this lap', driver: 'Pit this lap. Confirm the tyres.' },
 };
 
 export function reviseRacePlan(call: RaceStrategyCall, facts: {
@@ -13,26 +13,26 @@ export function reviseRacePlan(call: RaceStrategyCall, facts: {
   dry: TyreCompound; wear: number; ers: number; nextStop?: PitStrategyStop; critical: boolean;
 }): { label: string; reply: string; pace?: PaceMode; stop?: PitStrategyStop; box?: boolean } {
   const tyre = facts.wetness > .5 || (call === 'crossover' && facts.rainExpected) ? 'wet_tread' : facts.dry;
-  if (facts.critical && call !== 'box') return { label: 'Damage priority', reply: 'The chassis isn’t safe. Disregard the stint plan and bring the car in now.', stop: { lap: facts.lap, compound: tyre }, box: true };
+  if (facts.critical && call !== 'box') return { label: 'Car damage: pit now', reply: 'The car is no longer safe to race. Ignore the tyre plan and pit now.', stop: { lap: facts.lap, compound: tyre }, box: true };
   switch (call) {
     case 'push':
       return facts.ers < .18 || facts.wear > .71
-        ? { label: 'Hold the baseline', pace: 'balanced', reply: facts.ers < .18 ? 'Not yet. Deployment is too low; build charge first.' : 'The tyres won’t take it. Keep your current pace.' }
-        : { label: 'Push stint', pace: 'overtake', reply: 'Push approved. Deploy now and check back when the tyres start going off.' };
+        ? { label: 'Save the energy', pace: 'balanced', reply: facts.ers < .18 ? 'Not yet. The energy reserve is low; build it first.' : 'The tyres need care. Keep the balanced pace.' }
+        : { label: 'Boost approved', pace: 'overtake', reply: 'Boost approved. Use the energy now; we’ll check the tyres again next lap.' };
     case 'protect':
-      return { label: 'Tyre conservation', pace: 'eco', reply: 'Copy. Harvest energy and avoid sliding on entry. The pit window stays open.' };
+      return { label: 'Saving tyres', pace: 'eco', reply: 'Copy. Save energy and avoid sliding into the corners. You can still pit if grip drops.' };
     case 'extend': {
       const lap = Math.max(facts.lap, facts.nextStop?.lap ?? facts.lap) + 1;
       if (facts.wear > .77 || facts.wetness > .68 && facts.current !== 'wet_tread' || lap >= facts.totalLaps) {
-        return { label: 'Keep the current window', reply: 'Extension declined. Grip or remaining distance is too tight.' };
+        return { label: 'Pit plan unchanged', reply: 'Stay with the current pit lap; tyre grip or race distance makes extending too risky.' };
       }
-      return { label: 'Extended stint', pace: 'eco', stop: { lap, compound: facts.nextStop?.compound ?? tyre }, reply: 'Extend to lap ' + lap + '. Keep the tyre temperatures down.' };
+      return { label: 'Stay out to lap ' + lap, pace: 'eco', stop: { lap, compound: facts.nextStop?.compound ?? tyre }, reply: 'Stay out to lap ' + lap + '. Use smooth steering to protect the tyres.' };
     }
     case 'crossover':
-      return { label: 'Weather crossover', stop: { lap: facts.lap, compound: tyre }, box: facts.current !== tyre,
-        reply: tyre === 'wet_tread' ? 'Prepare wets. We’re covering rain at the next visit.' : 'Prepare the dry compound. The readings don’t justify wets.' };
+      return { label: 'Rain tyre check', stop: { lap: facts.lap, compound: tyre }, box: facts.current !== tyre,
+        reply: tyre === 'wet_tread' ? 'Prepare the rain tyres. The track is wet enough to switch.' : 'Keep the dry tyres. The track is not wet enough to switch.' };
     case 'box':
-      return { label: 'Box confirmed', stop: { lap: facts.lap, compound: tyre }, box: true, reply: 'Box confirmed. Brake before the limiter line and stop on your marks.' };
+      return { label: 'Pit stop confirmed', stop: { lap: facts.lap, compound: tyre }, box: true, reply: 'Pit stop confirmed. Slow down at the pit entry and stop at your team’s mark.' };
   }
 }
 

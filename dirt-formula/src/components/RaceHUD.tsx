@@ -486,7 +486,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
       <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
-        {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">DRC · LOCAL YELLOW · SLOW DOWN</div>}
+        {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">Stewards · Slow down near the incident</div>}
         {hud.phase === 'countdown' && hud.countdownLights >= 0 && (
           <div className="px-5 py-3 rounded-lg bg-[#0B0F14]/95 border border-slate-700 flex flex-col items-center gap-2">
             <div className="flex items-center gap-3">
@@ -648,11 +648,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               <button type="button" onClick={onCyclePaceMode} data-testid="hud-pace-toggle"
                 className="race-deployment" data-pace={hud.paceMode} aria-label={'Cycle energy deployment: ' + hud.paceMode}
                 title="Cycle energy deployment [O]">
-                ERS · {hud.paceMode === 'overtake' ? 'OVK' : hud.paceMode === 'eco' ? 'ECO' : 'BAL'}
+                Energy · {hud.paceMode === 'overtake' ? 'Boost' : hud.paceMode === 'eco' ? 'Save' : 'Balanced'}
               </button>
               {hud.phase === 'racing' && <details className="race-radio-picker">
                 <summary className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
-                  <Headphones size={14} /> Team talk
+                  <Headphones size={14} /> Radio
                 </summary>
                 <div className="radio-content">
                   {mode === 'championship' && hud.liveStrategy && <section aria-label="Live race strategy" className="mb-2 border-b border-slate-600 pb-2">
@@ -894,7 +894,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     >
                       {isRallyMode ? 'RALLY' : 'FORMULA'}
                     </span>
-                    <span className="text-[9px] text-emerald-300">{Math.round(hud.ersEnergy * 100)}% ERS</span>
+                    <span className="text-[9px] text-emerald-300">{Math.round(hud.ersEnergy * 100)}% energy</span>
                   </div>
                 </div>
               ) : (
@@ -909,18 +909,21 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 </div>
               )}
               <span className="px-2.5 py-0.5 rounded bg-slate-950/90 text-[10px] font-bold uppercase text-emerald-300">
-                {Math.round(hud.ersEnergy * 100)}% ERS
+                {Math.round(hud.ersEnergy * 100)}% energy
               </span>
             </div>
           )}
 
           {/* Right-thumb controls: independent shift rail and pedals. */}
           {touchControls ? (
-          <div className={`race-controls-right relative flex items-end gap-1.5 sm:gap-2 pointer-events-auto origin-bottom-right ${sizeScale}`}>
-            <MobileShiftRail mode={hud.drivingMode} manual={hud.transmission === 'manual'} gear={hud.gear}
-              shifterStyle={touchSettings.shifterStyle}
-              onMode={onToggleDrivingMode} onShift={onShiftGear} />
-            <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive} onHorn={onHorn} onSignal={onToggleIndicator} />
+          <div className={`race-controls-right pointer-events-auto origin-bottom-right ${sizeScale}`}>
+            <div className="race-controls-right-upper">
+              <MobileShiftRail mode={hud.drivingMode} manual={hud.transmission === 'manual'} gear={hud.gear}
+                shifterStyle={touchSettings.shifterStyle}
+                onMode={onToggleDrivingMode} onShift={onShiftGear} />
+              <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive} onHorn={onHorn} onSignal={onToggleIndicator} />
+            </div>
+            <div className="race-controls-right-pedals">
             <div className="flex flex-col gap-1.5">
               <button
                 type="button"
@@ -970,6 +973,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             >
               GAS
             </button>
+            </div>
           </div>
           ) : (
             <KeyboardControls modeKey={modeKeyLabel} manualTransmission={hud.transmission === 'manual'} />

@@ -101,7 +101,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
       </div>
 
       <div className="text-[11px] sm:text-xs text-slate-400 tracking-wide">
-        WASD/Arrows Drive · [M] Formula/Rally · [O] Overtake ERS · [H] Horn · [Z/X] Blinkers · [C] Camera
+        WASD/Arrows Drive · [M] Formula/Rally · [O] Energy boost/save · [H] Horn · [Z/X] Blinkers · [C] Camera
       </div>
     </div>
   );

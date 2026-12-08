@@ -35,8 +35,8 @@ export function RaceTelemetry({ hud, surfaceLabel }: Props) {
         </div>
       </div>
       <div className="race-dash-energy">
-        <span>{hud.paceMode === 'overtake' ? 'OVERTAKE' : hud.paceMode === 'eco' ? 'HARVEST' : 'BALANCED'}</span>
-        <span className="race-dash-energy-track" role="meter" aria-label="ERS charge" aria-valuemin={0} aria-valuemax={100} aria-valuenow={energy}>
+        <span>{hud.paceMode === 'overtake' ? 'BOOST' : hud.paceMode === 'eco' ? 'SAVE ENERGY' : 'BALANCED'}</span>
+        <span className="race-dash-energy-track" role="meter" aria-label="Energy reserve" aria-valuemin={0} aria-valuemax={100} aria-valuenow={energy}>
           <span style={{ width: `${energy}%` }} />
         </span>
         <span>{energy}%</span>

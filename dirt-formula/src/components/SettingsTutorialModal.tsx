@@ -727,7 +727,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
               </div>
               <div className="p-2.5 rounded bg-[#0E141D] border border-slate-800 text-[10px] text-slate-300 leading-relaxed">
                 <span className="text-amber-400 font-bold uppercase mr-1">Hotkeys:</span>
-                [O] Pace/ERS · [H] Horn · [Z/X/G] Blinkers &amp; Hazards · [Q/E] Manual Gears · [C] Camera
+                [O] Energy use · [H] Horn · [Z/X/G] Blinkers &amp; Hazards · [Q/E] Manual Gears · [C] Camera
               </div>
             </div>
 

@@ -699,7 +699,7 @@ export default function App() {
       sessionDriverName: teamSession === 'reserve_practice' ? season.contract?.reserve : undefined,
       startingCompound: season.weekend.startingCompound, strategy: { ...season.weekend, liveryId },
       chassisSetup: season.weekend.chassisSetup, skipIntro: Boolean(teamSession),
-      teamGrid: teamSession ? undefined : grid,
+      teamGrid: grid,
     });
   }, [launchRace]);
 

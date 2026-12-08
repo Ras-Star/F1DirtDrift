@@ -70,14 +70,24 @@ export function createInitialRaceRules(
   const isHybridPractice = mode === 'tutorial' && tutorialLesson === 'hybrid_practice';
   const playerName = normalizeDriverName(driverName);
 
-  const gridList =
-    mode === 'championship' && championshipGrid?.length
-      ? championshipGrid.map((driver) => ({
+  const gridList: Array<{
+    id: string;
+    name: string;
+    isPlayer: boolean;
+    carId: string;
+    liveryId: string;
+    teamId?: string;
+    raceNumber?: string;
+  }> =
+    (mode === 'championship' || mode === 'time_trial') && championshipGrid?.length
+      ? championshipGrid.map((driver, gridIndex) => ({
           id: driver.racerId,
           name: driver.isPlayer ? playerName : driver.name,
           isPlayer: driver.isPlayer,
           carId: driver.isPlayer ? playerCarId : driver.carId,
           liveryId: driver.isPlayer ? playerLiveryId : driver.liveryId,
+          teamId: driver.teamId,
+          raceNumber: driver.raceNumber ?? String(11 + gridIndex * 3),
         }))
       : mode === 'time_trial' || mode === 'free_run' || mode === 'tutorial'
       ? [
@@ -96,6 +106,8 @@ export function createInitialRaceRules(
             isPlayer: false,
             carId: ai.carId,
             liveryId: ai.liveryId,
+            teamId: ai.liveryId,
+            raceNumber: String(11 + AI_RIVAL_PROFILES.indexOf(ai) * 3),
           })),
           {
             id: 'player',
@@ -103,6 +115,8 @@ export function createInitialRaceRules(
             isPlayer: true,
             carId: playerCarId,
             liveryId: playerLiveryId,
+            teamId: 'player_team',
+            raceNumber: '71',
           },
         ];
 
@@ -145,10 +159,11 @@ export function createInitialRaceRules(
     racers.push({
       id: entry.id,
       name: entry.name,
+      raceNumber: entry.raceNumber,
       isPlayer: entry.isPlayer,
       carId: entry.carId,
       liveryId: entry.liveryId,
-      teamId: championshipGrid?.find((driver) => driver.racerId === entry.id)?.teamId,
+      teamId: entry.teamId,
       lap: 1,
       completedLaps: 0,
       nextCheckpoint: isHybridPractice ? 0 : 0,

@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CHAMPIONSHIP_AI } from '../sim/championship';
-import { dryCompoundForTrack } from '../sim/weekend';
+import { dryCompoundForTrack, recommendedStrategy } from '../sim/weekend';
 import { freshTyreTemperature } from '../sim/tyres';
 import { applyChassisSetup } from '../sim/carSetup';
 import { getVenueRules } from '../data/venueRules';
 import { appendRadio, resolveStewardReport, reviseRacePlan, STRATEGY_CALLS, structuralFailure } from '../sim/raceDecisions';
 import { collectRaceIncidents, isUnderLocalYellow } from '../sim/incidents';
-import type { ChampionshipStanding, ChassisSetup, LiveRaceStrategy, MediaFocus, PitStrategyStop, RaceIncident, RaceRadioMessage, RaceStrategyCall, StewardReview, TeamSession, TeamWeekend } from '../types/game';
+import type { ChampionshipStanding, ChassisSetup, LiveRaceStrategy, MediaFocus, PitStrategyStop, RaceIncident, RaceRadioMessage, RaceStrategyCall, StewardReview, StrategyProfile, TeamSession, TeamWeekend } from '../types/game';
 import { AI_RIVAL_PROFILES, COMPOUND_SPECS, computeEffectiveCarStats, getCarById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { soundEngine } from '../audio/soundEngine';
@@ -138,6 +138,8 @@ export class RaceEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
+  private isMobileHardware = false;
+  private renderAccumulator = 0;
   private textures: ProceduralTextureSet;
   private environmentTarget: THREE.WebGLRenderTarget;
 
@@ -168,6 +170,8 @@ export class RaceEngine {
   private stewardReviews: StewardReview[] = [];
   private radioLog: RaceRadioMessage[] = [];
   private liveStops: PitStrategyStop[] = [];
+  private aiStops = new Map<string, PitStrategyStop[]>();
+  private aiRacePaces = new Map<string, StrategyProfile>();
   private livePlanLabel = 'Opening plan';
   private lastDamageCall = false;
   private broadcastPosition = 0;
@@ -280,6 +284,8 @@ export class RaceEngine {
   constructor(container: HTMLElement, initialSettings: GameSettings) {
     this.container = container;
     this.settings = initialSettings;
+    this.isMobileHardware = window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (this.isMobileHardware && initialSettings.graphics === 'auto') this.autoScale = .78;
 
     const searchParams =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -304,13 +310,14 @@ export class RaceEngine {
     })();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
+      antialias: !this.isSoftwareGl && !this.isMobileHardware,
+      powerPreference: this.isMobileHardware ? 'low-power' : 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && initialSettings.graphics !== 'low';
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl &&
+      (initialSettings.graphics === 'high' || (!this.isMobileHardware && initialSettings.graphics !== 'low'));
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.applyResolutionSetting();
 
@@ -331,7 +338,7 @@ export class RaceEngine {
     studio.dispose();
     pmrem.dispose();
 
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), this.isMobileHardware ? 2 : 12);
     this.textures = createProceduralTextureSet(maxAniso);
 
     // 3-Point Warm/Cool Lighting Rig
@@ -340,8 +347,9 @@ export class RaceEngine {
 
     this.keyLight = new THREE.DirectionalLight(0xfff1d6, 1.85);
     this.keyLight.position.set(60, 95, 50);
-    this.keyLight.castShadow = !this.isSoftwareGl;
-    const shadowSize = initialSettings.graphics === 'high' ? 2048 : 1024;
+    this.keyLight.castShadow = this.renderer.shadowMap.enabled;
+    const shadowSize = this.isMobileHardware ? (initialSettings.graphics === 'high' ? 1024 : 512)
+      : initialSettings.graphics === 'high' ? 2048 : 1024;
     this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.02;
@@ -367,9 +375,10 @@ export class RaceEngine {
       opacity: 0.36,
       depthWrite: false,
     });
-    this.dustInst = new THREE.InstancedMesh(dustGeo, dustMat, 140);
+    const particleCount = this.isMobileHardware ? 62 : 140;
+    this.dustInst = new THREE.InstancedMesh(dustGeo, dustMat, particleCount);
     this.dustInst.frustumCulled = false;
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < particleCount; i++) {
       this.dustPool.push({
         active: false,
         x: 0,
@@ -392,7 +401,7 @@ export class RaceEngine {
     this.scene.add(this.dustInst);
 
     // Pooled Rain Streaks
-    const rainCount = 160;
+    const rainCount = this.isMobileHardware ? 72 : 160;
     this.rainOffsets = new Float32Array(rainCount * 3);
     for (let i = 0; i < rainCount; i++) {
       this.rainOffsets[i * 3] = (Math.random() - 0.5) * 44;
@@ -419,9 +428,10 @@ export class RaceEngine {
       opacity: 0.42,
       depthWrite: false,
     });
-    this.skidInst = new THREE.InstancedMesh(skidGeo, skidMat, 120);
+    const skidCount = this.isMobileHardware ? 54 : 120;
+    this.skidInst = new THREE.InstancedMesh(skidGeo, skidMat, skidCount);
     this.skidInst.frustumCulled = false;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < skidCount; i++) {
       _dummy.position.set(0, -999, 0);
       _dummy.scale.setScalar(0.001);
       _dummy.updateMatrix();
@@ -485,7 +495,12 @@ export class RaceEngine {
   private handleVisibility = (): void => {
     if (document.hidden) {
       this.handleBlur();
+      return;
     }
+    clearTimeout(this.frameId);
+    cancelAnimationFrame(this.frameId);
+    this.lastTime = performance.now();
+    this.scheduleNextTick();
   };
 
   private handleBlur = (): void => {
@@ -607,9 +622,11 @@ export class RaceEngine {
       playerPhys.drivetrain = next.drivetrain;
     }
     this.applyResolutionSetting();
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && next.graphics !== 'low';
-    this.keyLight.castShadow = !this.isSoftwareGl && next.graphics !== 'low';
-    const shadowSize = next.graphics === 'high' ? 2048 : 1024;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl &&
+      (next.graphics === 'high' || (!this.isMobileHardware && next.graphics !== 'low'));
+    this.keyLight.castShadow = this.renderer.shadowMap.enabled;
+    const shadowSize = this.isMobileHardware ? (next.graphics === 'high' ? 1024 : 512)
+      : next.graphics === 'high' ? 2048 : 1024;
     if (this.keyLight.shadow.mapSize.x !== shadowSize) {
       this.keyLight.shadow.map?.dispose();
       this.keyLight.shadow.map = null;
@@ -631,14 +648,14 @@ export class RaceEngine {
 
   private applyResolutionSetting(): void {
     if (this.isSoftwareGl) {
-      this.renderer.setPixelRatio(1);
+      this.renderer.setPixelRatio(this.isMobileHardware ? 0.62 : 1);
       return;
     }
-    const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (this.settings.graphics === 'low') this.renderer.setPixelRatio(0.75);
-    else if (this.settings.graphics === 'medium') this.renderer.setPixelRatio(1);
+    const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobileHardware ? 1.25 : 2);
+    if (this.settings.graphics === 'low') this.renderer.setPixelRatio(this.isMobileHardware ? 0.62 : 0.75);
+    else if (this.settings.graphics === 'medium') this.renderer.setPixelRatio(this.isMobileHardware ? 0.82 : 1);
     else if (this.settings.graphics === 'high') this.renderer.setPixelRatio(maxDpr);
-    else this.renderer.setPixelRatio(Math.max(0.75, Math.min(maxDpr, this.autoScale * maxDpr)));
+    else this.renderer.setPixelRatio(Math.max(this.isMobileHardware ? 0.62 : 0.75, Math.min(maxDpr, this.autoScale * maxDpr)));
   }
 
   public setTouchInput(input: Partial<ControlInput>): void {
@@ -1163,7 +1180,8 @@ export class RaceEngine {
     soundEngine.silenceLooping();
     const track = compileTrack(getTrackById('lake_victoria'));
     this.compiledTrack = track;
-    this.trackScene = buildTrackScene(track, this.textures, this.isSoftwareGl);
+    const reducedSceneDetail = this.isSoftwareGl || (this.isMobileHardware && this.settings.graphics !== 'high');
+    this.trackScene = buildTrackScene(track, this.textures, this.isSoftwareGl, 'venue', undefined, undefined, reducedSceneDetail);
     this.trackScene.racingLineMesh.visible = false;
     this.scene.add(this.trackScene.group);
     this.applyTrackAtmosphere(track, 'clear');
@@ -1332,6 +1350,8 @@ export class RaceEngine {
     this.stewardReviews = [];
     this.radioLog = [];
     this.liveStops = config.strategy?.stops.map((stop) => ({ ...stop })) ?? [];
+    this.aiStops.clear();
+    this.aiRacePaces.clear();
     this.livePlanLabel = 'Opening plan';
     this.lastDamageCall = false;
     this.broadcastPosition = this.broadcastLap = this.lastBroadcastMs = this.playerWake = 0;
@@ -1369,7 +1389,8 @@ export class RaceEngine {
     this.hornPressed = false;
     soundEngine.setHornActive(false);
 
-    this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light, config.seasonYear, config.venueSkinColor);
+    const reducedSceneDetail = this.isSoftwareGl || (this.isMobileHardware && this.settings.graphics !== 'high');
+    this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light, config.seasonYear, config.venueSkinColor, reducedSceneDetail);
     this.trackScene.racingLineMesh.visible = this.settings.assists.racingLine;
     this.scene.add(this.trackScene.group);
     this.applyTrackAtmosphere(compiled, this.resolvedWeather, this.conditions);
@@ -1402,8 +1423,17 @@ export class RaceEngine {
     rules.racers.forEach((racer, index) => {
       if (racer.isPlayer) return;
       const teammatePlan = racer.id === 'ai_teammate' ? config.strategy : undefined;
-      racer.compound = teammatePlan?.startingCompound ?? (this.resolvedWeather === 'rain' ? 'wet_tread' : this.dryCompound);
-      if (teammatePlan) physicsCars[index].paceMode = teammatePlan.pace;
+      const palette: StrategyProfile[] = ['adaptive', 'attack', 'conserve', 'weather'];
+      const identity = racer.teamId ?? racer.id;
+      const seed = Array.from(identity).reduce((sum, char) => sum + char.charCodeAt(0), 0) + (config.strategy?.roundIndex ?? 0);
+      const profile = racer.id === 'ai_teammate'
+        ? teammatePlan?.profile ?? 'adaptive'
+        : palette[((seed % palette.length) + palette.length) % palette.length];
+      const plan = recommendedStrategy(compiled.spec.id, rules.totalLaps, config.weather, profile);
+      this.aiStops.set(racer.id, teammatePlan?.stops ?? plan.stops);
+      this.aiRacePaces.set(racer.id, profile);
+      racer.compound = teammatePlan?.startingCompound ?? plan.startingCompound;
+      physicsCars[index].paceMode = teammatePlan?.pace ?? plan.pace;
       racer.pitTargetCompound = racer.compound;
       physicsCars[index].tyreTemperatureC = freshTyreTemperature(racer.compound);
     });
@@ -1466,34 +1496,15 @@ export class RaceEngine {
 
   private scheduleNextTick(): void {
     if (this.disposed || this.contextLost) return;
-    if (this.isSoftwareGl) {
-      this.afterDraw(() => {
-        if (!this.disposed && !this.contextLost) this.tick();
-      });
-    } else {
-      this.frameId = requestAnimationFrame(() => this.tick());
-    }
-  }
-
-  private afterDraw(cb: () => void): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    const poll = () => {
-      if (this.disposed || this.contextLost) return;
-      const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
-      if (state === gl.UNSIGNALED) {
-        this.frameId = window.setTimeout(poll, 5);
-      } else {
-        if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 16);
-      }
-    };
-    this.frameId = window.setTimeout(poll, 5);
+    this.frameId = requestAnimationFrame(() => this.tick());
   }
 
   private tick(): void {
     if (this.disposed || this.contextLost) return;
+    if (document.hidden) {
+      this.frameId = window.setTimeout(() => this.tick(), 300);
+      return;
+    }
     const now = performance.now();
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
@@ -1531,7 +1542,13 @@ export class RaceEngine {
       this.updatePodium();
     }
 
-    this.renderer.render(this.scene, this.camera);
+    const renderInterval = this.isMobileHardware && this.settings.graphics !== 'high'
+      ? this.settings.graphics === 'low' ? 1 / 30 : 1 / 40 : 0;
+    this.renderAccumulator += wallDt;
+    if (renderInterval === 0 || this.renderAccumulator >= renderInterval) {
+      if (renderInterval > 0) this.renderAccumulator %= renderInterval;
+      this.renderer.render(this.scene, this.camera);
+    }
     this.scheduleNextTick();
   }
 
@@ -1794,6 +1811,8 @@ export class RaceEngine {
         const phys = this.physicsCars[i];
         const racer = rules.racers[i];
         if (!phys || !racer || racer.pitStatus === 'servicing' || racer.retirement) continue;
+        if (this.isMobileHardware && allowMovement && !racer.isPlayer && sub > 0) continue;
+        const carStepDt = this.isMobileHardware && allowMovement && !racer.isPlayer ? dt : simSubDt;
 
         let input: ControlInput;
         if (racer.isPlayer && !racer.finished) {
@@ -1812,10 +1831,9 @@ export class RaceEngine {
           const wantsWet = wetness > 0.6 && racer.compound !== 'wet_tread';
           const wantsDry = wetness < 0.2 && rules.weather === 'clear' && racer.compound === 'wet_tread';
           const worn = racer.tyreWear > 0.61 + (phys.aiSeed % 4) * 0.036;
-          const stop = racer.id === 'ai_teammate'
-            ? this.liveStops[rules.pitStopsByRacer[racer.id] ?? 0] : undefined;
-          // Stagger the works cars when the window allows. Weather, wear and damage still take priority.
-          const teamBoxLap = stop && Math.min(stop.lap + 1, rules.totalLaps - 1);
+          const stop = this.aiStops.get(racer.id)?.[rules.pitStopsByRacer[racer.id] ?? 0];
+          // Teammates stagger their shared window to avoid queueing; others follow their team's plan.
+          const teamBoxLap = stop && Math.min(stop.lap + (racer.id === 'ai_teammate' ? 1 : 0), rules.totalLaps - 1);
           const plannedBox = teamBoxLap !== undefined && racer.lap >= teamBoxLap;
           const needsPit = !racer.finished && racer.lap < rules.totalLaps &&
             (wantsWet || wantsDry || worn || racer.partDamage.frontWing > 0.42 || plannedBox || Boolean(structuralFailure(racer.partDamage)));
@@ -1834,12 +1852,16 @@ export class RaceEngine {
             rules.weather,
             needsPit,
             wetness,
-            simSubDt
+          carStepDt
           );
           const underYellow = isUnderLocalYellow(this.incidents, racer.splineS, rules.raceElapsedMs);
-          if (allowMovement && racer.id !== 'ai_teammate' && racer.pitStatus === 'on_track') {
-            phys.paceMode = underYellow || wetness > .65 || racer.tyreWear > .69 || phys.ersEnergy < .27 ? 'eco'
-              : wakes[i] > .38 && input.throttle > .86 && phys.ersEnergy > .43 ? 'overtake' : 'balanced';
+          if (allowMovement && racer.pitStatus === 'on_track') {
+            const profile = this.aiRacePaces.get(racer.id) ?? 'adaptive';
+            phys.paceMode = underYellow || wetness > .72 || racer.tyreWear > .75 || phys.ersEnergy < .18
+              ? 'eco' : profile === 'conserve' ? 'eco'
+                : profile === 'attack' && racer.tyreWear < .62 && phys.ersEnergy > .18 ? 'overtake'
+                  : profile === 'weather' && wetness > .35 ? 'eco'
+                    : wakes[i] > .38 && input.throttle > .86 && phys.ersEnergy > .43 ? 'overtake' : 'balanced';
           }
           if (underYellow) {
             input.throttle = Math.min(input.throttle, 0.32);
@@ -1868,7 +1890,7 @@ export class RaceEngine {
           rules.weather,
           this.settings.assists,
           track,
-          simSubDt,
+          carStepDt,
           track.spec.pitSpeedLimitKmh,
           allowMovement,
           rules.raceElapsedMs / 1000,
@@ -1886,7 +1908,7 @@ export class RaceEngine {
         }
 
         // Spawn surface dust/spray from rear wheels & skid marks on final substep
-        const spawnParticleProb = this.settings.graphics === 'low' ? 0.22 : 0.42;
+        const spawnParticleProb = this.settings.graphics === 'low' || (this.isMobileHardware && this.autoScale < 0.9) ? 0.18 : 0.42;
         if (sub === simSubsteps - 1 && allowMovement && Math.abs(phys.speed) > 10) {
           const isLoose = phys.surface !== 'asphalt' || wetness > 0.25;
           if ((isLoose || phys.isDrifting) && Math.random() < spawnParticleProb) {
@@ -1894,7 +1916,7 @@ export class RaceEngine {
             this.spawnSurfaceParticle(phys, spray, -1);
             this.spawnSurfaceParticle(phys, spray, 1);
           }
-          if (phys.isDrifting && Math.random() < 0.35) {
+          if (phys.isDrifting && Math.random() < (this.isMobileHardware ? 0.12 : 0.35)) {
             this.spawnSkidMark(phys);
           }
         }
@@ -2748,7 +2770,10 @@ export class RaceEngine {
       localYellow: isUnderLocalYellow(this.incidents, player.splineS, this.rules.raceElapsedMs),
       position: pos,
       totalCars: this.rules.racers.length,
-      standings: this.raceTiming?.standings(sorted) ?? [],
+      standings: (this.raceTiming?.standings(sorted) ?? []).map((row) => ({
+        ...row,
+        pitStops: this.rules?.pitStopsByRacer[row.id] ?? 0,
+      })),
       lap: this.rules.mode === 'free_run' || this.rules.mode === 'time_trial'
         ? player.lap
         : Math.min(this.rules.totalLaps, player.lap),

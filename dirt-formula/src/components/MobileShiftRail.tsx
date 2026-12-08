@@ -41,7 +41,7 @@ export function MobileShiftRail({ mode, manual, shifterStyle, gear, onMode, onSh
 
   return (
     <div className="touch-shift-rail" aria-label="Driving mode and gearbox">
-      <button type="button" className="touch-mode-shift order-last" data-testid="hud-mode-toggle" data-rally={mode === 'rally'}
+      <button type="button" className="touch-mode-shift" data-testid="hud-mode-toggle" data-rally={mode === 'rally'}
         aria-label={'Switch driving mode (current ' + mode + ')'} onClick={onMode}>
         <small>Mode</small>{mode}
       </button>

@@ -54,10 +54,10 @@ export function dryCompoundForTrack(track: CompiledTrack): TyreCompound {
 }
 
 export const TEAM_STRATEGIES: Record<StrategyProfile, { label: string; briefing: string; stint: number; wetAt: number }> = {
-  adaptive: { label: 'Adaptive', briefing: 'Balance track position against tyre life. Change the plan as conditions evolve.', stint: 1, wetAt: .56 },
-  attack: { label: 'Early attack', briefing: 'Deploy energy early and plan shorter stints. Use clear air when you find it.', stint: .77, wetAt: .59 },
-  conserve: { label: 'Long stints', briefing: 'Save energy and protect the tyres. Extend the stint if the pace holds.', stint: 1.16, wetAt: .56 },
-  weather: { label: 'Weather first', briefing: 'Leave the pit window flexible and switch sooner as water builds up.', stint: .93, wetAt: .47 },
+  adaptive: { label: 'Balanced plan', briefing: 'Keep a steady pace; change tyres or energy use when the track starts to change.', stint: 1, wetAt: .56 },
+  attack: { label: 'Push early', briefing: 'Use the energy reserve early to pass, but expect to pit sooner for fresh tyres.', stint: .77, wetAt: .59 },
+  conserve: { label: 'Save the tyres', briefing: 'Drive smoothly, save energy, and stay out longer if grip is still good.', stint: 1.16, wetAt: .56 },
+  weather: { label: 'Plan for rain', briefing: 'Keep the pit call open and change to rain tyres when the wet track starts to cost grip.', stint: .93, wetAt: .47 },
 };
 
 export function recommendedStrategy(trackId: string, laps: number, weather: WeatherMode, profile: StrategyProfile = 'adaptive') {
@@ -106,12 +106,41 @@ function weekendPaint(season: ChampionshipState, driver: ChampionshipStanding) {
   return base === playerPaint || ((season.seasonYear ?? 2026) + season.roundIndex) % 2 ? base + ':weekend' : base;
 }
 
-export function qualifyingOrder(season: ChampionshipState, lapLength: number, weather: WeatherMode) {
-  const benchmark = lapLength / (weather === 'rain' ? 28 : 36) * 1000;
+export type SimulatedSessionKind = 'practice' | 'qualifying';
+
+/** Stable rival times use each circuit's terrain, weather and season form. Player times stay earned. */
+export function simulatedTeamSessionOrder(
+  season: ChampionshipState,
+  lapLength: number,
+  weather: WeatherMode,
+  session: SimulatedSessionKind,
+  knownLooseShare?: number,
+) {
+  const looseShare = knownLooseShare ?? (() => {
+    const track = compileTrack(getTrackById(season.trackIds[season.roundIndex]));
+    return track.samples.filter(({ surface }) => surface !== 'asphalt').length / track.samples.length;
+  })();
+  const averagePace = season.standings.reduce((total, driver) => total + driver.points, 0) /
+    Math.max(1, season.standings.length);
+  const wet = weather === 'rain';
+  const paceBase = lapLength / (wet ? 31 - looseShare * 2.5 : 36 - looseShare * 3.2) * 1000;
+  const seedText = season.trackIds[season.roundIndex] + ':' + (season.seasonYear ?? 2026) + ':' + season.roundIndex + ':' + session;
+  const seed = Array.from(seedText).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 65_521, 17);
   return season.standings.map((driver, index) => {
     const pace = CHAMPIONSHIP_AI.find((entry) => entry.id === driver.racerId)?.pace ?? 0.91;
-    const variance = ((index * 13 + season.roundIndex * 7) % 11) * 95;
-    const bestMs = driver.isPlayer ? season.weekend?.qualifyingBestMs ?? null : Math.round(benchmark / pace + variance);
+    const form = Math.max(-.04, Math.min(.04, (driver.points - averagePace) / 1_200));
+    const nameSeed = Array.from(driver.racerId).reduce((sum, char) => sum + char.charCodeAt(0), 0);
+    const variation = Math.sin(seed + nameSeed * 1.73) * (session === 'qualifying' ? 360 : 630) +
+      Math.sin(seed * .37 + nameSeed * .81) * 210;
+    const bestPace = Math.max(.83, pace + form + (session === 'qualifying' ? .015 : -.004));
+    const savedTime = driver.isPlayer
+      ? session === 'practice' ? season.weekend?.practiceBestMs : season.weekend?.qualifyingBestMs
+      : null;
+    const bestMs = driver.isPlayer ? savedTime ?? null : Math.max(1, Math.round(paceBase / bestPace + variation));
     return { driver: { ...driver, liveryId: weekendPaint(season, driver) }, bestMs };
   }).sort((a, b) => (a.bestMs ?? Infinity) - (b.bestMs ?? Infinity));
+}
+
+export function qualifyingOrder(season: ChampionshipState, lapLength: number, weather: WeatherMode) {
+  return simulatedTeamSessionOrder(season, lapLength, weather, 'qualifying');
 }
