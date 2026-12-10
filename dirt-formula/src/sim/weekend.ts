@@ -54,6 +54,7 @@ export function savedSeasonCalendar(season: ChampionshipState): SeasonDate[] {
 /** WRC-style road order follows the current championship leaders. */
 export function rallyRoadOrder(season: ChampionshipState) {
   const stageTimes = season.weekend?.rallyStageTimesByRacer ?? {};
+  const isOpeningRound = season.roundIndex === 0 && season.standings.every((driver) => driver.points === 0 && driver.wins === 0);
   return [...season.standings]
     .sort((a, b) => {
       const aTimes = stageTimes[a.racerId] ?? [];
@@ -66,6 +67,7 @@ export function rallyRoadOrder(season: ChampionshipState) {
         if (aTotal !== bTotal) return aTotal - bTotal;
       }
       if ((aTimes.length > 0) !== (bTimes.length > 0)) return aTimes.length > 0 ? -1 : 1;
+      if (isOpeningRound && a.isPlayer !== b.isPlayer) return a.isPlayer ? -1 : 1;
       return b.points - a.points || b.wins - a.wins || a.racerId.localeCompare(b.racerId);
     })
     .map((driver) => ({ driver: { ...driver, liveryId: weekendPaint(season, driver) }, bestMs: null as number | null }));

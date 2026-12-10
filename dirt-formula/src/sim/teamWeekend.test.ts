@@ -61,6 +61,7 @@ test('Rally calendars use 14 spaced rounds and road order follows the championsh
   assert.equal(calendar[0].date, enteredAt);
   assert.equal(calendar[1].date, '2026-12-31T09:00:00.000Z');
   const state = { ...season(), format: 'club' as const, trackIds: calendar.map(({ trackId }) => trackId) };
+  assert.equal(rallyRoadOrder(state)[0].driver.isPlayer, true, 'opening-stage ties start the player first');
   state.standings[0].points = 14;
   state.standings[1].points = 22;
   assert.equal(rallyRoadOrder(state)[0].driver.racerId, state.standings[1].racerId);
