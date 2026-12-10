@@ -18,7 +18,7 @@ import { RaceSetupModal } from './components/RaceSetupModal';
 import { ResultsModal } from './components/ResultsModal';
 import { RotateDeviceGuard } from './components/RotateDeviceGuard';
 import { SettingsTutorialModal } from './components/SettingsTutorialModal';
-import { canRequestFullscreen, exitLandscapeFullscreen, isFullscreenActive, isTouchPrimaryDevice, requestLandscapeFullscreen, useFullscreenActive, useIsPortrait } from './pwa/usePWA';
+import { exitLandscapeFullscreen, isFullscreenActive, isTouchPrimaryDevice, requestLandscapeFullscreen, useFullscreenActive, useIsPortrait } from './pwa/usePWA';
 import { useTiltControls } from './pwa/useTiltControls';
 import {
   applyRaceRewardToSave,
@@ -1111,7 +1111,7 @@ export default function App() {
             engineRef.current?.setPaused(hud.phase !== 'paused');
           }}
           onResume={() => engineRef.current?.setPaused(false)}
-          onFullscreen={isTouchPrimaryDevice() && canRequestFullscreen() ? enableFullscreen : undefined}
+          onFullscreen={isTouchPrimaryDevice() ? enableFullscreen : undefined}
           fullscreenActive={fullscreenActive}
           fullscreenNotice={fullscreenNotice}
           onRestart={handleRestartRace}
@@ -1208,7 +1208,7 @@ export default function App() {
       )}
 
       </div>
-      {screen === 'home' && !isPortrait && isTouchPrimaryDevice() && (canRequestFullscreen() || fullscreenActive) && (
+      {screen === 'home' && !isPortrait && isTouchPrimaryDevice() && (
         <div className="absolute bottom-1 right-[max(8px,env(safe-area-inset-right))] z-30 max-w-64 rounded bg-slate-950/95 p-1.5 text-right text-xs text-sky-100">
           <button type="button" onClick={enableFullscreen} className="career-button">{fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}</button>
           {fullscreenNotice && <p role="status" className="mt-1">{fullscreenNotice}</p>}
@@ -1216,7 +1216,7 @@ export default function App() {
       )}
       {isPortrait && (
         <RotateDeviceGuard
-          onForceLandscape={canRequestFullscreen() ? enableFullscreen : undefined}
+          onForceLandscape={isTouchPrimaryDevice() ? enableFullscreen : undefined}
           status={fullscreenNotice}
           racing={screen === 'race'}
         />

@@ -882,11 +882,12 @@ export function stepCarPhysics(
   const offTrackDrag = car.offTrack ? 1.45 : 0;
   // Damaged front wing adds turbulent aero drag; Rally mode has softer ride/aero trim penalty at high asphalt speed
   const aeroDrag =
-    0.0022 * (1 - (isAsphalt && forwardSpeed > 0 ? wake * .24 : 0)) *
+    0.0007 * (1 - (isAsphalt && forwardSpeed > 0 ? wake * .24 : 0)) *
     (1 + stats.aeroDownforce * 0.25 + partDamage.frontWing * 0.32 + (isAsphalt ? rallyWeight * 0.09 : 0)) *
     forwardSpeed *
     Math.abs(forwardSpeed);
-  const rolling = (surfProf.rollingDrag + offTrackDrag) * forwardSpeed;
+  // Surface drag is a rolling-resistance coefficient; keep it distinct from the strong runoff penalty.
+  const rolling = (surfProf.rollingDrag * 0.06 + offTrackDrag) * forwardSpeed;
   accel -= aeroDrag + rolling;
 
   if (input.handbrake) {

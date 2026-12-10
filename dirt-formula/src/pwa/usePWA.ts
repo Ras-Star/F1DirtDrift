@@ -174,17 +174,21 @@ export function useFullscreenActive() {
 
 export function canRequestFullscreen(): boolean {
   const root = document.documentElement as FullscreenRoot;
-  return Boolean((document.fullscreenEnabled && root.requestFullscreen) ||
+  const fullscreen = Boolean((document.fullscreenEnabled && root.requestFullscreen) ||
     ((document as FullscreenDocument).webkitFullscreenEnabled && root.webkitRequestFullscreen));
+  const orientationLock = typeof screen !== 'undefined' && typeof (screen.orientation as ScreenOrientation & { lock?: unknown })?.lock === 'function';
+  return fullscreen || orientationLock || isInstalledDisplay();
 }
 
 export type FullscreenStatus = 'landscape' | 'fullscreen' | 'installed' | 'unavailable';
 
 export async function requestLandscapeFullscreen(): Promise<FullscreenStatus> {
   const standalone = isInstalledDisplay();
-  if (!isFullscreenActive() && canRequestFullscreen()) {
+  const root = document.documentElement as FullscreenRoot;
+  const fullscreen = Boolean((document.fullscreenEnabled && root.requestFullscreen) ||
+    ((document as FullscreenDocument).webkitFullscreenEnabled && root.webkitRequestFullscreen));
+  if (!isFullscreenActive() && fullscreen) {
     try {
-      const root = document.documentElement as FullscreenRoot;
       if (document.fullscreenEnabled && root.requestFullscreen) {
         await root.requestFullscreen({ navigationUI: 'hide' });
       } else {
@@ -206,17 +210,18 @@ export async function requestLandscapeFullscreen(): Promise<FullscreenStatus> {
       // An installed app can still use its normal viewport if the browser declines DOM fullscreen.
     }
   }
-  if (!isFullscreenActive() && !standalone) return 'unavailable';
   const orientation = screen.orientation as ScreenOrientation & { lock?: (type: 'landscape') => Promise<void> };
   if (orientation?.lock) {
     try {
       await orientation.lock('landscape');
-      return isFullscreenActive() ? 'landscape' : 'installed';
+      return 'landscape';
     } catch {
       // Fullscreen and rotation permission are independent.
     }
   }
-  return isFullscreenActive() ? 'fullscreen' : 'installed';
+  if (isFullscreenActive()) return 'fullscreen';
+  if (standalone) return 'installed';
+  return 'unavailable';
 }
 
 export async function exitLandscapeFullscreen(): Promise<void> {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../data/tracks';
-import { CARS, LIVERIES, UPGRADES, computeEffectiveCarStats } from '../data/cars';
+import { CARS, LIVERIES, UPGRADES, computeEffectiveCarStats, getCarById } from '../data/cars';
 import {
   compileTrack,
   getInterpolatedTrackPoint,
@@ -501,6 +501,45 @@ test('Formula vs Rally modes blend smoothly over 0.45s, preserve momentum/wear/d
   assert.ok(switchCar.modeBlend > 0.2 && switchCar.modeBlend < 0.5, 'Mode blend should transition progressively (~0.33 after 0.15s)');
   assert.ok(Math.hypot(switchCar.vx, switchCar.vz) > 30, 'Switching mode must preserve car momentum');
   assert.deepEqual(step1.newDamage, dmg, 'Switching mode must preserve part damage');
+});
+
+test('Full throttle can reach useful top speed in both Formula and Rally maps', () => {
+  const track = compileTrack(TRACKS[0]);
+  const carId = 'terra_raid';
+  const stats = getCarById(carId).stats;
+  const speeds = (mode: 'formula' | 'rally') => {
+    const point = getInterpolatedTrackPoint(track, 0.03);
+    const car = createInitialCarPhysics(mode, true, point.x, point.y, point.z, point.yaw);
+    car.targetDrivingMode = mode;
+    car.modeBlend = mode === 'rally' ? 1 : 0;
+    for (let tick = 0; tick < 900; tick++) {
+      const proj = projectOntoTrack(track, car.x, car.z, car.lastProj?.sampleIndex);
+      const target = getInterpolatedTrackPoint(track, (proj.s + 34 / track.totalLength) % 1);
+      let yawError = Math.atan2(target.x - car.x, target.z - car.z) - car.yaw;
+      yawError = Math.atan2(Math.sin(yawError), Math.cos(yawError));
+      stepCarPhysics(car, { throttle: 1, brake: 0, steer: Math.max(-.45, Math.min(.45, yawError * 1.5)), handbrake: false },
+        carId, stats, 'hybrid_medium', 0, { ...ZERO_DAMAGE }, 'clear', DEFAULT_SETTINGS.assists, track, 1 / 60, 80, true, tick / 60);
+    }
+    return Math.abs(car.speed);
+  };
+  assert.ok(speeds('formula') > stats.topSpeed * .85, 'Formula mode should reach the high-speed part of its gear range');
+  assert.ok(speeds('rally') > stats.topSpeed * .8, 'Rally mapping should not bog down on a straight');
+
+  const manualPoint = getInterpolatedTrackPoint(track, 0.03);
+  const manual = createInitialCarPhysics('manual-speed-test', true, manualPoint.x, manualPoint.y, manualPoint.z, manualPoint.yaw);
+  manual.transmission = 'manual';
+  for (let tick = 0; tick < 900; tick++) {
+    const projection = projectOntoTrack(track, manual.x, manual.z, manual.lastProj?.sampleIndex);
+    const target = getInterpolatedTrackPoint(track, (projection.s + 34 / track.totalLength) % 1);
+    let yawError = Math.atan2(target.x - manual.x, target.z - manual.z) - manual.yaw;
+    yawError = Math.atan2(Math.sin(yawError), Math.cos(yawError));
+    const nextGearSpeed = getCarById(carId).gearThresholds[manual.manualGear];
+    if (manual.manualGear < 6 && manual.speed >= nextGearSpeed * .94) shiftCarGear(manual, 1);
+    stepCarPhysics(manual, { throttle: 1, brake: 0, steer: Math.max(-.45, Math.min(.45, yawError * 1.5)), handbrake: false },
+      carId, stats, 'hybrid_medium', 0, { ...ZERO_DAMAGE }, 'clear', DEFAULT_SETTINGS.assists, track, 1 / 60, 80, true, tick / 60);
+  }
+  assert.equal(manual.manualGear, 6, 'Sequential transmission should progress to top gear under full throttle');
+  assert.ok(Math.abs(manual.speed) > stats.topSpeed * .8, 'Manual gearing should retain enough pull to reach high speed');
 });
 
 test('Mode assists (manual/suggested/automatic), AI mode strategies, Hybrid Practice runs, and Race Weekend save migration work consistently', () => {
