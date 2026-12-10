@@ -18,11 +18,11 @@ import { SignalControls } from './SignalControls';
 import { RADIO_PROMPTS, radioUnlocked, type RadioTopic } from '../sim/teamRadio';
 import { RaceTelemetry } from './RaceTelemetry';
 import { TouchShifterSelector } from './TouchShifterSelector';
-import { Headphones } from 'lucide-react';
+import { Headphones, Radio, ShieldAlert, UsersRound } from 'lucide-react';
 import type { RaceStrategyCall, StewardReview, TeamSession } from '../types/game';
 import { MobileShiftRail } from './MobileShiftRail';
 import { formatRaceTime as formatLapTime } from '../sim/raceTiming';
-import { RaceTimingTower } from './RaceTimingTower';
+import { RaceTimingTower, StewardReportControl } from './RaceTimingTower';
 import { KeyboardControls } from './KeyboardControls';
 import { useTouchDrivingLayout } from '../pwa/useTouchDrivingLayout';
 import { getTrackById } from '../data/tracks';
@@ -46,6 +46,7 @@ interface RaceHUDProps {
   hud: RaceHudSnapshot;
   mode: RaceMode;
   teamSession?: TeamSession;
+  spectatorSession?: boolean;
   completedRaces: number;
   driveMs: number;
   onStrategyCall: (call: RaceStrategyCall) => void;
@@ -128,6 +129,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onStrategyCall,
   onReportDriver,
   teamSession,
+  spectatorSession = false,
   completedRaces,
   onHorn,
   onToggleIndicator,
@@ -345,8 +347,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             </div>
           </div>
 
-          {hud.phase !== 'paused' && <RaceTimingTower rows={hud.standings} reviews={hud.stewardReviews} nearby={hud.recentlyInvolved}
-            onReport={hud.phase === 'racing' && (mode === 'championship' || mode === 'quick_race') ? onReportDriver : undefined} />}
+          {hud.phase !== 'paused' && <RaceTimingTower rows={hud.standings} />}
+          {hud.phase === 'racing' && (mode === 'championship' || mode === 'quick_race') &&
+            <StewardReportControl rows={hud.standings} reviews={hud.stewardReviews} nearby={hud.recentlyInvolved} onReport={onReportDriver} />}
           <div className="race-weather-strip" aria-label="Track conditions">
             <span>{hud.lightLabel}</span>
             {hud.trackWetness > 0.05 && <span>{Math.round(hud.trackWetness * 100)}% wet</span>}
@@ -365,6 +368,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   <span className="font-mono-num text-sm md:text-base font-bold text-white">
                     +{hud.penaltySeconds}s
                   </span>
+                  {Boolean(hud.pitServablePenaltySeconds) && <span className="text-[9px] text-rose-200">serve {hud.pitServablePenaltySeconds}s in pit</span>}
                 </div>
               )}
 
@@ -486,6 +490,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
       <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
+        {hud.phase === 'formation' && <div role="status" className="formation-lap-banner"><span className="formation-lights"><i /><i /><i /><i /><i /></span><strong>Formation lap</strong><span>Stay in line · warm the tyres · return to your grid place</span></div>}
+        {Boolean(hud.virtualSafetyCarSeconds) && hud.phase === 'racing' && <div role="status" className="virtual-safety-car-banner"><ShieldAlert size={15} /> VIRTUAL SAFETY CAR · SLOW DOWN · {hud.virtualSafetyCarSeconds}s</div>}
         {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">Stewards · Slow down near the incident</div>}
         {hud.phase === 'countdown' && hud.countdownLights >= 0 && (
           <div className="px-5 py-3 rounded-lg bg-[#0B0F14]/95 border border-slate-700 flex flex-col items-center gap-2">
@@ -570,10 +576,18 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           className="pointer-events-auto rounded border border-sky-300/45 bg-slate-950/90 px-2 py-1.5 text-xs font-bold text-sky-100">
           {teamSession === 'qualifying' ? 'Finish qualifying' : 'End practice'}
         </button>}
-        {hud.radio && hud.phase === 'racing' && <div role="status" className="w-full rounded-lg border border-sky-400/50 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow">
-          {hud.radio.driverText && <p className="mb-1 text-slate-200"><strong className="text-amber-300">Driver:</strong> {hud.radio.driverText}</p>}
-          <strong className="mr-1.5 text-sky-300">{hud.radio.source === 'Stewards' ? 'Dirt Racing Commission' : hud.radio.source}</strong>{hud.radio.text}
-        </div>}
+        {hud.radio && (hud.phase === 'racing' || hud.phase === 'formation') && <section role="status" aria-label={hud.radio.source === 'Stewards' ? 'Steward message' : 'Team radio message'}
+          className={hud.radio.source === 'Stewards' ? 'race-radio-chat race-radio-stewards' : 'race-radio-chat'}>
+          <span className="race-radio-avatar" aria-hidden="true">
+            {hud.radio.source === 'Stewards' ? <ShieldAlert size={18} /> : hud.radio.source === 'Teammate' ? <UsersRound size={18} /> : hud.radio.source === 'Commentary' ? <Radio size={18} /> : <Headphones size={18} />}
+          </span>
+          <div className="race-radio-copy">
+            <strong>{hud.radio.source === 'Stewards' ? 'Race control' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate radio' : 'Race engineer'}</strong>
+            {hud.radio.driverText && <p className="race-radio-driver">You: {hud.radio.driverText}</p>}
+            <p>{hud.radio.text}</p>
+            {hud.radio.teammateText && <p className="race-radio-teammate">Teammate: {hud.radio.teammateText}</p>}
+          </div>
+        </section>}
 
         {hud.wrongWay && (
           <div className="px-4 py-2 rounded bg-rose-600 text-white font-display font-bold uppercase tracking-wider text-sm flex items-center gap-2">
@@ -592,7 +606,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
         {hud.pitStatus === 'servicing' && (
           <div className="race-pit-service">
-            <span>{COMPOUND_SPECS[hud.pitServiceCompound ?? hud.compound].name}{hud.pitServiceWing ? ' + front wing' : ''}</span>
+            <span>{COMPOUND_SPECS[hud.pitServiceCompound ?? hud.compound].name}{hud.pitServiceWing ? ' + front wing' : ''}{hud.pitServicePenaltySeconds > 0 ? ' + ' + hud.pitServicePenaltySeconds + 's penalty' : ''}</span>
             <strong>{hud.pitTimer.toFixed(1)}s</strong>
             <progress aria-label="Pit service progress" max={hud.pitServiceDuration || 1}
               value={Math.max(0, hud.pitServiceDuration - hud.pitTimer)} />
@@ -636,7 +650,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       </div>
 
       {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
-      {hud.phase !== 'intro_cam' && hud.phase !== 'paused' && hud.phase !== 'finished' && (
+      {spectatorSession && hud.phase !== 'paused' && hud.phase !== 'finished' && <aside className="reserve-spectator-panel" aria-label="Reserve driver practice">
+        <div><strong>Reserve practice · watch-only</strong><span>{hud.driverName} · Lap {hud.lap}/{hud.totalLaps} · P{hud.position}/{hud.totalCars}</span></div>
+        <button type="button" className="career-button" onClick={onFinishTimeTrialEarly}>Finish practice</button>
+      </aside>}
+      {!spectatorSession && hud.phase !== 'intro_cam' && hud.phase !== 'paused' && hud.phase !== 'finished' && (
         <div
           className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
           data-layout={touchControls ? 'touch' : 'keyboard'}
@@ -650,6 +668,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 title="Cycle energy deployment [O]">
                 Energy · {hud.paceMode === 'overtake' ? 'Boost' : hud.paceMode === 'eco' ? 'Save' : 'Balanced'}
               </button>
+              {touchControls && <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive}
+                onHorn={onHorn} onSignal={onToggleIndicator} showSignals={false} className="signal-controls-left" />}
               {hud.phase === 'racing' && <details className="race-radio-picker">
                 <summary className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
                   <Headphones size={14} /> Radio
@@ -921,7 +941,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               <MobileShiftRail mode={hud.drivingMode} manual={hud.transmission === 'manual'} gear={hud.gear}
                 shifterStyle={touchSettings.shifterStyle}
                 onMode={onToggleDrivingMode} onShift={onShiftGear} />
-              <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive} onHorn={onHorn} onSignal={onToggleIndicator} />
+              <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive}
+                onHorn={onHorn} onSignal={onToggleIndicator} showHorn={false} />
             </div>
             <div className="race-controls-right-pedals">
             <div className="flex flex-col gap-1.5">

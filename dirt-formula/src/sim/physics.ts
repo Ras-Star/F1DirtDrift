@@ -116,6 +116,7 @@ export interface CarPhysicsState {
   inPitLane: boolean;
   inPitBox: boolean;
   pitLaneP: number;
+  pitBayP?: number;
   stuckTimer: number;
   pitLimiterActive: boolean;
   lastProj?: TrackProjection;
@@ -285,7 +286,7 @@ export function resolveWallAndObstacleConstraints(
   const nfz = Math.cos(car.yaw);
 
   const centerProj = projectOntoTrack(track, car.x, car.z, hintSampleIndex ?? car.lastProj?.sampleIndex);
-  const centerPit = projectOntoPit(track, car.x, car.z);
+  const centerPit = projectOntoPit(track, car.x, car.z, car.pitBayP);
 
   const MAX_BARRIER_PUSH = 2.2;
 
@@ -590,7 +591,10 @@ export function computeEffectiveGrip(
   const chassisGrip = isAsphalt ? stats.asphaltGrip : stats.looseGrip;
   const compoundMult = isAsphalt ? compSpec.asphaltMult : compSpec.looseMult;
   const wetGrip = compSpec.wetMult * (isAsphalt ? 0.84 : 0.78);
-  const weatherBase = 1 + (wetGrip - 1) * Math.min(1, Math.max(0, wetness));
+  const moistureGrip = 1 + (wetGrip - 1) * Math.min(1, Math.max(0, wetness));
+  const weatherBase = weather === 'snow'
+    ? (compound === 'snow_studded' ? 1.03 : isAsphalt ? .68 : .74) * moistureGrip
+    : weather === 'dust' ? (isAsphalt ? .91 : .97) * moistureGrip : moistureGrip;
 
   // Front wing damage cuts high-speed aerodynamic downforce
   const wingHealth = partDamage ? Math.max(0.2, 1 - partDamage.frontWing * 0.8) : 1;
@@ -636,7 +640,7 @@ export function computePitSteerAssist(
   pitStatus: PitStatus
 ): number | null {
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
-  const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z);
+  const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z, car.pitBayP);
   const approachingEntry =
     pitRequested &&
     pitStatus === 'requested' &&
@@ -692,7 +696,7 @@ export function stepCarPhysics(
   car.brakeDemand = input.brake;
   const proj = projectOntoTrack(track, car.x, car.z, car.lastProj?.sampleIndex);
   car.lastProj = proj;
-  const pitProj = projectOntoPit(track, car.x, car.z);
+  const pitProj = projectOntoPit(track, car.x, car.z, car.pitBayP);
   car.lastPitProj = pitProj;
   car.inPitCorridor = pitProj.inPitCorridor;
   car.inPitLane = pitProj.inPitLane;
@@ -962,7 +966,7 @@ export function stepCarPhysics(
   }
 
   const finalProj = projectOntoTrack(track, car.x, car.z, proj.sampleIndex);
-  const finalPit = projectOntoPit(track, car.x, car.z);
+  const finalPit = projectOntoPit(track, car.x, car.z, car.pitBayP);
   car.lastProj = finalProj;
   car.lastPitProj = finalPit;
   car.inPitCorridor = finalPit.inPitCorridor;
@@ -1003,6 +1007,8 @@ export function stepCarPhysics(
     car.grime = Math.min(1, car.grime + dt * 0.035);
   } else if (weather === 'rain' && car.surface === 'asphalt' && totalSpeed > 15) {
     car.grime = Math.max(0, car.grime - dt * 0.02);
+  } else if (weather === 'dust' && totalSpeed > 5) {
+    car.grime = Math.min(1, car.grime + dt * .075);
   }
 
   const finalTotalSpeed = Math.hypot(car.vx, car.vz);
@@ -1270,7 +1276,7 @@ export function computeAiInput(
   dt = 1 / 60
 ): ControlInput {
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
-  const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z);
+  const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z, car.pitBayP);
   const myPitStatus = pitStatuses[car.id] ?? 'on_track';
   const diffMult = difficulty === 'rookie' ? 0.84 : difficulty === 'pro' ? 0.94 : 1.03;
   const targetPace = diffMult * paceFactor;
@@ -1297,6 +1303,7 @@ export function computeAiInput(
     const anotherCarBusyInBox = allCars.some(
       (other) =>
         other.id !== car.id &&
+        Math.abs((other.pitBayP ?? track.spec.pitBoxProgress) - (car.pitBayP ?? track.spec.pitBoxProgress)) < .035 &&
         (pitStatuses[other.id] === 'servicing' ||
           (other.inPitCorridor && other.pitLaneP > pitProj.p && other.pitLaneP <= track.pitBoxP + 0.08))
     );
@@ -1338,7 +1345,8 @@ export function computeAiInput(
     // Queue cleanly ~12m before box if another car is inside/ahead
     if (anotherCarBusyInBox && pitProj.p >= track.pitBoxP - 0.18 && pitProj.p < track.pitBoxP) {
       const nearestAhead = allCars.reduce((closest, other) => {
-        if (other === car || !other.inPitCorridor || other.pitLaneP <= pitProj.p) return closest;
+        if (other === car || !other.inPitCorridor || other.pitLaneP <= pitProj.p ||
+          Math.abs((other.pitBayP ?? track.spec.pitBoxProgress) - (car.pitBayP ?? track.spec.pitBoxProgress)) >= .035) return closest;
         return Math.min(closest, Math.hypot(other.x - car.x, other.z - car.z));
       }, Infinity);
       const hold = nearestAhead < 7 || pitProj.p >= track.pitBoxP - 0.025;
@@ -1351,7 +1359,7 @@ export function computeAiInput(
     }
 
     // Decelerate to a full stop inside the service box without reversing
-    const distToBox = Math.hypot(track.pitBoxPos.x - car.x, track.pitBoxPos.z - car.z);
+    const distToBox = Math.hypot(pitProj.boxX - car.x, pitProj.boxZ - car.z);
     if (pitProj.p <= track.pitBoxP + 0.05 && distToBox < 18) {
       const targetStopSpeed = Math.max(0, (distToBox - 2.2) * 1.1);
       if (pitProj.inPitBox || distToBox < 3.4) {

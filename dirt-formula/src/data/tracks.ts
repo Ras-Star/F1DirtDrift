@@ -168,6 +168,7 @@ export const TRACKS: TrackSpec[] = [
     description:
       'Floodlit desert endurance circuit pairing a blistering paved straight with sand-blown chicanes, an oasis mud dip, and a sweeping banked dirt bowl.',
     surfaceMixLabel: '40% Asphalt · 34% Sand Gravel · 18% Dirt Bowl · 8% Mud',
+    weatherCharacter: 'dust',
     defaultLaps: 2,
     pitSpeedLimitKmh: 80,
     recommendedPitLap: 2,
@@ -319,6 +320,7 @@ export const TRACKS: TrackSpec[] = [
     description:
       'Dramatic mountain pass climbing from a paved valley paddock into steep switchback gravel roads, mist-soaked volcanic mud, and a fast downhill tarmac plunge.',
     surfaceMixLabel: '34% Asphalt · 34% Gravel · 22% Red Clay · 10% Mud',
+    weatherCharacter: 'snow',
     defaultLaps: 2,
     pitSpeedLimitKmh: 75,
     recommendedPitLap: 2,
@@ -471,6 +473,7 @@ export const TRACKS: TrackSpec[] = [
     description:
       'Brisk northern forestry circuit blending a slick pine-lined GP straight with cresting gravel yumps, peat-bog mud hairpins, and packed timber-road clay.',
     surfaceMixLabel: '28% Asphalt · 42% Gravel · 18% Red Clay · 12% Mud',
+    weatherCharacter: 'snow',
     defaultLaps: 2,
     pitSpeedLimitKmh: 75,
     recommendedPitLap: 2,

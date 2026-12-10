@@ -9,6 +9,9 @@ import {
   GameSettings,
   GraphicsQuality,
   ModeAssistSetting,
+  RadioVoiceGender,
+  RadioVoiceRole,
+  RadioVoiceStyle,
   TransmissionMode,
   TutorialLesson,
 } from '../types/game';
@@ -26,6 +29,7 @@ interface SettingsTutorialModalProps {
   onStartTutorial: (lesson: TutorialLesson) => void;
   onBack: () => void;
   onOpenDriveSync?: () => void;
+  onPreviewVoice: (role: RadioVoiceRole) => void;
 }
 
 function formatKeyCodeLabel(code: string): string {
@@ -47,6 +51,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
   onStartTutorial,
   onBack,
   onOpenDriveSync,
+  onPreviewVoice,
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
   const { isOnline, offlineReady } = useOfflineReadiness();
@@ -744,6 +749,32 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
                   className="accent-amber-500 w-4 h-4"
                 />
               </label>
+              <section className="space-y-2 border-b border-slate-800 pb-2" aria-label="Radio voice profiles">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200">Radio voices · available voices on this device</p>
+                {([
+                  ['engineer', 'Engineer'], ['adviser', 'Race adviser'], ['teammate', 'Teammate'],
+                ] as const).map(([role, name]) => {
+                  const defaultProfile = role === 'adviser'
+                    ? { gender: 'masculine' as const, style: 'competitive' as const }
+                    : { gender: 'feminine' as const, style: role === 'teammate' ? 'team_builder' as const : 'calm' as const };
+                  const profile = settings.audio.radioVoices?.[role] ?? defaultProfile;
+                  const updateProfile = (patch: { gender?: RadioVoiceGender; style?: RadioVoiceStyle }) => updateAudio({
+                    radioVoices: { ...settings.audio.radioVoices, [role]: { ...profile, ...patch } },
+                  });
+                  return <div key={role} className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-1.5 text-[10px]">
+                    <span>{name}</span>
+                    <select aria-label={name + ' voice gender'} className="rounded border border-slate-600 bg-slate-950 px-1 py-1" value={profile.gender}
+                      onChange={(event) => updateProfile({ gender: event.target.value as RadioVoiceGender })}>
+                      <option value="feminine">Female</option><option value="masculine">Male</option>
+                    </select>
+                    <select aria-label={name + ' voice style'} className="rounded border border-slate-600 bg-slate-950 px-1 py-1" value={profile.style}
+                      onChange={(event) => updateProfile({ style: event.target.value as RadioVoiceStyle })}>
+                      <option value="calm">Calm</option><option value="relaxed">Relaxed</option><option value="competitive">Competitive</option><option value="team_builder">Team builder</option><option value="funny">Light</option>
+                    </select>
+                    <button type="button" className="text-sky-200" onClick={() => onPreviewVoice(role)}>Preview</button>
+                  </div>;
+                })}
+              </section>
               {(
                 [
                   { key: 'master', label: 'Master' },

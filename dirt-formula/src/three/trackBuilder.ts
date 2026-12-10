@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getLiveryById } from '../data/cars';
 import { groundInstance, makeRenderedGround } from './terrainGrounding';
 import { addGroundedBarriers, addPitDressing } from './safetyBarriers';
 import { getVenueRules } from '../data/venueRules';
@@ -6,6 +7,8 @@ import { disposeResources } from './disposeResources';
 import { addVenuePaddock, addVenueHorizon } from './venueScenery';
 import { getVenueDesign } from '../data/venueDesign';
 import { getSponsorsForVenue } from '../data/sponsors';
+import { TEAM_PIT_BAYS } from '../sim/trackMath';
+import { loadImportedCharacter, type ImportedCharacter } from './importedModels';
 import {
   CompiledTrack,
   getInterpolatedTrackPoint,
@@ -28,12 +31,12 @@ export interface TrackSceneObjects {
   group: THREE.Group;
   startLights: THREE.Mesh[];
   cheeringSpectators: THREE.Group[];
-  pitCrew: THREE.Group[];
+  pitCrew: Array<{ p: number; teamId: string; group: THREE.Group; members: ImportedCharacter[]; releaseLamp: THREE.Mesh }>;
   pitReleaseLamp: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
   pitBoxHighlight: THREE.Mesh;
   racingLineMesh: THREE.Mesh;
   floodlightPools: THREE.PointLight[];
-  setAtmosphereMood: (wetness: number, raining: boolean, sunset: number, darkness: number, venueLight: boolean) => void;
+  setAtmosphereMood: (wetness: number, raining: boolean, snowing: boolean, dusting: boolean, sunset: number, darkness: number, venueLight: boolean) => void;
   dispose: () => void;
 }
 
@@ -44,7 +47,8 @@ export function buildTrackScene(
   light: SessionLight = 'venue',
   seasonYear?: number,
   skinColor?: string,
-  lowDetail = false
+  lowDetail = false,
+  pitTeams: Array<{ teamId: string; name: string; liveryId: string }> = []
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -645,23 +649,62 @@ export function buildTrackScene(
   pitReleaseLamp.position.set(-4.1, 2.4, 3.65);
   pitBoxGroup.add(pitReleaseLamp);
 
-  // Pit crew mechanics standing cleanly on the outer garage apron (clear of pit lane traffic)
-  const pitCrew: THREE.Group[] = [];
-  const crewSuitMat = new THREE.MeshStandardMaterial({ color: venue.trim, roughness: 0.65 });
-  const crewHelmetMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
-  for (let c = 0; c < 4; c++) {
-    const mech = new THREE.Group();
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 1.15, 8), crewSuitMat);
-    torso.position.y = 0.72;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), crewHelmetMat);
-    head.position.y = 1.48;
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.12), postMat);
-    gun.position.set(0.32, 0.85, 0);
-    mech.add(torso, head, gun);
-    mech.position.set(-4.7, 0.06, -3.2 + c * 2.1);
-    mech.rotation.y = Math.PI / 2;
-    pitBoxGroup.add(mech);
-    pitCrew.push(mech);
+  // Each team receives its own marked box, garage stand and animated crew.
+  const fallbackTeamIds = ['savanna_gold', 'cobalt_factory', 'crimson_rift', 'emerald_victoria', 'pearl_dune', 'stealth_ochre'];
+  const pitCrew: TrackSceneObjects['pitCrew'] = [];
+  const teamCrewRoof = new THREE.BoxGeometry(7.8, .18, 3.8);
+  const teamCrewPost = new THREE.CylinderGeometry(.08, .1, 3.1, 6);
+  for (let bayIndex = 0; bayIndex < TEAM_PIT_BAYS.length; bayIndex++) {
+    const p = TEAM_PIT_BAYS[bayIndex];
+    const fallbackLivery = fallbackTeamIds[bayIndex];
+    const team = pitTeams[bayIndex] ?? { teamId: fallbackLivery, name: getLiveryById(fallbackLivery).team, liveryId: fallbackLivery };
+    const livery = getLiveryById(team.liveryId);
+    const stop = getPitPointAtP(track, p);
+    const bay = new THREE.Group();
+    bay.position.set(stop.x + stop.rx * 6.1, stop.y, stop.z + stop.rz * 6.1);
+    bay.rotation.y = Math.atan2(stop.tx, stop.tz);
+    const colorMat = new THREE.MeshStandardMaterial({ color: livery.primary, roughness: .62, metalness: .08 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: livery.accent, roughness: .4, metalness: .16 });
+    const canopy = new THREE.Mesh(teamCrewRoof, colorMat); canopy.position.set(0, 3.25, 0); bay.add(canopy);
+    for (const x of [-3.65, 3.65]) for (const z of [-1.7, 1.7]) {
+      const post = new THREE.Mesh(teamCrewPost, trimMat); post.position.set(x, 1.52, z); bay.add(post);
+    }
+    const stationMat = new THREE.MeshBasicMaterial({ color: livery.primary, transparent: true, opacity: .12, depthWrite: false });
+    const station = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 8.5), stationMat);
+    station.name = 'team-pit-pad'; station.rotation.x = -Math.PI / 2; station.position.y = .09; bay.add(station);
+    const panelCanvas = document.createElement('canvas'); panelCanvas.width = 512; panelCanvas.height = 96;
+    const panelContext = panelCanvas.getContext('2d');
+    if (panelContext) {
+      panelContext.fillStyle = livery.secondary; panelContext.fillRect(0, 0, 512, 96);
+      panelContext.fillStyle = livery.primary; panelContext.fillRect(0, 0, 12, 96);
+      panelContext.fillStyle = livery.accent; panelContext.font = '700 34px Arial';
+      panelContext.fillText(team.name.toUpperCase().slice(0, 24), 28, 61);
+    }
+    const panelTexture = new THREE.CanvasTexture(panelCanvas); panelTexture.colorSpace = THREE.SRGBColorSpace;
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(7.1, 1.25), new THREE.MeshBasicMaterial({ map: panelTexture, toneMapped: false }));
+    panel.position.set(0, 2.55, -1.82); bay.add(panel);
+    const releaseLamp = new THREE.Mesh(new THREE.BoxGeometry(.28, .24, .38), new THREE.MeshBasicMaterial({ color: 0x4ade80 }));
+    releaseLamp.position.set(3.25, 1.2, -1.65); bay.add(releaseLamp);
+    const members: ImportedCharacter[] = [];
+    const crewBay = { p, teamId: team.teamId, group: bay, members, releaseLamp };
+    pitCrew.push(crewBay);
+    group.add(bay);
+    disposables.push(teamCrewRoof, teamCrewPost, colorMat, trimMat, station.geometry, stationMat, panelTexture, panel.geometry, panel.material, releaseLamp.geometry, releaseLamp.material);
+    for (let crewIndex = 0; crewIndex < 2; crewIndex++) {
+      const asset = crewIndex ? 'team-male-c' : 'team-female-a';
+      void loadImportedCharacter(asset).then((character) => {
+        if (group.userData.disposed) {
+          disposeResources(character.root);
+          character.mixer.stopAllAction();
+          return;
+        }
+        character.root.scale.setScalar(1.02);
+        character.root.position.set(crewIndex ? 1.9 : -1.9, .08, 1.05);
+        character.root.rotation.y = crewIndex ? Math.PI : 0;
+        bay.add(character.root);
+        members.push(character);
+      }).catch(() => { /* Race simulation remains playable if an optional local character cannot load. */ });
+    }
   }
   group.add(pitBoxGroup);
   addPitDressing(group, pitBoxGroup, getVenueRules(track.spec.id).access === 'closed');
@@ -1372,13 +1415,18 @@ export function buildTrackScene(
     pitBoxHighlight,
     racingLineMesh,
     floodlightPools,
-    setAtmosphereMood: (wetness, raining, sunset, darkness, venueLight) => {
+    setAtmosphereMood: (wetness, raining, snowing, dusting, sunset, darkness, venueLight) => {
       surfaceMaterials.asphalt.roughness = THREE.MathUtils.lerp(0.72, 0.26, wetness);
       surfaceMaterials.dirt.roughness = THREE.MathUtils.lerp(0.92, 0.68, wetness);
       surfaceMaterials.gravel.roughness = THREE.MathUtils.lerp(0.95, 0.76, wetness);
       surfaceMaterials.mud.roughness = THREE.MathUtils.lerp(0.34, 0.18, wetness);
       for (const surface of surfaceTypes) {
-        surfaceMaterials[surface].color.setHex(0xffffff).lerp(tint.setHex(0xb9c2ce), wetness);
+        const material = surfaceMaterials[surface];
+        const snowBias = snowing ? (surface === 'asphalt' ? .18 : .55) : 0;
+        const dustBias = dusting ? (surface === 'asphalt' ? .10 : .24) : 0;
+        material.color.setHex(0xffffff).lerp(tint.setHex(0xb9c2ce), wetness)
+          .lerp(tint.setHex(surface === 'asphalt' ? 0xdceafa : 0xe8f1f4), snowBias)
+          .lerp(tint.setHex(surface === 'asphalt' ? 0xe0bd8d : 0xd7a36b), dustBias);
       }
       pitMat.roughness = THREE.MathUtils.lerp(0.72, 0.3, wetness);
       puddleMat.opacity = THREE.MathUtils.lerp(0.58, 0.86, wetness);
@@ -1393,6 +1441,13 @@ export function buildTrackScene(
       if (raining) {
         moodTop.lerp(tint.setHex(0x6d7f96), 0.58 * (1 - darkness * 0.7));
         moodHorizon.lerp(tint.setHex(0xb1bec4), 0.6 * (1 - darkness * 0.7));
+      }
+      if (snowing) {
+        moodTop.lerp(tint.setHex(0xc8d9e7), .38);
+        moodHorizon.lerp(tint.setHex(0xe5eef4), .48);
+      } else if (dusting) {
+        moodTop.lerp(tint.setHex(0xc79a68), .28);
+        moodHorizon.lerp(tint.setHex(0xf0c58f), .38);
       }
       for (let i = 0; i < skyPos.count; i++) {
         const t = Math.max(0, Math.min(1, (skyPos.getY(i) + 25) / 520));

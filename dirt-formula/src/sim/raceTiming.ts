@@ -62,8 +62,10 @@ export class RaceTiming {
       const lapsBehind = Math.max(0, Math.floor(leader.totalProgress - racer.totalProgress));
       if (index && lapsBehind === 0) {
         if (leader.rawFinishTimeMs !== null && racer.rawFinishTimeMs !== null) {
-          gapMs = Math.max(0, racer.rawFinishTimeMs + racer.penaltySeconds * 1000 -
-            leader.rawFinishTimeMs - leader.penaltySeconds * 1000);
+          const racerPenalty = Math.max(0, racer.penaltySeconds - racer.pitServedPenaltySeconds);
+          const leaderPenalty = Math.max(0, leader.penaltySeconds - leader.pitServedPenaltySeconds);
+          gapMs = Math.max(0, racer.rawFinishTimeMs + racerPenalty * 1000 -
+            leader.rawFinishTimeMs - leaderPenalty * 1000);
         } else {
           const times = this.crossings.get(racer.id);
           const latest = Math.floor(racer.totalProgress * this.gatesPerLap);
@@ -77,7 +79,7 @@ export class RaceTiming {
         }
       }
       return {
-        id: racer.id, name: racer.name, isPlayer: racer.isPlayer, teamId: racer.teamId, liveryId: racer.liveryId,
+        id: racer.id, name: racer.name, isPlayer: racer.isPlayer, numberOneDriver: racer.numberOneDriver, teamId: racer.teamId, liveryId: racer.liveryId,
         raceNumber: racer.raceNumber, carId: racer.carId, lastLapMs: racer.lastLapMs,
         tyreWear: racer.tyreWear, position: index + 1,
         gapMs, lapsBehind, pitStatus: racer.pitStatus, compound: racer.compound,

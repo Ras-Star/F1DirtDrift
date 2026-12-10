@@ -1,7 +1,7 @@
 import { COMPOUND_SPECS } from '../data/cars';
 import type { PaceMode, SurfaceType, TyreCompound } from '../types/game';
 
-const OPERATING_TEMP_C: Record<TyreCompound, number> = { hybrid_medium: 83, gravel_knobby: 69, wet_tread: 55 };
+const OPERATING_TEMP_C: Record<TyreCompound, number> = { hybrid_medium: 83, gravel_knobby: 69, wet_tread: 55, snow_studded: 42 };
 
 export function freshTyreTemperature(compound: TyreCompound): number {
   return OPERATING_TEMP_C[compound] - 12;

@@ -17,6 +17,7 @@ interface Circuit {
   lighting: TrackSpec['lighting'];
   pit: VenueDesign['pit'];
   skyline: VenueDesign['skyline'];
+  weatherCharacter?: TrackSpec['weatherCharacter'];
   water?: number;
   test?: boolean;
 }
@@ -137,6 +138,9 @@ function buildCircuit(definition: Circuit, index: number): TrackSpec {
   const looseEntry = lengths.slice(0, looseIndex).reduce((total, length) => total + length, 0) / distance;
   return {
     id, name, location, country, description: cue, surfaceMixLabel: mix,
+    weatherCharacter: definition.weatherCharacter ?? (definition.water !== undefined ? 'monsoon'
+      : definition.lighting === 'desert_dusk' || (definition.lighting === 'floodlit_night' && definition.skyline === 'dunes') ? 'dust'
+        : definition.skyline === 'summit' ? 'snow' : 'temperate'),
     defaultLaps: 3, pitSpeedLimitKmh: width < 16 ? 70 : 80, recommendedPitLap: 2,
     unlockOrder: index + 10, lighting, skyTopColor: palette[0], skyHorizonColor: palette[1],
     fogColor: palette[1], fogDensity: lighting === 'overcast_highland' ? .00115 : .00087,

@@ -50,6 +50,7 @@ function surfaceRoughness(track: CompiledTrack): number {
 }
 
 export function dryCompoundForTrack(track: CompiledTrack): TyreCompound {
+  if (track.spec.weatherCharacter === 'snow') return 'snow_studded';
   return surfaceRoughness(track) >= 0.48 ? 'gravel_knobby' : 'hybrid_medium';
 }
 
@@ -68,10 +69,11 @@ export function recommendedStrategy(trackId: string, laps: number, weather: Weat
   const roughness = surfaceRoughness(track);
   const lapKm = track.totalLength / 1000;
   const lapSeconds = track.totalLength / Math.max(24, 43 - 12 * roughness);
-  const dryTyre: TyreCompound = roughness >= 0.48 ? 'gravel_knobby' : 'hybrid_medium';
+  const dryTyre = dryCompoundForTrack(track);
   const compoundAt = (lap: number): TyreCompound => {
     const conditions = sampleSessionConditions(venue, weather, 'venue', (lap - 1) * lapSeconds, true);
-    return conditions.weather === 'rain' || conditions.wetness >= plan.wetAt ? 'wet_tread' : dryTyre;
+    return conditions.weather === 'rain' || conditions.wetness >= plan.wetAt ? 'wet_tread'
+      : conditions.weather === 'snow' ? 'snow_studded' : dryTyre;
   };
   const startingCompound = compoundAt(1);
   const stops: TeamWeekend['stops'] = [];
@@ -89,7 +91,7 @@ export function recommendedStrategy(trackId: string, laps: number, weather: Weat
     }
   }
   const pace: TeamWeekend['pace'] = profile === 'attack' ? 'overtake' :
-    (profile === 'conserve' || lapKm * laps > 65 || startingCompound === 'wet_tread') ? 'eco' : 'balanced';
+    (profile === 'conserve' || lapKm * laps > 65 || startingCompound === 'wet_tread' || startingCompound === 'snow_studded') ? 'eco' : 'balanced';
   return { startingCompound, pace: pace as TeamWeekend['pace'], stops, lapKm, looseShare };
 }
 

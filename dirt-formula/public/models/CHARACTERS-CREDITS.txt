@@ -1,0 +1,10 @@
+Kenney Mini Characters
+
+Assets: team-female-a.glb and team-male-c.glb
+Creator: Kenney (https://kenney.nl/assets/mini-characters)
+License: Creative Commons CC0 1.0 Universal
+License details: https://creativecommons.org/publicdomain/zero/1.0/
+Optimized GLB delivery copies sourced from VibeGamer's CC0 listing:
+https://vibegamer.io/assets/free-glb-models
+
+The original Kenney character pack is free for commercial use under CC0.

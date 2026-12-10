@@ -53,8 +53,12 @@ test('A saved season uses its exact signup time and retains the original circuit
   assert.equal(recommendedStrategy('rift_valley', 40, 'clear', 'attack').pace, 'overtake');
 });
 
-test('Weekend liveries match on teammates and do not erase stable constructor identity', () => {
+test('A contracted team can choose a weekend livery for both cars without erasing constructor identity', () => {
   const entered = season();
+  entered.contract = {
+    id: '2026:cobalt_factory', teamId: 'cobalt_factory', teamName: 'Cobalt Works', carId: entered.carId,
+    teammate: 'T. Otieno', reserve: 'L. Mensah', goal: 'points', recommendedProfile: 'adaptive',
+  };
   entered.weekend = { ...getTeamWeekend(entered, 6, 'clear'), liveryId: 'cobalt_factory' };
   const grid = qualifyingOrder(entered, 2700, 'clear').map(({ driver }) => driver);
   assert.equal(grid.filter((driver) => driver.teamId === 'player_team').length, 2);

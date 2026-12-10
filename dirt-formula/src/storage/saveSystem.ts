@@ -74,6 +74,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
     ambience: 0.65,
     music: 0.55,
     coachVoice: true,
+    radioVoices: {
+      engineer: { gender: 'feminine', style: 'calm' },
+      adviser: { gender: 'masculine', style: 'competitive' },
+      teammate: { gender: 'feminine', style: 'team_builder' },
+    },
   },
   transmission: 'automatic',
   drivetrain: '4wd',
@@ -148,7 +153,8 @@ export function loadSaveDataWithStatus(
           touch: { ...fallback.settings.touch, ...(parsed.settings?.touch ?? {}) },
           tilt: { ...fallback.settings.tilt, ...(parsed.settings?.tilt ?? {}) },
           assists: { ...fallback.settings.assists, ...(parsed.settings?.assists ?? {}) },
-          audio: { ...fallback.settings.audio, ...(parsed.settings?.audio ?? {}) },
+          audio: { ...fallback.settings.audio, ...(parsed.settings?.audio ?? {}),
+            radioVoices: { ...fallback.settings.audio.radioVoices, ...(parsed.settings?.audio?.radioVoices ?? {}) } },
         },
       },
     };

@@ -1,4 +1,4 @@
-import { AudioSettings, DrivingMode, PaceMode, ResolvedWeather, SurfaceType } from '../types/game';
+import { AudioSettings, DrivingMode, PaceMode, RadioVoiceRole, ResolvedWeather, SurfaceType } from '../types/game';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -678,7 +678,7 @@ class SoundEngine {
     src.stop(now + 0.28);
   }
 
-  public playCoachCallout(message: string, priority: 'normal' | 'high' = 'normal'): void {
+  public playCoachCallout(message: string, priority: 'normal' | 'high' = 'normal', role: RadioVoiceRole = 'engineer'): void {
     if (!message || this.settings.coachVoice === false) return;
     if (this.settings.master <= 0.04 || this.settings.effects <= 0.04) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -716,8 +716,23 @@ class SoundEngine {
           return;
         }
         const utter = new SpeechSynthesisUtterance(message);
-        utter.rate = 1.08;
-        utter.pitch = 0.98;
+        const profile = this.settings.radioVoices?.[role] ?? {
+          gender: role === 'adviser' ? 'masculine' : 'feminine',
+          style: role === 'adviser' ? 'competitive' : role === 'teammate' ? 'team_builder' : 'calm',
+        };
+        const voices = synth.getVoices();
+        const genderPattern = profile.gender === 'feminine'
+          ? /female|woman|samantha|karen|victoria|susan|tessa|moira|fiona|ava|zira|jenny|aria|siri/i
+          : /male|man|daniel|david|alex|james|mark|george|oliver|guy|tom/i;
+        const language = navigator.language.toLowerCase().split('-')[0];
+        const voice = voices.find((item) => genderPattern.test(item.name) && item.lang.toLowerCase().startsWith(language))
+          ?? voices.find((item) => genderPattern.test(item.name))
+          ?? voices.find((item) => item.lang.toLowerCase().startsWith(language));
+        if (voice) utter.voice = voice;
+        const style = profile.style;
+        utter.rate = style === 'calm' ? .9 : style === 'relaxed' ? .96 : style === 'competitive' ? 1.16 : style === 'funny' ? 1.04 : .99;
+        utter.pitch = (profile.gender === 'feminine' ? 1.08 : .94) +
+          (style === 'funny' ? .17 : style === 'team_builder' ? .06 : style === 'competitive' ? -.04 : 0);
         utter.volume = Math.max(0.05, Math.min(1, this.settings.master * this.settings.effects * 1.1));
         synth.speak(utter);
       } catch {

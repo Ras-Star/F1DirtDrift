@@ -24,7 +24,7 @@ const MEDIA: Record<MediaFocus, { label: string; response: string }> = {
 };
 const COMPOUNDS = Object.keys(COMPOUND_SPECS) as TyreCompound[];
 
-export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onMeeting, onDrive, onLeave, onRace, onBack }: {
+export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onNumberOne, onMeeting, onDrive, onLeave, onRace, onBack }: {
   season: ChampionshipState;
   weekend: TeamWeekend;
   laps: number;
@@ -32,6 +32,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
   grid: Array<{ driver: ChampionshipStanding; bestMs: number | null }>;
   ownedLiveryIds: string[];
   onChange: (next: TeamWeekend) => void;
+  onNumberOne: (racerId: string, forSeason: boolean) => void;
   onLeave: () => void;
   onMeeting: (driverChoice: StrategyProfile, agreed: StrategyProfile, wholeSeason: boolean) => void;
   onDrive: (session: TeamSession) => void;
@@ -102,6 +103,17 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
           <h2 className="font-bold">{season.contract.teamName} driver line-up</h2>
           <p>Race drivers: {grid.find(({ driver }) => driver.isPlayer)?.driver.name} and {season.contract.teammate}</p>
           <p>Reserve: {season.contract.reserve} · eligible for free practice only</p>
+          <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">Number-one driver
+            <select className={selectClass} value={weekend.numberOneDriverRacerId ?? season.numberOneDriverRacerId ?? 'player'}
+              onChange={(event) => onNumberOne(event.target.value, false)}>
+              {grid.filter(({ driver }) => driver.teamId === 'player_team').map(({ driver }) =>
+                <option key={driver.racerId} value={driver.racerId}>{driver.isPlayer ? driver.name + ' (you)' : driver.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="career-button mt-1" onClick={() =>
+            onNumberOne(weekend.numberOneDriverRacerId ?? season.numberOneDriverRacerId ?? 'player', true)}>
+            Set as season team order
+          </button>
         </section>}
         <section className="career-card" aria-label="Championship withdrawal">
           <button type="button" className="career-button" aria-expanded={confirmLeave} onClick={() => setConfirmLeave((open) => !open)}>Leave championship</button>
@@ -122,12 +134,13 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             </section>
             <details className="career-card" open>
               <summary className="cursor-pointer font-bold text-sky-200">Weekend livery showcase</summary>
-              <label className="mt-2 flex flex-wrap items-center gap-2">Cruze Works paint
-                <select disabled={Boolean(season.contract)} className={selectClass} value={playerLivery} onChange={(event) => onChange({ ...weekend, liveryId: event.target.value })}>
+              <label className="mt-2 flex flex-wrap items-center gap-2">Weekend team livery
+                <select aria-label="Choose this weekend's team livery" className={selectClass} value={playerLivery ?? ''} onChange={(event) => onChange({ ...weekend, liveryId: event.target.value })}>
                   {[...new Set([playerLivery, ...ownedLiveryIds].filter((id): id is string => Boolean(id)))].map((id) =>
                     <option key={id} value={id}>{getLiveryById(id).name}</option>)}
                 </select>
               </label>
+              <p className="mt-1 text-xs text-slate-400">Choose any owned paint for both team cars this weekend. This does not change your garage livery.</p>
               <ul className="mt-2 grid grid-cols-2 gap-1.5">{teamLiveries.map((driver) => {
                 const livery = getLiveryById(driver.liveryId);
                 return <li key={driver.teamId ?? driver.liveryId} className="rounded bg-slate-950/70 p-2">
@@ -194,6 +207,14 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               <h2 className="flex items-center gap-2 font-display font-bold"><Wrench size={16} className="text-amber-300" /> Race strategy</h2>
               <p className="mt-1 text-xs text-slate-300">{recommended.lapKm.toFixed(2)} km per lap · {Math.round(recommended.looseShare * 100)}% loose surface · {weather === 'auto' ? 'Changeable forecast' : weather}</p>
               <p className="mt-1 text-xs text-slate-300">Tyre guide: hybrid for mixed or paved laps · gravel for loose ground · wet for a rain-soaked track.</p>
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">Pit crew plan
+                <select className={selectClass} value={weekend.pitCrewPlan ?? 'balanced'}
+                  onChange={(event) => onChange({ ...weekend, pitCrewPlan: event.target.value as TeamWeekend['pitCrewPlan'] })}>
+                  <option value="fast">Quick tyre change · shortest stop</option>
+                  <option value="balanced">Balanced service · standard stop</option>
+                  <option value="careful">Careful service · slower repairs</option>
+                </select>
+              </label>
               <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">Weekend tactics
                 <select className={selectClass} value={weekend.profile ?? ''} onChange={(event) => {
                   const profile = (event.target.value || undefined) as StrategyProfile | undefined;
@@ -236,7 +257,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                 <Plus size={14} /> Add planned pit stop
               </button>}
               <p className="mt-2 text-xs text-slate-300">{stopsValid ? 'The engineer calls your windows. You decide when to box.' : 'Enter increasing lap numbers before the final lap.'}</p>
-              {season.format === 'world' && <p className="mt-1 text-xs text-slate-300">Your teammate shares the opening plan and plans to pit one lap later, unless tyres or weather call for an earlier stop.</p>}
+              {season.format === 'world' && <p className="mt-1 text-xs text-slate-300">Each works team has its own pit bay and crew. Your teammate aims to pit one lap later, unless tyre wear or rain changes the plan.</p>}
             </div>
           </section>
         </div>

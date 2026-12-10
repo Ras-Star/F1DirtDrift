@@ -181,6 +181,8 @@ export function createInitialRaceRules(
       cutWarnings: 0,
       penalties: [],
       penaltySeconds: 0,
+      pitServedPenaltySeconds: 0,
+      pitServicePenaltySeconds: 0,
       wrongWay: false,
       offTrack: false,
       pitStatus: 'on_track',
@@ -615,15 +617,16 @@ export function stepRaceRules(
       }
 
       const anotherCarServicing = rules.racers.some(
-        (other) => other.id !== racer.id && other.pitStatus === 'servicing'
+        (other) => other.id !== racer.id && other.pitStatus === 'servicing' &&
+          Math.abs((other.pitBayP ?? track.pitBoxP) - (racer.pitBayP ?? track.pitBoxP)) < .035
       );
 
       // AI queuing before occupied pit box
       if (
         !racer.isPlayer &&
         anotherCarServicing &&
-        phys.pitLaneP >= track.pitBoxP - 0.18 &&
-        phys.pitLaneP < track.pitBoxP &&
+        phys.pitLaneP >= (racer.pitBayP ?? track.pitBoxP) - 0.18 &&
+        phys.pitLaneP < (racer.pitBayP ?? track.pitBoxP) &&
         (racer.pitStatus === 'in_lane' || racer.pitStatus === 'queueing')
       ) {
         racer.pitStatus = 'queueing';
@@ -637,7 +640,11 @@ export function stepRaceRules(
           racer.pitStatus = 'servicing';
           racer.pitServiceWing = racer.partDamage.frontWing > 0.08;
           racer.pitServiceCompound = racer.pitTargetCompound;
-          racer.pitServiceDuration = getVenueDesign(track.spec.id).tyreServiceSeconds + (racer.pitServiceWing ? 2.4 : 0);
+          racer.pitServicePenaltySeconds = racer.penalties
+            .filter((penalty) => !penalty.served && (penalty.reason === 'jump_start' || penalty.reason === 'stewards'))
+            .reduce((total, penalty) => total + penalty.seconds, 0);
+          racer.pitServiceDuration = getVenueDesign(track.spec.id).tyreServiceSeconds * (racer.pitServiceMultiplier ?? 1) +
+            (racer.pitServiceWing ? 2.4 : 0) + racer.pitServicePenaltySeconds;
           racer.pitTimer = racer.pitServiceDuration;
           phys.vx = 0;
           phys.vz = 0;
@@ -669,6 +676,15 @@ export function stepRaceRules(
         if (racer.pitTimer <= 0) {
           racer.pitTimer = 0;
           racer.pitStatus = 'released';
+          if (racer.pitServicePenaltySeconds > 0) {
+            for (const penalty of racer.penalties) {
+              if (!penalty.served && (penalty.reason === 'jump_start' || penalty.reason === 'stewards')) {
+                penalty.served = true;
+              }
+            }
+            racer.pitServedPenaltySeconds += racer.pitServicePenaltySeconds;
+            racer.pitServicePenaltySeconds = 0;
+          }
           racer.tyreWear = 0;
           if (racer.pitServiceWing) racer.partDamage.frontWing = 0;
           racer.damage = aggregateDamage(racer.partDamage);
@@ -737,8 +753,8 @@ export function getSortedStandings(racers: RacerRaceState[]): RacerRaceState[] {
   return [...racers].sort((a, b) => {
     if (Boolean(a.retirement) !== Boolean(b.retirement)) return a.retirement ? 1 : -1;
     if (a.finished && b.finished) {
-      const ta = (a.rawFinishTimeMs ?? 0) + a.penaltySeconds * 1000;
-      const tb = (b.rawFinishTimeMs ?? 0) + b.penaltySeconds * 1000;
+      const ta = (a.rawFinishTimeMs ?? 0) + Math.max(0, a.penaltySeconds - a.pitServedPenaltySeconds) * 1000;
+      const tb = (b.rawFinishTimeMs ?? 0) + Math.max(0, b.penaltySeconds - b.pitServedPenaltySeconds) * 1000;
       return b.completedLaps - a.completedLaps || ta - tb;
     }
     if (a.finished) return -1;
@@ -762,7 +778,8 @@ export function buildRaceSummary(
   const minimumLaps = worldRace ? Math.floor(sorted[0].completedLaps * 0.9) : 0;
   const rows: ClassificationRow[] = sorted.map((r) => {
     const raw = r.rawFinishTimeMs ?? rules.raceElapsedMs;
-    const classified = raw + r.penaltySeconds * 1000;
+    const unservedPenaltySeconds = Math.max(0, r.penaltySeconds - r.pitServedPenaltySeconds);
+    const classified = raw + unservedPenaltySeconds * 1000;
     return {
       racerId: r.id,
       name: r.name,
@@ -776,7 +793,7 @@ export function buildRaceSummary(
       classified: r.finished && !r.retirement && r.completedLaps >= minimumLaps,
       lapsCompleted: r.completedLaps,
       rawTimeMs: Math.round(raw),
-      penaltySeconds: r.penaltySeconds,
+      penaltySeconds: unservedPenaltySeconds,
       classifiedTimeMs: Math.round(classified),
       bestLapMs: r.bestLapMs ? Math.round(r.bestLapMs) : null,
       pitStops: rules.pitStopsByRacer[r.id] ?? 0,
@@ -837,7 +854,7 @@ export function buildRaceSummary(
     playerPosition: pos,
     classifiedTimeMs: playerRow.classifiedTimeMs,
     rawTimeMs: Math.round(playerRaw),
-    penaltySeconds: player.penaltySeconds,
+    penaltySeconds: Math.max(0, player.penaltySeconds - player.pitServedPenaltySeconds),
     bestLapMs: player.bestLapMs ? Math.round(player.bestLapMs) : null,
     cleanRace: player.cleanRace,
     driftPoints: Math.round(player.driftScore),

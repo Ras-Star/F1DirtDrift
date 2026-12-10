@@ -294,7 +294,7 @@ test('Race rules require stationary stop in box, repair part damage, detect miss
 
   // The crew commits to the selected set on arrival, and can replace only the wing.
   player.pitTargetCompound = 'wet_tread';
-  for (let i = 0; i < 330; i++) {
+  for (let i = 0; i < Math.ceil(player.pitServiceDuration / 0.016) + 1; i++) {
     stepRaceRules(rules, track, physicsCars, 0.016, false);
   }
   assert.equal(player.pitStatus, 'released');
@@ -302,6 +302,8 @@ test('Race rules require stationary stop in box, repair part damage, detect miss
   assert.ok(player.damage > 0, 'Structural damage should remain after pit service');
   assert.deepEqual(player.partDamage, { frontWing: 0, suspension: 0.4, steering: 0.5 });
   assert.equal(player.compound, 'gravel_knobby');
+  assert.equal(player.pitServedPenaltySeconds, 5, 'A stop-and-go penalty is served during the longer pit service');
+  assert.equal(player.penaltySeconds - player.pitServedPenaltySeconds, 5, 'The separate pit-speed penalty remains outstanding');
 
   // Missed pit entry guidance check
   player.pitStatus = 'requested';

@@ -5,6 +5,7 @@ export const BARRIER_HALF_DEPTH = 0.275;
 export const PIT_WALL_TRACK_SIDE_LAT = -4.6;
 export const PIT_WALL_PIT_SIDE_LAT = -4.1;
 export const PIT_WALL_MID_LAT = -4.35;
+export const TEAM_PIT_BAYS = [.30, .38, .46, .54, .62, .70] as const;
 export const PIT_GARAGE_WALL_LAT = 4.1;
 export const CAR_HULL_SPHERES = [-1.42, 0, 1.42] as const;
 export const CAR_HULL_RADIUS = 0.92;
@@ -109,6 +110,10 @@ export interface PitProjection {
   tz: number;
   rx: number;
   rz: number;
+  boxX: number;
+  boxY: number;
+  boxZ: number;
+  boxP: number;
   inPitCorridor: boolean; // anywhere along pit branch, lane, or merge
   inPitLane: boolean; // inside speed-limited pit lane zone
   inPitBox: boolean;
@@ -541,7 +546,7 @@ export function addRutWear(track: CompiledTrack, sampleIndex: number, lateralOff
   track.rutWear[idx] = Math.min(1, track.rutWear[idx] + amount);
 }
 
-export function projectOntoPit(track: CompiledTrack, x: number, z: number): PitProjection {
+export function projectOntoPit(track: CompiledTrack, x: number, z: number, assignedBoxP = track.pitBoxP): PitProjection {
   const pts = track.pitSamples;
   let bestIdx = 0;
   let bestDistSq = Infinity;
@@ -565,8 +570,9 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number): PitP
   const inPitCorridor = !behindPitWallFromTrack && distance < maxCorridorDist;
   // Speed-limit zone covers pit lane proper between entry board (p=0.16) and exit board (p=0.85)
   const inPitLane = inPitCorridor && distance < 5.2 && pt.p >= 0.16 && pt.p <= 0.85;
-  const boxDx = x - track.pitBoxPos.x;
-  const boxDz = z - track.pitBoxPos.z;
+  const boxPoint = getPitPointAtP(track, assignedBoxP);
+  const boxDx = x - boxPoint.x;
+  const boxDz = z - boxPoint.z;
   const inPitBox = inPitCorridor && Math.hypot(boxDx, boxDz) < 4.6;
 
   return {
@@ -580,6 +586,10 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number): PitP
     tz: pt.tz,
     rx: pt.rx,
     rz: pt.rz,
+    boxX: boxPoint.x,
+    boxY: boxPoint.y,
+    boxZ: boxPoint.z,
+    boxP: assignedBoxP,
     inPitCorridor,
     inPitLane,
     inPitBox,

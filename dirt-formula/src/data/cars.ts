@@ -357,6 +357,15 @@ export const COMPOUND_SPECS: Record<
     wearRate: 0.013,
     color: '#38BDF8',
   },
+  snow_studded: {
+    name: 'Snow Stud',
+    short: 'SNO',
+    asphaltMult: .78,
+    looseMult: 1.24,
+    wetMult: .93,
+    wearRate: .012,
+    color: '#dcecff',
+  },
 };
 
 export const AI_RIVAL_PROFILES = [

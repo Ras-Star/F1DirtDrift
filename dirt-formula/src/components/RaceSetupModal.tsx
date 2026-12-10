@@ -565,7 +565,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                     Weather
                   </div>
                   <div className="flex rounded bg-[#161E29] p-1 border border-slate-700">
-                    {(mode === 'time_trial' ? ['clear', 'rain'] as const : ['auto', 'clear', 'rain'] as const).map((w) => (
+                    {(mode === 'time_trial' ? ['clear', 'rain', 'snow', 'dust'] as const : ['auto', 'clear', 'rain', 'snow', 'dust'] as const).map((w) => (
                       <button
                         key={w}
                         type="button"
@@ -576,7 +576,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        {w}
+                          {w === 'auto' ? 'Track climate' : w === 'clear' ? 'Dry' : w === 'rain' ? 'Rain' : w === 'snow' ? 'Snow & ice' : 'Dust storm'}
                       </button>
                     ))}
                   </div>

@@ -665,6 +665,19 @@ export default function App() {
     updateSave((prev) => saveActiveChampionship(prev, next));
   }, [updateSave]);
 
+  const handleNumberOneDriver = useCallback((racerId: string, forSeason: boolean) => {
+    const season = championshipRef.current;
+    if (!season?.weekend) return;
+    const next = {
+      ...season,
+      numberOneDriverRacerId: forSeason ? racerId : season.numberOneDriverRacerId,
+      weekend: { ...season.weekend, numberOneDriverRacerId: racerId },
+    };
+    championshipRef.current = next;
+    setChampionship(next);
+    updateSave((previous) => saveActiveChampionship(previous, next));
+  }, [updateSave]);
+
   const handleDriverReview = useCallback((review: DriverReview) => {
     const season = championshipRef.current;
     if (!season?.lastDebrief) return;
@@ -695,9 +708,14 @@ export default function App() {
     launchRace({
       mode: teamSession ? 'time_trial' : 'championship',
       trackId: track.id, carId: season.carId, difficulty: season.difficulty, weather, light,
-      laps: teamSession ? 99 : laps, teamSession, keepChamp: true,
+      laps: teamSession === 'reserve_practice' ? 3 : teamSession ? 99 : laps, teamSession, keepChamp: true,
       sessionDriverName: teamSession === 'reserve_practice' ? season.contract?.reserve : undefined,
-      startingCompound: season.weekend.startingCompound, strategy: { ...season.weekend, liveryId },
+      startingCompound: season.weekend.startingCompound,
+      strategy: {
+        ...season.weekend,
+        liveryId,
+        numberOneDriverRacerId: season.weekend.numberOneDriverRacerId ?? season.numberOneDriverRacerId ?? 'player',
+      },
       chassisSetup: season.weekend.chassisSetup, skipIntro: Boolean(teamSession),
       teamGrid: grid,
     });
@@ -969,6 +987,7 @@ export default function App() {
         const { laps, length, weather } = weekendDetails(championship);
         return <TeamWeekendView ownedLiveryIds={save.ownedLiveryIds} season={championship} weekend={championship.weekend} laps={laps} weather={weather}
           grid={qualifyingOrder(championship, length, weather)} onChange={handleWeekendChange}
+          onNumberOne={handleNumberOneDriver}
           onDrive={handleWeekendDrive} onMeeting={handleMeetingDecision} onLeave={handleLeaveSeason} onRace={() => handleWeekendDrive()} onBack={returnToHome} />;
       })()}
 
@@ -992,6 +1011,14 @@ export default function App() {
             soundEngine.playMenuClick();
             setShowDriveModal(true);
           }}
+          onPreviewVoice={(role) => {
+            const examples = {
+              engineer: 'Copy. Save the tyres now and pit at the planned lap.',
+              adviser: 'The track is drying. Grip is improving through the next sector.',
+              teammate: 'I am behind you in clean air. Let us bring both cars home.',
+            };
+            soundEngine.playCoachCallout(examples[role], 'high', role);
+          }}
         />
       )}
 
@@ -1000,6 +1027,7 @@ export default function App() {
           hud={hud}
           mode={lastConfig.mode}
           teamSession={lastConfig.teamSession}
+          spectatorSession={lastConfig.teamSession === 'reserve_practice'}
           completedRaces={save.totalRaces}
           driveMs={save.competitiveDriveMs ?? 0}
           onStrategyCall={(call) => engineRef.current?.changeRaceStrategy(call)}

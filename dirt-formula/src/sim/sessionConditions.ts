@@ -3,6 +3,8 @@ import type { ResolvedWeather, SessionLight, TrackSpec, WeatherMode } from '../t
 export interface SessionConditions {
   weather: ResolvedWeather;
   wetness: number;
+  snowCoverage: number;
+  dustDensity: number;
   sunset: number;
   darkness: number;
   lightLabel: string;
@@ -25,11 +27,16 @@ export function sampleSessionConditions(
   const rainStart = 28 + (track.unlockOrder % 4) * 6;
   const rainEnd = rainStart + 54;
   const changing = weatherMode === 'auto' && allowWeatherChanges;
-  const rain = weatherMode === 'rain' || (changing && seconds >= rainStart && seconds < rainEnd);
-  const wetness = weatherMode === 'rain' ? 1 : changing
+  const snow = weatherMode === 'snow' || (changing && track.weatherCharacter === 'snow');
+  const dust = weatherMode === 'dust' || (changing && track.weatherCharacter === 'dust');
+  const autoRain = changing && !snow && !dust && track.weatherCharacter !== 'temperate' &&
+    seconds >= rainStart && seconds < rainEnd;
+  const rain = weatherMode === 'rain' || autoRain;
+  const wetness = weatherMode === 'rain' ? 1 : snow ? .34
+    : changing
     ? smooth(rainStart, rainStart + 22, seconds) * (1 - smooth(rainEnd, rainEnd + 70, seconds))
     : 0;
-  const forecast = changing && seconds < rainEnd
+  const forecast = changing && !snow && !dust && seconds < rainEnd
     ? { weather: seconds < rainStart ? 'rain' as const : 'clear' as const,
         seconds: Math.ceil((seconds < rainStart ? rainStart : rainEnd) - seconds) }
     : null;
@@ -41,5 +48,8 @@ export function sampleSessionConditions(
     ? track.lighting === 'floodlit_night' ? 'Night' : track.lighting === 'desert_dusk' ? 'Dusk' : 'Day'
     : darkness > 0.8 ? 'Night' : sunset > 0.3 || darkness > 0.04 ? 'Dusk' : 'Day';
 
-  return { weather: rain ? 'rain' : 'clear', wetness, sunset, darkness, lightLabel, forecast };
+  const snowCoverage = snow ? Math.min(.72, .48 + Math.sin(seconds * .025 + track.unlockOrder) * .12) : 0;
+  const dustDensity = dust ? .42 + Math.sin(seconds * .09 + track.unlockOrder) * .18 : 0;
+  const resolvedWeather = rain ? 'rain' : snow ? 'snow' : dust ? 'dust' : 'clear';
+  return { weather: resolvedWeather, wetness, snowCoverage, dustDensity, sunset, darkness, lightLabel, forecast };
 }

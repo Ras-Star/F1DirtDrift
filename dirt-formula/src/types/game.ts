@@ -1,8 +1,9 @@
 export type SurfaceType = 'asphalt' | 'gravel' | 'dirt' | 'mud';
 
-export type ResolvedWeather = 'clear' | 'rain';
+export type ResolvedWeather = 'clear' | 'rain' | 'snow' | 'dust';
 
-export type WeatherMode = 'clear' | 'rain' | 'auto';
+export type WeatherMode = 'clear' | 'rain' | 'snow' | 'dust' | 'auto';
+export type TrackWeatherCharacter = 'snow' | 'dust' | 'monsoon' | 'temperate';
 export type SessionLight = 'venue' | 'day' | 'dusk' | 'night' | 'cycle';
 
 export type PaceMode = 'balanced' | 'overtake' | 'eco';
@@ -29,7 +30,7 @@ export type SteeringWheelType = 'formula' | 'rally';
 
 export type GraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
 
-export type TyreCompound = 'hybrid_medium' | 'gravel_knobby' | 'wet_tread';
+export type TyreCompound = 'hybrid_medium' | 'gravel_knobby' | 'wet_tread' | 'snow_studded';
 
 export type UpgradeCategory = 'tyres' | 'suspension' | 'aero' | 'powertrain';
 
@@ -48,7 +49,7 @@ export type GameScreen =
   | 'podium'
   | 'weekend';
 
-export type RacePhase = 'intro_cam' | 'grid' | 'countdown' | 'racing' | 'paused' | 'finished';
+export type RacePhase = 'intro_cam' | 'grid' | 'countdown' | 'formation' | 'racing' | 'paused' | 'finished';
 
 export interface CarBaseStats {
   topSpeed: number; // m/s (~64-73 m/s)
@@ -141,6 +142,7 @@ export interface TrackSpec {
   country: string;
   description: string;
   surfaceMixLabel: string;
+  weatherCharacter?: TrackWeatherCharacter;
   defaultLaps: number;
   pitSpeedLimitKmh: number;
   recommendedPitLap: number;
@@ -203,6 +205,15 @@ export interface AudioSettings {
   ambience: number;
   music: number;
   coachVoice?: boolean;
+  radioVoices?: Partial<Record<RadioVoiceRole, RadioVoiceProfile>>;
+}
+
+export type RadioVoiceRole = 'engineer' | 'adviser' | 'teammate';
+export type RadioVoiceGender = 'feminine' | 'masculine';
+export type RadioVoiceStyle = 'calm' | 'relaxed' | 'competitive' | 'team_builder' | 'funny';
+export interface RadioVoiceProfile {
+  gender: RadioVoiceGender;
+  style: RadioVoiceStyle;
 }
 
 export interface InCarCameraSettings {
@@ -308,6 +319,7 @@ export interface PenaltyRecord {
   seconds: number;
   lap: number;
   timestamp: number;
+  served?: boolean;
 }
 
 export interface PartDamage {
@@ -326,7 +338,10 @@ export type PitStatus =
 
 export interface RacerRaceState {
   retirement?: string;
+  numberOneDriver?: boolean;
+  pitServiceMultiplier?: number;
   raceNumber?: string;
+  pitBayP?: number;
   id: string;
   name: string;
   isPlayer: boolean;
@@ -350,6 +365,7 @@ export interface RacerRaceState {
   cutWarnings: number;
   penalties: PenaltyRecord[];
   penaltySeconds: number;
+  pitServedPenaltySeconds: number;
   wrongWay: boolean;
   offTrack: boolean;
   pitStatus: PitStatus;
@@ -358,6 +374,7 @@ export interface RacerRaceState {
   pitServiceDuration: number;
   pitServiceCompound: TyreCompound | null;
   pitServiceWing: boolean;
+  pitServicePenaltySeconds: number;
   pitMissedNotified: boolean;
   compound: TyreCompound;
   tyreWear: number; // 0 (fresh) .. 1 (worn)
@@ -373,6 +390,7 @@ export interface RacerRaceState {
 
 export interface LiveStanding {
   retirement?: string;
+  numberOneDriver?: boolean;
   raceNumber?: string;
   carId?: string;
   lastLapMs?: number | null;
@@ -395,6 +413,9 @@ export interface LiveStanding {
 
 export interface RaceHudSnapshot {
   retirement?: string;
+  virtualSafetyCarSeconds?: number;
+  spectator?: { driverName: string; lap: number; totalLaps: number };
+  driverName: string;
   wake?: number;
   liveStrategy?: LiveRaceStrategy;
   stewardReviews?: StewardReview[];
@@ -415,6 +436,7 @@ export interface RaceHudSnapshot {
   gear: number;
   surface: SurfaceType;
   weather: ResolvedWeather;
+  trackConditionLabel?: string;
   requestedWeather: WeatherMode;
   trackWetness: number;
   lightLabel: string;
@@ -428,6 +450,7 @@ export interface RaceHudSnapshot {
   drivetrain: DrivetrainMode;
   elapsedMs: number;
   classificationSeconds?: number;
+  pitServablePenaltySeconds?: number;
   currentLapMs: number;
   lastLapMs?: number | null;
   bestLapMs: number | null;
@@ -450,6 +473,7 @@ export interface RaceHudSnapshot {
   pitServiceDuration: number;
   pitServiceCompound: TyreCompound | null;
   pitServiceWing: boolean;
+  pitServicePenaltySeconds: number;
   pitSpeedLimitKmh: number;
   inPitLane: boolean;
   inPitBox: boolean;
@@ -541,7 +565,9 @@ export interface RaceResultSummary {
 export type ChampionshipFormat = 'club' | 'world';
 export interface RaceRadioMessage {
   driverText?: string;
-  source: 'Engineer' | 'Commentary' | 'Stewards';
+  teammateText?: string;
+  voiceRole?: RadioVoiceRole;
+  source: 'Engineer' | 'Teammate' | 'Commentary' | 'Stewards';
   text: string;
 }
 
@@ -589,6 +615,7 @@ export interface PitStrategyStop {
 
 export type StrategyProfile = 'adaptive' | 'attack' | 'conserve' | 'weather';
 export type TeamGoal = 'clean' | 'points' | 'team';
+export type PitCrewPlan = 'balanced' | 'fast' | 'careful';
 export type DriverReview = 'balance' | 'tyres' | 'traffic';
 
 export interface TeamDebrief {
@@ -662,6 +689,8 @@ export interface TeamWeekend {
   meeting?: { driverChoice: StrategyProfile; agreed: StrategyProfile };
   profile?: StrategyProfile;
   goal?: TeamGoal;
+  numberOneDriverRacerId?: string;
+  pitCrewPlan?: PitCrewPlan;
   liveryId?: string;
   roundIndex: number;
   mediaFocus?: MediaFocus;
@@ -677,6 +706,7 @@ export interface ChampionshipState {
   contract?: TeamContract;
   enteredAt?: string;
   teamStrategy?: StrategyProfile;
+  numberOneDriverRacerId?: string;
   lastDebrief?: TeamDebrief;
   active: boolean;
   roundIndex: number;
