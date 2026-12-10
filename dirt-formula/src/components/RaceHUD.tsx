@@ -481,8 +481,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           {onFullscreen && <button type="button" onClick={onFullscreen}
             aria-label={fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen and lock landscape'}
             title={fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen · lock landscape'}
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded bg-[#0B0F14]/90 hover:bg-[#1E293B] border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer">
-            <Maximize2 className="w-4 h-4" />
+            className="w-10 h-10 sm:w-11 sm:h-11 gap-1 rounded bg-[#0B0F14]/90 hover:bg-[#1E293B] border border-slate-700 flex items-center justify-center text-slate-200 cursor-pointer">
+            <Maximize2 className="w-3.5 h-3.5" /><span className="text-[8px] font-bold uppercase">Full</span>
           </button>}
         </div>
 
