@@ -4,7 +4,7 @@ import { canEnterTrack, unlockedBonusTracks } from './data/trackRewards';
 import { activeSeasons, isCarCommitted, createChampionshipGrid, nextChampionshipEvent, scoreChampionshipRound, worldRaceLaps } from './sim/championship';
 import { getTrackById, TRACKS } from './data/tracks';
 import { TeamWeekendView } from './components/TeamWeekendView';
-import { getTeamWeekend, qualifyingOrder, recommendedStrategy, seasonCalendar } from './sim/weekend';
+import { aggregateRallyWeekendResult, getTeamWeekend, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, RALLY_STAGES_PER_EVENT, recordRallyStageTimes, recommendedStrategy, seasonCalendar } from './sim/weekend';
 import { evaluateTeamGoal, makeChampionshipCertificate } from './sim/teamProgress';
 import { careerRewardProgress, CAREER_REWARDS, equippedAppearance } from './data/careerRewards';
 import { getVenueRules } from './data/venueRules';
@@ -38,7 +38,7 @@ import {
   setDriverName,
   updateLastRaceSetup,
 } from './storage/saveSystem';
-import { EngineRaceLaunchConfig, RaceEngine } from './three/RaceEngine';
+import type { EngineRaceLaunchConfig, RaceEngine } from './three/RaceEngine';
 import { compileTrack } from './sim/trackMath';
 import type { ControlInput } from './sim/physics';
 import {
@@ -73,11 +73,14 @@ const GoogleDriveSyncModal = lazy(() =>
 );
 
 function weekendDetails(season: ChampionshipState) {
-  const track = getTrackById(season.trackIds[season.roundIndex]);
+  const stageIndex = season.weekend?.rallyStageIndex ?? 0;
+  const rallyTrackId = season.weekend?.rallyStageTrackIds?.[stageIndex];
+  const track = getTrackById(season.format === 'club' ? rallyTrackId ?? season.trackIds[season.roundIndex] : season.trackIds[season.roundIndex]);
   const length = compileTrack(track).totalLength;
-  const laps = season.format === 'world' && season.distance ? worldRaceLaps(length, season.distance) : season.laps ?? 2;
+  const laps = season.format === 'club' ? 1 : season.format === 'world' && season.distance ? worldRaceLaps(length, season.distance) : season.laps ?? 2;
   const round = season.roundIndex;
-  const weather = round === 0 ? season.opener?.weather ?? 'clear' : round === 1 ? 'rain' : round >= 3 ? 'auto' : 'clear';
+  const weather = season.format === 'club' ? round === 0 ? season.opener?.weather ?? 'auto' : 'auto'
+    : round === 0 ? season.opener?.weather ?? 'clear' : round === 1 ? 'rain' : round >= 3 ? 'auto' : 'clear';
   const light: SessionLight = round === 0 ? season.opener?.light ?? 'venue' : round % 3 === 2 ? 'cycle' : 'venue';
   return { track, length, laps, weather, light };
 }
@@ -85,6 +88,7 @@ function weekendDetails(season: ChampionshipState) {
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RaceEngine | null>(null);
+  const pendingRaceRef = useRef<EngineRaceLaunchConfig | null>(null);
   const handleTouchInput = useCallback((input: Partial<ControlInput>) => engineRef.current?.setTouchInput(input), []);
 
   const initialLoadRef = useRef<ReturnType<typeof loadSaveDataWithStatus> | null>(null);
@@ -295,9 +299,36 @@ export default function App() {
         setScreen('weekend');
         return;
       }
+      if (summary.rallyStage && champ?.active && champ.format === 'club' && champ.weekend) {
+        const stageIndex = champ.weekend.rallyStageIndex ?? 0;
+        const stageTimes = recordRallyStageTimes(champ.weekend.rallyStageTimesByRacer, summary);
+        if (stageIndex < RALLY_STAGES_PER_EVENT - 1) {
+          const nextStageTrackId = champ.weekend.rallyStageTrackIds?.[stageIndex + 1] ?? champ.trackIds[champ.roundIndex];
+          const nextStagePlan = recommendedStrategy(nextStageTrackId, 1, 'auto', champ.weekend.profile ?? champ.teamStrategy);
+          const next = { ...champ, weekend: {
+            ...champ.weekend,
+            rallyStageIndex: stageIndex + 1,
+            rallyStageTimesByRacer: stageTimes,
+            startingCompound: nextStagePlan.startingCompound,
+            pace: nextStagePlan.pace,
+            stops: [],
+            powerStage: stageIndex + 1 === RALLY_STAGES_PER_EVENT - 1,
+          } };
+          championshipRef.current = next;
+          setChampionship(next);
+          updateSave((prev) => saveActiveChampionship(prev, next));
+          engineRef.current?.enterMenuFlyover(next.carId, next.weekend!.liveryId ?? getEquippedForCar(saveRef.current, next.carId).liveryId);
+          setResults(null);
+          setScreen('weekend');
+          return;
+        }
+        const rallyResult = aggregateRallyWeekendResult(summary, stageTimes);
+        const rallyVenue = getTrackById(champ.trackIds[champ.roundIndex]);
+        summary = { ...rallyResult, trackId: rallyVenue.id, trackName: rallyVenue.name };
+      }
       let nextChampState: ChampionshipState | null = null;
       if (summary.mode === 'championship' && champ?.active) {
-        if (summary.trackId !== champ.trackIds[champ.roundIndex]) return;
+        if (summary.trackId !== champ.trackIds[champ.roundIndex] && champ.format !== 'club') return;
         nextChampState = scoreChampionshipRound(champ, summary);
         if (nextChampState === champ) return;
         nextChampState = { ...nextChampState, lastDebrief: evaluateTeamGoal(champ, summary) };
@@ -346,38 +377,46 @@ export default function App() {
     const mountEl = canvasMountRef.current;
     if (!mountEl) return;
 
-    let engine: RaceEngine;
-    try {
-      setWebglError(null);
-      setWebglContextLost(false);
-      engine = new RaceEngine(mountEl, saveRef.current.settings);
-    } catch (err) {
-      setWebglError(
-        err instanceof Error
-          ? err.message
-          : '3D WebGL hardware or software rendering could not initialize in this browser.'
-      );
-      return;
-    }
+    let cancelled = false;
+    let engine: RaceEngine | null = null;
+    void import('./three/RaceEngine').then(({ RaceEngine: RaceEngineImpl }) => {
+      if (cancelled) return;
+      try {
+        setWebglError(null);
+        setWebglContextLost(false);
+        engine = new RaceEngineImpl(mountEl, saveRef.current.settings);
+      } catch (err) {
+        setWebglError(err instanceof Error ? err.message : '3D WebGL could not start in this browser.');
+        return;
+      }
+      if (!engine || cancelled) return;
+      const activeEngine = engine;
 
-    engineRef.current = engine;
+    engineRef.current = activeEngine;
 
-    engine.onHudUpdate = (snapshot) => setHud(snapshot);
-    engine.onRaceFinished = (summary) => handleRaceComplete(summary);
-    engine.onBestTimeTrialLap = (trackId, carId, lapMs, ghost) =>
+    activeEngine.onHudUpdate = (snapshot) => setHud(snapshot);
+    activeEngine.onRaceFinished = (summary) => handleRaceComplete(summary);
+    activeEngine.onBestTimeTrialLap = (trackId, carId, lapMs, ghost) =>
       handleBestTimeTrialLap(trackId, carId, lapMs, ghost);
-    engine.onRequestPause = () => {
-      engine.setPaused(true);
+    activeEngine.onRequestPause = () => {
+      activeEngine.setPaused(true);
     };
-    engine.onCameraChange = (mode: CameraMode) => {
+    activeEngine.onCameraChange = (mode: CameraMode) => {
       updateSave((prev) => setCameraForCar(prev, activeCarIdRef.current, mode));
     };
-    engine.onContextLost = () => {
+    activeEngine.onContextLost = () => {
       setWebglContextLost(true);
     };
-    engine.onContextRestored = () => {
+    activeEngine.onContextRestored = () => {
       setWebglContextLost(false);
     };
+
+    if (pendingRaceRef.current) {
+      const pendingRace = pendingRaceRef.current;
+      pendingRaceRef.current = null;
+      activeEngine.startRace(pendingRace);
+      return;
+    }
 
     // ?autostart=1 launches straight into Lake Victoria Quick Race for rapid play/testing
     const params = new URLSearchParams(window.location.search);
@@ -386,7 +425,7 @@ export default function App() {
       activeCarIdRef.current = currentSave.selectedCarId;
       const perCarCam = getCameraForCar(currentSave, currentSave.selectedCarId);
       if (perCarCam !== currentSave.settings.cameraMode) {
-        engine.applySettings({ ...currentSave.settings, cameraMode: perCarCam });
+        activeEngine.applySettings({ ...currentSave.settings, cameraMode: perCarCam });
       }
       const eq = getEquippedForCar(currentSave, currentSave.selectedCarId);
       const cfg: EngineRaceLaunchConfig = {
@@ -408,16 +447,19 @@ export default function App() {
       lastConfigRef.current = cfg;
       setLastConfig(cfg);
       setScreen('race');
-      engine.startRace(cfg);
+      activeEngine.startRace(cfg);
     } else {
       const currentSave = saveRef.current;
       const eq = getEquippedForCar(currentSave, currentSave.selectedCarId);
-      engine.enterMenuFlyover(currentSave.selectedCarId, eq.liveryId, eq);
+      activeEngine.enterMenuFlyover(currentSave.selectedCarId, eq.liveryId, eq);
     }
-
+    }).catch((err: unknown) => {
+      if (!cancelled) setWebglError(err instanceof Error ? err.message : '3D race assets could not be loaded.');
+    });
     return () => {
-      engine.dispose();
-      engineRef.current = null;
+      cancelled = true;
+      engine?.dispose();
+      if (engineRef.current === engine) engineRef.current = null;
       soundEngine.stopIntroMusic();
     };
   }, [engineMountKey, handleBestTimeTrialLap, handleRaceComplete, updateSave]);
@@ -497,7 +539,8 @@ export default function App() {
           teamStrategy: opts.teamStrategy ?? contract?.recommendedProfile,
           active: true,
           roundIndex: 0,
-          trackIds: [...seasonCalendar(opts.seasonYear ?? 2026, enteredAt).map((event) => event.trackId),
+          trackIds: [...(contract ? seasonCalendar(opts.seasonYear ?? 2026, enteredAt) : (opts.championshipFormat ?? 'world') === 'club'
+            ? rallySeasonCalendar(opts.seasonYear ?? 2026, enteredAt) : seasonCalendar(opts.seasonYear ?? 2026, enteredAt)).map((event) => event.trackId),
             ...(!contract ? unlockedBonusTracks(currentSave).filter(({ id }) => opts.bonusTrackIds?.includes(id)).map(({ id }) => id) : [])],
           seasonYear: opts.seasonYear ?? 2026,
           difficulty: opts.difficulty,
@@ -590,6 +633,8 @@ export default function App() {
         chassisSetup: opts.chassisSetup,
         mediaFocus: opts.strategy?.mediaFocus,
         seasonYear: opts.strategy ? championshipRef.current?.seasonYear : undefined,
+        sponsorTrackId: championshipRef.current?.weekend && opts.keepChamp
+          ? championshipRef.current.trackIds[championshipRef.current.roundIndex] : opts.trackId,
         equipped: eq,
         laps: opts.laps,
         difficulty: opts.difficulty,
@@ -606,7 +651,13 @@ export default function App() {
       setLastConfig(cfg);
       setResults(null);
       setScreen('race');
-      engineRef.current?.startRace(cfg);
+      const engine = engineRef.current;
+      if (engine) {
+        pendingRaceRef.current = null;
+        engine.startRace(cfg);
+      } else {
+        pendingRaceRef.current = cfg;
+      }
     },
     [unlockAudioOnce, updateSave]
   );
@@ -703,12 +754,12 @@ export default function App() {
     const season = championshipRef.current;
     if (!season?.weekend) return;
     const { track, length, laps, weather, light } = weekendDetails(season);
-    const grid = qualifyingOrder(season, length, weather).map(({ driver }) => driver);
+    const grid = (season.format === 'club' ? rallyRoadOrder(season) : qualifyingOrder(season, length, weather)).map(({ driver }) => driver);
     const liveryId = grid.find((driver) => driver.isPlayer)?.liveryId;
     launchRace({
       mode: teamSession ? 'time_trial' : 'championship',
       trackId: track.id, carId: season.carId, difficulty: season.difficulty, weather, light,
-      laps: teamSession === 'reserve_practice' ? 3 : teamSession ? 99 : laps, teamSession, keepChamp: true,
+      laps: teamSession === 'reserve_practice' ? 3 : teamSession === 'practice' && season.format === 'club' ? 1 : teamSession ? 99 : laps, teamSession, keepChamp: true,
       sessionDriverName: teamSession === 'reserve_practice' ? season.contract?.reserve : undefined,
       startingCompound: season.weekend.startingCompound,
       strategy: {
@@ -717,7 +768,7 @@ export default function App() {
         numberOneDriverRacerId: season.weekend.numberOneDriverRacerId ?? season.numberOneDriverRacerId ?? 'player',
       },
       chassisSetup: season.weekend.chassisSetup, skipIntro: Boolean(teamSession),
-      teamGrid: grid,
+      teamGrid: teamSession === 'practice' && season.format === 'club' ? undefined : grid,
     });
   }, [launchRace]);
 
@@ -986,7 +1037,7 @@ export default function App() {
       {screen === 'weekend' && championship?.weekend && (() => {
         const { laps, length, weather } = weekendDetails(championship);
         return <TeamWeekendView ownedLiveryIds={save.ownedLiveryIds} season={championship} weekend={championship.weekend} laps={laps} weather={weather}
-          grid={qualifyingOrder(championship, length, weather)} onChange={handleWeekendChange}
+          grid={championship.format === 'club' ? rallyRoadOrder(championship) : qualifyingOrder(championship, length, weather)} onChange={handleWeekendChange}
           onNumberOne={handleNumberOneDriver}
           onDrive={handleWeekendDrive} onMeeting={handleMeetingDecision} onLeave={handleLeaveSeason} onRace={() => handleWeekendDrive()} onBack={returnToHome} />;
       })()}

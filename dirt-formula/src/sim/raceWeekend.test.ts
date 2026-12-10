@@ -1,16 +1,99 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../data/tracks';
+import { createChampionshipGrid } from './championship';
 import { getCarById } from '../data/cars';
 import { normalizeDriverName } from '../data/driverProfile';
 import { applyRaceRewardToSave, createDefaultSaveData, loadSaveData, purchaseCar, setDriverName } from '../storage/saveSystem';
 import { computeAiInput, computeEffectiveGrip, createInitialCarPhysics, resolveCarCollisions, resolveWallAndObstacleConstraints } from './physics';
 import { RaceTiming } from './raceTiming';
-import { buildRaceSummary, createInitialRaceRules, getSortedStandings } from './raceRules';
+import { buildRaceSummary, createInitialRaceRules, formationLapComplete, formationTargetSpeed, getSortedStandings, stepRaceRules } from './raceRules';
 import { sampleSessionConditions } from './sessionConditions';
 import { BARRIER_INNER_OFFSET, CAR_HULL_RADIUS, compileTrack, getInterpolatedTrackPoint } from './trackMath';
+import { aggregateRallyWeekendResult, recordRallyStageTimes } from './weekend';
 
 const track = compileTrack(TRACKS[0]);
+
+test('Formation pace caps speed and reduces a closing car’s target without taking a grid place', () => {
+  assert.equal(formationTargetSpeed(Number.POSITIVE_INFINITY), 19);
+  assert.equal(formationTargetSpeed(0), 8);
+  assert.ok(formationTargetSpeed(24) > formationTargetSpeed(8));
+  assert.equal(formationTargetSpeed(100), 19);
+});
+
+test('A formation lap completes after one circuit from the actual grid position', () => {
+  assert.equal(formationLapComplete(.99, .50, 1), false);
+  assert.equal(formationLapComplete(.99, .99, 0), false);
+  assert.equal(formationLapComplete(.99, .99, 1), true);
+  assert.equal(formationLapComplete(.72, .72, 1), true);
+});
+
+test('Six-car rally stages start in road order and the Power Stage rewards the fastest five', () => {
+  const grid = createChampionshipGrid('club', { name: 'Driver', carId: 'terra_raid', liveryId: 'crimson_rift' });
+  assert.ok(grid.every(({ carId }) => getCarById(carId).cockpit.defaultWheelType === 'rally'));
+  const { rules } = createInitialRaceRules(track, 'championship', 'terra_raid', 'crimson_rift', 1, 'pro', 'clear', undefined, undefined, 'Driver', grid);
+  assert.equal(rules.rallyStage, true);
+  assert.deepEqual(rules.racers.map((racer) => racer.stageStartOffsetMs), [0, 2000, 4000, 6000, 8000, 10000]);
+  rules.countdownLights = 3;
+  rules.countdownTimer = 1.5;
+  stepRaceRules(rules, track, [], 0.016, true);
+  assert.equal(rules.racers.find((racer) => racer.isPlayer)?.penaltySeconds, 0, 'A stage marshal release is not a standing-start false start');
+  rules.rallyPowerStage = true;
+  rules.racers.forEach((racer, index) => {
+    racer.finished = true;
+    racer.completedLaps = 1;
+    racer.rawFinishTimeMs = (index + 1) * 1000;
+  });
+  const summary = buildRaceSummary('power-stage-test', rules, track, null);
+  assert.deepEqual(summary.classification.map(({ points }) => points), [30, 21, 18, 14, 11, 8]);
+});
+
+test('Three stage clocks combine for the rally classification and the Power Stage adds its own points', () => {
+  const grid = createChampionshipGrid('club', { name: 'Driver', carId: 'terra_raid', liveryId: 'crimson_rift' });
+  const runStage = (times: number[], powerStage = false) => {
+    const { rules } = createInitialRaceRules(track, 'championship', 'terra_raid', 'crimson_rift', 1, 'pro', 'clear', undefined, undefined, 'Driver', grid);
+    rules.rallyPowerStage = powerStage;
+    rules.raceElapsedMs = 90_000;
+    rules.racers.forEach((racer, index) => { racer.finished = true; racer.completedLaps = 1; racer.rawFinishTimeMs = times[index]; });
+    return buildRaceSummary('rally-stage', rules, track, null);
+  };
+  let times = recordRallyStageTimes(undefined, runStage([1000, 2000, 3000, 4000, 5000, 6000]));
+  times = recordRallyStageTimes(times, runStage([6000, 5000, 4000, 3000, 2000, 1000]));
+  const finalStage = runStage([3000, 2000, 1000, 6000, 5000, 4000], true);
+  times = recordRallyStageTimes(times, finalStage);
+  const result = aggregateRallyWeekendResult(finalStage, times);
+  const player = result.classification.find(({ isPlayer }) => isPlayer)!;
+  assert.equal(player.rawTimeMs, 11_000);
+  assert.equal(player.position, 4);
+  assert.equal(player.points, 14);
+  assert.equal(result.powerStage, true);
+});
+
+test('Three rally stage times aggregate before event points and final-stage bonus points', () => {
+  const grid = createChampionshipGrid('club', { name: 'Driver', carId: 'terra_raid', liveryId: 'crimson_rift' });
+  const makeStage = (times: number[], powerStage = false) => {
+    const { rules } = createInitialRaceRules(track, 'championship', 'terra_raid', 'crimson_rift', 1, 'pro', 'clear', undefined, undefined, 'Driver', grid);
+    rules.rallyPowerStage = powerStage;
+    rules.raceElapsedMs = 90000;
+    rules.racers.forEach((racer, index) => {
+      racer.finished = true;
+      racer.completedLaps = 1;
+      racer.rawFinishTimeMs = times[index];
+    });
+    return buildRaceSummary('stage-run', rules, track, null);
+  };
+  let times = recordRallyStageTimes(undefined, makeStage([1000, 2000, 3000, 4000, 5000, 6000]));
+  times = recordRallyStageTimes(times, makeStage([6000, 5000, 4000, 3000, 2000, 1000]));
+  const finalStage = makeStage([3000, 2000, 1000, 6000, 5000, 4000], true);
+  times = recordRallyStageTimes(times, finalStage);
+  const result = aggregateRallyWeekendResult(finalStage, times);
+  const player = result.classification.find(({ isPlayer }) => isPlayer)!;
+  assert.equal(player.rawTimeMs, 11000);
+  assert.equal(player.position, 4);
+  assert.equal(player.points, 14, 'overall result plus fourth-place Power Stage bonus');
+  assert.equal(result.rallyStage, true);
+  assert.equal(result.powerStage, true);
+});
 
 test('A driver name survives save reload and appears in timed race results', () => {
   assert.equal(loadSaveData({ getItem: () => '{"version":1}' }).driverName, 'YOU');

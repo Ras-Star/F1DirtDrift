@@ -1008,7 +1008,8 @@ export function buildDirtFormulaCar(
     }
 
     const pivot = new THREE.Group();
-    pivot.position.set(wx, wheelRadius, wz);
+    // A small static tyre squash removes the visible contact shadow gap on uneven terrain.
+    pivot.position.set(wx, wheelRadius - Math.min(0.025, wheelRadius * 0.07), wz);
     root.add(pivot);
     if (isFront) wheelPivots.push(pivot);
 

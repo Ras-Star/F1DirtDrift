@@ -150,6 +150,62 @@ html, body {
   overscroll-behavior: none;
 }
 
+/* Race control surfaces stay at the edge of the viewport, never in the telemetry stack. */
+.timing-tower {
+  position: fixed; z-index: 31; top: 50%; right: max(0px, env(safe-area-inset-right));
+  display: flex; flex-direction: column; width: min(24rem, 43vw); max-height: min(70dvh, 37rem);
+  transform: translateY(-50%); border-right: 0; border-radius: 12px 0 0 12px;
+  pointer-events: auto; transition: width .18s ease-out;
+}
+.timing-tower-closed { width: 44px; max-height: 180px; }
+.timing-tower-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 166px; padding: 9px 4px; background: linear-gradient(155deg,#1b3b52,#0b1726); color: #c8f1ff; cursor: pointer; touch-action: manipulation; }
+.timing-tower-tab strong { color: #fbd34b; font: 800 13px var(--font-mono); }
+.timing-tower-tab span { writing-mode: vertical-rl; transform: rotate(180deg); font: 800 8px var(--font-sans); letter-spacing: .12em; }
+.timing-tower-heading { min-height: 38px; }
+.timing-tower-heading > span:first-child { display: inline-flex; align-items: center; gap: 5px; }
+.timing-tower-close { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 28px; border: 1px solid #557187; border-radius: 6px; background: #112235; color: #d9f5ff; cursor: pointer; }
+.timing-tower-scroll { min-height: 0; max-height: unset !important; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.steward-report-control { position: fixed; z-index: 34; left: max(8px, env(safe-area-inset-left)); top: 43%; pointer-events: auto; }
+.steward-report-control > summary { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 74px; min-height: 42px; padding: 7px 9px; border: 1px solid #f3c66b; border-left: 3px solid #f3c66b; border-radius: 8px; background: linear-gradient(145deg,#422f1a,#151a20); box-shadow: 0 5px 16px #0009; color: #ffe1a0; font: 800 10px var(--font-sans); cursor: pointer; list-style: none; }
+.steward-report-control > summary::-webkit-details-marker { display: none; }
+.steward-report-control[open] > summary { border-radius: 8px 8px 0 0; }
+.steward-report-control form { position: absolute; left: 0; top: 100%; width: min(17rem, 76vw); display: grid; gap: .55rem; padding: .7rem; border: 1px solid #d09a58; border-top: 0; border-radius: 0 8px 8px 8px; background: linear-gradient(145deg,#241f1a,#0b1523); box-shadow: 0 10px 24px #000b; font-size: .68rem; }
+.steward-report-control label { display: grid; gap: .22rem; color: #ffe1a0; }
+.steward-report-control select { min-width: 0; width: 100%; padding: .35rem; border: 1px solid #6e5838; border-radius: 5px; background: #121e30; color: #f3f6fa; }
+.signal-controls { grid-template-columns: repeat(3, 36px); gap: .28rem; }
+.signal-controls .signal-control-button { display: grid; place-items: center; min-width: 36px; min-height: 36px; padding: .24rem; border: 1px solid #536477; border-radius: 9px; background: linear-gradient(#27384b,#101a28); color: #b8cad9; touch-action: manipulation; }
+.signal-controls .signal-control-button[data-lit="true"] { border-color: #ffc453; background: linear-gradient(#f7c858,#bc771e); color: #18202a; box-shadow: 0 0 12px #ffc45366; }
+.signal-controls-left .signal-control-button { min-width: 40px; }
+.signal-controls [data-lit="true"] { color: #28200d; }
+@media (max-width: 720px) {
+  .timing-tower { width: min(24rem, 84vw); max-height: min(68dvh, 31rem); }
+  .timing-tower-closed { width: 42px; max-height: 170px; }
+  .timing-tower-tab { min-height: 158px; }
+  .timing-tower thead th:nth-child(7), .timing-tower tbody td:nth-child(7) { display: none; }
+  .timing-tower thead th:nth-child(6), .timing-tower tbody td:nth-child(6) { width: 42px; }
+}
+.race-dash-topline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 9px; }
+.race-dash-indicators { display: flex; align-items: center; gap: 4px; color: #506173; }
+.race-dash-indicators svg { width: 14px; height: 14px; stroke-width: 3; transition: color .08s ease; }
+.race-dash-indicators svg[data-lit="true"] { color: #6ef0a0; filter: drop-shadow(0 0 5px #3de17c); }
+.weekend-flow { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #42627b; border-left: 3px solid #6bd4ef; border-radius: 12px; background: linear-gradient(115deg,#142b3e,#0a1422 72%); box-shadow: inset 0 1px #ffffff16,0 8px 22px #0005; }
+.weekend-flow > strong { color: #a9e8fb; font: 800 10px var(--font-display); text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
+.weekend-flow ol { display: flex; align-items: center; min-width: 0; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+.weekend-flow li { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; color: #a8b8c8; font: 700 9px var(--font-sans); white-space: nowrap; }
+.weekend-flow li > span { display: grid; place-items: center; width: 19px; height: 19px; border: 1px solid #53687c; border-radius: 50%; background: #101d2b; font: 700 8px var(--font-mono); }
+.weekend-flow li[data-complete="true"] { color: #b6f0cf; }
+.weekend-flow li[data-complete="true"] > span { border-color: #4eaa76; background: #143a2a; color: #a9f0c2; }
+.weekend-flow li[data-current="true"] { color: #ffe2a0; }
+.weekend-flow li[data-current="true"] > span { border-color: #e4af4f; background: #59431f; color: #ffe2a0; box-shadow: 0 0 10px #f2bb4a33; }
+.weekend-flow li > i { width: clamp(10px,2vw,28px); height: 1px; background: #53677a; }
+.weekend-flow > span { color: #91a6b9; font: 600 9px var(--font-sans); text-align: right; }
+section[aria-label="Rally reconnaissance and start order"] > details { display: none; }
+@media (max-width: 760px) {
+  .weekend-flow { grid-template-columns: 1fr auto; gap: 6px 9px; }
+  .weekend-flow ol { grid-row: 2; grid-column: 1 / -1; }
+  .weekend-flow > span { grid-column: 2; grid-row: 1; }
+}
+
 .podium-confetti {
   position: absolute;
   top: -16px;

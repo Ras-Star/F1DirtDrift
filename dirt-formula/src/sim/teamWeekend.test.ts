@@ -14,7 +14,7 @@ import type { RaceResultSummary } from '../types/game';
 import { createInitialRaceRules } from './raceRules';
 import { barrierFoot, compileTrack, hasOuterBarrier, terrainHeightAt } from './trackMath';
 import { collectRaceIncidents, isUnderLocalYellow } from './incidents';
-import { getTeamWeekend, qualifyingOrder, recommendedStrategy, savedSeasonCalendar, SEASON_YEARS, seasonCalendar } from './weekend';
+import { getTeamWeekend, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, recommendedStrategy, savedSeasonCalendar, SEASON_YEARS, seasonCalendar } from './weekend';
 
 function season(carId = 'vanguard'): ChampionshipState {
   return {
@@ -51,6 +51,33 @@ test('A saved season uses its exact signup time and retains the original circuit
   assert.equal(savedSeasonCalendar(legacy)[9].date.length, 10);
   assert.equal(getTeamWeekend(fresh, 6, 'clear').pace, 'eco');
   assert.equal(recommendedStrategy('rift_valley', 40, 'clear', 'attack').pace, 'overtake');
+});
+
+test('Rally calendars use 14 spaced rounds and road order follows the championship standings', () => {
+  const enteredAt = '2026-12-10T09:00:00.000Z';
+  const calendar = rallySeasonCalendar(2026, enteredAt);
+  assert.equal(calendar.length, 14);
+  assert.equal(new Set(calendar.map(({ trackId }) => trackId)).size, 14);
+  assert.equal(calendar[0].date, enteredAt);
+  assert.equal(calendar[1].date, '2026-12-31T09:00:00.000Z');
+  const state = { ...season(), format: 'club' as const, trackIds: calendar.map(({ trackId }) => trackId) };
+  state.standings[0].points = 14;
+  state.standings[1].points = 22;
+  assert.equal(rallyRoadOrder(state)[0].driver.racerId, state.standings[1].racerId);
+  const rallyWeekend = getTeamWeekend(state, 1, 'auto');
+  assert.equal(rallyWeekend.rallyStageTrackIds?.length, 3);
+  assert.equal(new Set(rallyWeekend.rallyStageTrackIds).size, 3, 'a rally weekend uses three distinct stage routes');
+  assert.equal(rallyWeekend.powerStage, false);
+  state.weekend = { ...rallyWeekend, liveryId: 'cobalt_factory' };
+  assert.equal(rallyRoadOrder(state).find(({ driver }) => driver.isPlayer)?.driver.liveryId, 'cobalt_factory');
+  const nextStage = { ...state, weekend: { ...rallyWeekend, rallyStageIndex: 1, rallyStageTimesByRacer: {
+    ai_1: [{ rawTimeMs: 80_000, penaltySeconds: 0, finished: true }],
+    ai_2: [{ rawTimeMs: 70_000, penaltySeconds: 0, finished: true }],
+  } } };
+  assert.equal(rallyRoadOrder(nextStage)[0].driver.racerId, 'ai_2', 'next-stage order follows the provisional rally times');
+  const finalWeekend = getTeamWeekend({ ...state, roundIndex: 13 }, 1, 'clear');
+  assert.equal(finalWeekend.powerStage, false);
+  assert.equal(getTeamWeekend({ ...state, roundIndex: 13, weekend: { ...finalWeekend, rallyStageIndex: 2 } }, 1, 'clear').powerStage, true);
 });
 
 test('A contracted team can choose a weekend livery for both cars without erasing constructor identity', () => {

@@ -1273,7 +1273,8 @@ export function computeAiInput(
   weather: ResolvedWeather,
   needsPit: boolean,
   wetness = weather === 'rain' ? 1 : 0,
-  dt = 1 / 60
+  dt = 1 / 60,
+  allowPassing = true
 ): ControlInput {
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
   const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z, car.pitBayP);
@@ -1430,12 +1431,16 @@ export function computeAiInput(
   }, null);
 
   if (obstacle && speed + 3 > obstacle.speed) {
-    const options = [obstacle.lateral - 3.55, obstacle.lateral + 3.55]
-      .filter(lane => Math.abs(lane) <= laneLimit && traffic.every(rival =>
-        Math.abs(rival.lateral - lane) >= 2.4 || rival.ahead < -9 || rival.ahead > obstacle.ahead + 8));
-    options.sort((a, b) => Math.abs(a - car.aiLineOffset) - Math.abs(b - car.aiLineOffset));
-    if (options.length) offset = options[0];
-    if (Math.abs(obstacle.lateral - proj.lateralOffset) <= 2.2) {
+    if (allowPassing) {
+      const options = [obstacle.lateral - 3.55, obstacle.lateral + 3.55]
+        .filter(lane => Math.abs(lane) <= laneLimit && traffic.every(rival =>
+          Math.abs(rival.lateral - lane) >= 2.4 || rival.ahead < -9 || rival.ahead > obstacle.ahead + 8));
+      options.sort((a, b) => Math.abs(a - car.aiLineOffset) - Math.abs(b - car.aiLineOffset));
+      if (options.length) offset = options[0];
+    } else {
+      offset = proj.lateralOffset;
+    }
+    if (!allowPassing || Math.abs(obstacle.lateral - proj.lateralOffset) <= 2.2) {
       const clearDistance = Math.max(0, obstacle.ahead - 5.5 - speed * 0.22);
       targetSpeed = Math.min(targetSpeed, Math.sqrt(obstacle.speed ** 2 + 2 * brakingAccel * clearDistance));
     }

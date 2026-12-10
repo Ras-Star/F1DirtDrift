@@ -1,12 +1,14 @@
 import type { ChampionshipStanding, StrategyProfile } from '../types/game';
 import { CHAMPIONSHIP_AI } from './championship';
-import type { ChampionshipState, SeasonDate, TeamWeekend, TyreCompound, WeatherMode } from '../types/game';
+import type { ChampionshipState, RaceResultSummary, RallyStageTime, SeasonDate, TeamWeekend, TyreCompound, WeatherMode } from '../types/game';
 import { compileTrack, type CompiledTrack } from './trackMath';
 import { sampleSessionConditions } from './sessionConditions';
 import { getTrackById, TRACKS } from '../data/tracks';
 
 export const SEASON_YEARS = [2026, 2027, 2028, 2029, 2030];
 const WEEKS = [0, 3, 6, 10, 14, 18, 22, 26, 31, 35];
+export const RALLY_ROUNDS_PER_SEASON = 14;
+export const RALLY_STAGES_PER_EVENT = 3;
 
 export function seasonCalendar(year: number, enteredAt?: string): SeasonDate[] {
   const offset = ((year - SEASON_YEARS[0]) * 3 % TRACKS.length + TRACKS.length) % TRACKS.length;
@@ -18,23 +20,118 @@ export function seasonCalendar(year: number, enteredAt?: string): SeasonDate[] {
   }));
 }
 
-const ROUND_INTERVAL_MS = 14 * 24 * 60 * 60 * 1000;
+/** A 14-round gravel calendar using one stage venue per rally weekend. */
+export function rallySeasonCalendar(year: number, enteredAt?: string): SeasonDate[] {
+  const offset = ((year - SEASON_YEARS[0]) * 5 % TRACKS.length + TRACKS.length) % TRACKS.length;
+  const firstMarch = new Date(Date.UTC(year, 2, 1));
+  const firstSunday = 1 + ((7 - firstMarch.getUTCDay()) % 7);
+  return Array.from({ length: Math.min(RALLY_ROUNDS_PER_SEASON, TRACKS.length) }, (_, index) => ({
+    trackId: TRACKS[(offset + index * 5) % TRACKS.length].id,
+    date: enteredAt
+      ? roundDate(enteredAt, index, 21)
+      : new Date(Date.UTC(year, 2, firstSunday + index * 21)).toISOString().slice(0, 10),
+  }));
+}
 
-function roundDate(enteredAt: string, index: number) {
-  return new Date(Date.parse(enteredAt) + index * ROUND_INTERVAL_MS).toISOString();
+function roundDate(enteredAt: string, index: number, intervalDays = 14) {
+  return new Date(Date.parse(enteredAt) + index * intervalDays * 24 * 60 * 60 * 1000).toISOString();
 }
 
 export function savedSeasonCalendar(season: ChampionshipState): SeasonDate[] {
   const year = season.seasonYear ?? SEASON_YEARS[0];
   const { enteredAt } = season;
+  const intervalDays = season.format === 'club' ? 21 : 14;
   if (enteredAt && Number.isFinite(Date.parse(enteredAt))) {
-    return season.trackIds.map((trackId, index) => ({ trackId, date: roundDate(enteredAt, index) }));
+    return season.trackIds.map((trackId, index) => ({ trackId, date: roundDate(enteredAt, index, intervalDays) }));
   }
   const march = new Date(Date.UTC(year, 2, 1));
   const sunday = 1 + (7 - march.getUTCDay()) % 7;
   return season.trackIds.map((trackId, index) => ({
-    trackId, date: new Date(Date.UTC(year, 2, sunday + (WEEKS[index] ?? index * 2) * 7)).toISOString().slice(0, 10),
+    trackId, date: new Date(Date.UTC(year, 2, sunday + index * (intervalDays / 7) * 7)).toISOString().slice(0, 10),
   }));
+}
+
+/** WRC-style road order follows the current championship leaders. */
+export function rallyRoadOrder(season: ChampionshipState) {
+  const stageTimes = season.weekend?.rallyStageTimesByRacer ?? {};
+  return [...season.standings]
+    .sort((a, b) => {
+      const aTimes = stageTimes[a.racerId] ?? [];
+      const bTimes = stageTimes[b.racerId] ?? [];
+      if (aTimes.length > 0 && bTimes.length > 0) {
+        const aTotal = aTimes.every((time) => time.finished && time.rawTimeMs !== null)
+          ? aTimes.reduce((total, time) => total + (time.rawTimeMs ?? 0) + time.penaltySeconds * 1000, 0) : Infinity;
+        const bTotal = bTimes.every((time) => time.finished && time.rawTimeMs !== null)
+          ? bTimes.reduce((total, time) => total + (time.rawTimeMs ?? 0) + time.penaltySeconds * 1000, 0) : Infinity;
+        if (aTotal !== bTotal) return aTotal - bTotal;
+      }
+      if ((aTimes.length > 0) !== (bTimes.length > 0)) return aTimes.length > 0 ? -1 : 1;
+      return b.points - a.points || b.wins - a.wins || a.racerId.localeCompare(b.racerId);
+    })
+    .map((driver) => ({ driver: { ...driver, liveryId: weekendPaint(season, driver) }, bestMs: null as number | null }));
+}
+
+export function rallyStageTrackIds(season: ChampionshipState): [string, string, string] {
+  const venue = season.trackIds[season.roundIndex] ?? TRACKS[0].id;
+  const baseIndex = Math.max(0, TRACKS.findIndex(({ id }) => id === venue));
+  const first = venue;
+  let secondIndex = (baseIndex + 7) % TRACKS.length;
+  while (TRACKS[secondIndex].id === first) secondIndex = (secondIndex + 1) % TRACKS.length;
+  const second = TRACKS[secondIndex].id;
+  let thirdIndex = (baseIndex + 13) % TRACKS.length;
+  while (TRACKS[thirdIndex].id === first || TRACKS[thirdIndex].id === second) thirdIndex = (thirdIndex + 1) % TRACKS.length;
+  return [first, second, TRACKS[thirdIndex].id];
+}
+
+export function recordRallyStageTimes(
+  current: Record<string, RallyStageTime[]> | undefined,
+  result: RaceResultSummary
+): Record<string, RallyStageTime[]> {
+  const next = { ...(current ?? {}) };
+  for (const row of result.classification) {
+    next[row.racerId] = [...(next[row.racerId] ?? []), {
+      rawTimeMs: row.finished && row.classified ? row.rawTimeMs : null,
+      penaltySeconds: row.penaltySeconds,
+      finished: Boolean(row.finished && row.classified),
+    }];
+  }
+  return next;
+}
+
+/** Combine three road-order stage clocks; only the final stage adds Power Stage points. */
+export function aggregateRallyWeekendResult(
+  finalStage: RaceResultSummary,
+  stageTimes: Record<string, RallyStageTime[]>
+): RaceResultSummary {
+  const accumulated = finalStage.classification.map((row) => {
+    const times = stageTimes[row.racerId] ?? [];
+    const completed = times.length === RALLY_STAGES_PER_EVENT && times.every((time) => time.finished && time.rawTimeMs !== null);
+    const rawTimeMs = completed ? times.reduce((total, time) => total + (time.rawTimeMs ?? 0), 0) : row.rawTimeMs;
+    const penaltySeconds = times.reduce((total, time) => total + time.penaltySeconds, 0);
+    return { ...row, finished: row.finished && completed, classified: row.classified && completed,
+      rawTimeMs, penaltySeconds, classifiedTimeMs: rawTimeMs + penaltySeconds * 1000 };
+  }).sort((a, b) => Number(b.finished) - Number(a.finished) || a.classifiedTimeMs - b.classifiedTimeMs);
+  const mainPoints = [25, 17, 15, 12, 10, 8];
+  const powerOrder = [...finalStage.classification].filter((row) => row.finished && row.classified)
+    .sort((a, b) => a.classifiedTimeMs - b.classifiedTimeMs);
+  accumulated.forEach((row, index) => {
+    row.position = index + 1;
+    row.points = row.finished && row.classified ? mainPoints[index] ?? 0 : 0;
+    const powerPosition = powerOrder.findIndex(({ racerId }) => racerId === row.racerId);
+    if (row.finished && row.classified && powerPosition >= 0 && powerPosition < 5) row.points += 5 - powerPosition;
+  });
+  const player = accumulated.find((row) => row.isPlayer) ?? accumulated[0];
+  return {
+    ...finalStage,
+    rallyStage: true,
+    powerStage: true,
+    classification: accumulated,
+    playerPosition: player.position,
+    rawTimeMs: player.rawTimeMs,
+    classifiedTimeMs: player.classifiedTimeMs,
+    penaltySeconds: player.penaltySeconds,
+    cleanRace: finalStage.cleanRace && player.penaltySeconds === 0,
+  };
 }
 
 export function formatSeasonDate(date: string): string {
@@ -96,9 +193,18 @@ export function recommendedStrategy(trackId: string, laps: number, weather: Weat
 }
 
 export function getTeamWeekend(season: ChampionshipState, laps: number, weather: WeatherMode): TeamWeekend {
-  if (season.weekend?.roundIndex === season.roundIndex) return season.weekend;
+  const rally = season.format === 'club';
+  const rallyStageIndex = rally ? season.weekend?.rallyStageIndex ?? 0 : undefined;
+  const powerStage = rally && rallyStageIndex === RALLY_STAGES_PER_EVENT - 1;
+  if (season.weekend?.roundIndex === season.roundIndex) return {
+    ...season.weekend, powerStage,
+    rallyStageIndex,
+    rallyStageTrackIds: rally ? season.weekend.rallyStageTrackIds ?? rallyStageTrackIds(season) : undefined,
+  };
   const { startingCompound, pace, stops } = recommendedStrategy(season.trackIds[season.roundIndex], laps, weather, season.teamStrategy);
-  return { roundIndex: season.roundIndex, goal: season.contract?.goal, practiceBestMs: null, qualifyingBestMs: null, startingCompound, pace, stops };
+  return { roundIndex: season.roundIndex, goal: season.contract?.goal, practiceBestMs: null, qualifyingBestMs: null, startingCompound, pace, stops, powerStage,
+    rallyStageIndex: rally ? 0 : undefined, rallyStageTrackIds: rally ? rallyStageTrackIds(season) : undefined,
+    rallyStageTimesByRacer: rally ? {} : undefined };
 }
 
 function weekendPaint(season: ChampionshipState, driver: ChampionshipStanding) {

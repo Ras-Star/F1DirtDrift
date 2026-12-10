@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TRACKS } from '../data/tracks';
+import { getCarById } from '../data/cars';
 import { getVenueDesign } from '../data/venueDesign';
 import type { ChampionshipState } from '../types/game';
 import { createChampionshipGrid, getConstructorStandings, nextChampionshipEvent, scoreChampionshipRound, worldRaceLaps, WORLD_RACE_DISTANCE_KM } from './championship';
@@ -25,7 +26,11 @@ test('World lines up twelve separate cars and six pairs; Club and Quick Race kee
     assert.equal(physicsCars.length, new Set(physicsCars.map(({ x, z }) => x + ',' + z)).size);
     assert.equal(rules.racers.filter((driver) => driver.isPlayer).length, 1);
   }
-  assert.equal(createChampionshipGrid('club', player).length, 6);
+  const rallyGrid = createChampionshipGrid('club', { ...player, carId: 'terra_raid' });
+  assert.equal(rallyGrid.length, 6);
+  assert.equal(new Set(rallyGrid.map(({ teamId }) => teamId)).size, 6);
+  assert.equal(new Set(rallyGrid.map(({ raceNumber }) => raceNumber)).size, 6);
+  assert.ok(rallyGrid.every(({ carId }) => getCarById(carId).cockpit.defaultWheelType === 'rally'));
   const quick = createInitialRaceRules(compileTrack(TRACKS[0]), 'quick_race', player.carId, player.liveryId, 2, 'pro', 'clear');
   assert.equal(quick.rules.racers.length, 6);
 });

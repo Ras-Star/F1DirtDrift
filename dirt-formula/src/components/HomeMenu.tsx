@@ -260,7 +260,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
               className="mt-2.5 w-full flex items-center justify-between px-3.5 py-2 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/50 text-sky-200 text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               <span>
-                Resume {nextChampionship.seasonYear ?? 2026} season · {nextChampionship.contract?.teamName ?? getCarById(nextChampionship.carId).code} · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
+                Resume {nextChampionship.format === 'club' ? 'Rally Stage Cup' : 'Grand Prix'} · {nextChampionship.seasonYear ?? 2026} · {nextChampionship.contract?.teamName ?? getCarById(nextChampionship.carId).code} · Round {nextChampionship.roundIndex + 1}/{nextChampionship.trackIds.length}
               </span>
               <Play className="w-3.5 h-3.5 text-sky-400" />
             </button>
@@ -298,8 +298,8 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
           >
             <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
             <div>
-              <div className="font-display text-xs sm:text-sm md:text-lg font-bold uppercase text-white leading-tight">Championship</div>
-              <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">{TRACKS.length}-Venue Series</div>
+              <div className="font-display text-xs sm:text-sm md:text-lg font-bold uppercase text-white leading-tight">Grand Prix & Rally Series</div>
+              <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">24 Grand Prix rounds · 14 rallies / 42 stages</div>
             </div>
           </button>
 

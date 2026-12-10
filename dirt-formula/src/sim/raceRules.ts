@@ -19,6 +19,17 @@ import {
 import { aggregateDamage, CarPhysicsState, createInitialCarPhysics } from './physics';
 import { CompiledTrack, computeTrackForwardDelta, getInterpolatedTrackPoint } from './trackMath';
 
+/** Formation pace rises only when the car ahead leaves enough room to hold position. */
+export function formationTargetSpeed(gapMeters: number): number {
+  if (!Number.isFinite(gapMeters)) return 19;
+  return Math.max(8, Math.min(19, 8 + Math.max(0, gapMeters) * 0.45));
+}
+
+/** Grid cars start just before the line: one wrap plus return to their grid s is one lap. */
+export function formationLapComplete(initialS: number, currentS: number, lineCrossings: number): boolean {
+  return lineCrossings + currentS - initialS >= 1;
+}
+
 export interface HybridPracticeState {
   active: boolean;
   sectorTimesMs: [number | null, number | null, number | null];
@@ -33,6 +44,8 @@ export interface HybridPracticeState {
 
 export interface RaceSessionRules {
   mode: RaceMode;
+  rallyStage: boolean;
+  rallyPowerStage?: boolean;
   tutorialLesson?: TutorialLesson;
   totalLaps: number;
   difficulty: Difficulty;
@@ -122,7 +135,8 @@ export function createInitialRaceRules(
 
   const startStyle = getVenueRules(track.spec.id).start;
   const competitive = mode === 'championship' || mode === 'quick_race';
-  const rallyStart = competitive && startStyle === 'marshal';
+  const rallyStage = mode === 'championship' && championshipGrid?.length === 6;
+  const rallyStart = competitive && (startStyle === 'marshal' || rallyStage);
   const gridSpacing = rallyStart ? 11 : 9.5;
   const countdownDuration = mode === 'tutorial' || mode === 'free_run' ? 0.5
     : mode === 'time_trial' ? 1.25 : startStyle === 'marshal' ? 2.8 : startStyle === 'tower' ? 4.15 : 3.6;
@@ -132,9 +146,9 @@ export function createInitialRaceRules(
     // Staggered F1-style 2-column grid behind start line (s = 0.992 backwards),
     // or ahead of Pit Entry for Pit Strategy tutorial,
     // or Asphalt approach before Clay/Gravel transition for Hybrid Practice
-    const row = Math.floor(gridIndex / 2);
+    const row = rallyStage ? gridIndex : Math.floor(gridIndex / 2);
     const col = gridIndex % 2;
-    const backDist = 10 + row * gridSpacing + (rallyStart ? col * 3 : 0);
+    const backDist = rallyStage ? 12 + row * 18 : 10 + row * gridSpacing + (rallyStart ? col * 3 : 0);
     const firstDrive = mode === 'tutorial' && tutorialLesson === 'first_drive';
     const gridS =
       mode === 'tutorial' && tutorialLesson === 'pitting'
@@ -150,7 +164,7 @@ export function createInitialRaceRules(
         ? tutorialLesson === 'pitting'
           ? 2.2
           : 0
-        : col === 0
+        : rallyStage ? 0 : col === 0
           ? (rallyStart ? -2.35 : -3.1)
           : (rallyStart ? 2.35 : 3.1);
     const x = pt.x + pt.rx * latOffset;
@@ -164,6 +178,8 @@ export function createInitialRaceRules(
       carId: entry.carId,
       liveryId: entry.liveryId,
       teamId: entry.teamId,
+      stageStartOffsetMs: rallyStage ? gridIndex * 2000 : 0,
+      stageReleased: false,
       lap: 1,
       completedLaps: 0,
       nextCheckpoint: isHybridPractice ? 0 : 0,
@@ -212,6 +228,7 @@ export function createInitialRaceRules(
   return {
     rules: {
       mode,
+      rallyStage,
       tutorialLesson,
       totalLaps,
       difficulty,
@@ -354,6 +371,7 @@ export function stepRaceRules(
       rules.countdownLights >= 2 &&
       rules.countdownTimer > 0.12 &&
       playerHoldingThrottleDuringCountdown &&
+      !rules.rallyStage &&
       (rules.mode === 'quick_race' || rules.mode === 'championship')
     ) {
       rules.jumpStartChecked = true;
@@ -539,7 +557,7 @@ export function stepRaceRules(
 
         if (racer.completedLaps >= rules.totalLaps && rules.mode !== 'time_trial' && rules.mode !== 'free_run') {
           racer.finished = true;
-          racer.rawFinishTimeMs = crossingMs;
+          racer.rawFinishTimeMs = Math.max(0, crossingMs - (rules.rallyStage ? racer.stageStartOffsetMs ?? 0 : 0));
           if (worldRace) rules.checkeredFlagMs = Math.min(rules.checkeredFlagMs ?? crossingMs, crossingMs);
           if (racer.isPlayer) playerFinishedJustNow = true;
         } else {
@@ -801,10 +819,11 @@ export function buildRaceSummary(
     };
   });
 
-  const pointsTable = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+  const pointsTable = rules.rallyStage ? [25, 17, 15, 12, 10, 8] : [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
   rows.forEach((row, idx) => {
     row.position = idx + 1;
     row.points = competitive && row.classified ? (pointsTable[idx] ?? 0) : 0;
+    if (rules.rallyStage && rules.rallyPowerStage && row.classified && idx < 5) row.points += 5 - idx;
   });
 
   const playerRow = rows.find((r) => r.isPlayer) ?? rows[0];
@@ -846,6 +865,8 @@ export function buildRaceSummary(
   return {
     raceId,
     mode: rules.mode,
+    rallyStage: rules.rallyStage,
+    powerStage: rules.rallyStage && Boolean(rules.rallyPowerStage),
     trackId: track.spec.id,
     trackName: track.spec.name,
     carId: player.carId,

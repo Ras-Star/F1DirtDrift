@@ -1,4 +1,4 @@
-import { AI_RIVAL_PROFILES, getLiveryById } from '../data/cars';
+import { AI_RIVAL_PROFILES, getCarById, getLiveryById } from '../data/cars';
 import { activeSeasons, CHAMPIONSHIP_AI, CHAMPIONSHIP_PARTNERS, getConstructorStandings } from './championship';
 import type { CareerWithdrawal, ChampionshipState, SaveData, TeamContract } from '../types/game';
 
@@ -26,7 +26,7 @@ export function contractOffers(save: SaveData, year: number): TeamContract[] {
       recommendedProfile: APPROACHES[index],
     };
   });
-  return offers.filter((offer) => !occupied.has(offer.teamId)).slice(0, count);
+  return offers.filter((offer) => getCarById(offer.carId).cockpit.defaultWheelType === 'formula' && !occupied.has(offer.teamId)).slice(0, count);
 }
 
 export function seasonKey(season: ChampionshipState) {

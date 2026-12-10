@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../data/tracks';
-import { CARS, UPGRADES, computeEffectiveCarStats } from '../data/cars';
+import { CARS, LIVERIES, UPGRADES, computeEffectiveCarStats } from '../data/cars';
 import {
   compileTrack,
   getInterpolatedTrackPoint,
@@ -116,6 +116,7 @@ test('Asphalt, gravel, dirt, and mud produce distinct effective grip values and 
 });
 
 test('Car upgrades expose real positive and negative trade-offs and drift ignores off-track spins', () => {
+  assert.equal(new Set(LIVERIES.map(({ id }) => id)).size, LIVERIES.length, 'livery IDs must be unique for shop selection');
   for (const up of UPGRADES) {
     const vals = Object.values(up.deltas).filter((v): v is number => typeof v === 'number');
     assert.ok(vals.some((v) => v > 0), `${up.id} must have at least one positive stat delta`);

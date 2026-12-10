@@ -8,7 +8,7 @@ import { addVenuePaddock, addVenueHorizon } from './venueScenery';
 import { getVenueDesign } from '../data/venueDesign';
 import { getSponsorsForVenue } from '../data/sponsors';
 import { TEAM_PIT_BAYS } from '../sim/trackMath';
-import { loadImportedCharacter, type ImportedCharacter } from './importedModels';
+import { loadImportedCharacter, loadImportedModel, type ImportedCharacter } from './importedModels';
 import {
   CompiledTrack,
   getInterpolatedTrackPoint,
@@ -48,7 +48,8 @@ export function buildTrackScene(
   seasonYear?: number,
   skinColor?: string,
   lowDetail = false,
-  pitTeams: Array<{ teamId: string; name: string; liveryId: string }> = []
+  pitTeams: Array<{ teamId: string; name: string; liveryId: string }> = [],
+  sponsorTrackId?: string
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -710,7 +711,7 @@ export function buildTrackScene(
   addPitDressing(group, pitBoxGroup, getVenueRules(track.spec.id).access === 'closed');
 
   // Prepare venue sponsor textures early so gantry & trackside signage can share them
-  const venueSponsors = getSponsorsForVenue(track.spec.id, seasonYear);
+  const venueSponsors = getSponsorsForVenue(sponsorTrackId ?? track.spec.id, seasonYear);
   const sponsorTexPool = venueSponsors.map((entry) => {
     const t = createSponsorBillboardTexture(entry);
     disposables.push(t);
@@ -1405,6 +1406,31 @@ export function buildTrackScene(
     group.add(trunks, canopies);
     disposables.push(trunkGeo, canopyGeo, trunkMat, canopyMat);
   }
+
+  // A few CC0 Kenney nature props break up repeated procedural scenery without bloating mobile scenes.
+  const natureAssets = reducedSceneDetail
+    ? ['kenney-tree-pine', 'kenney-rock-large', 'kenney-tree-oak', 'kenney-rock-large']
+    : ['kenney-tree-oak', 'kenney-tree-pine', 'kenney-tree-palm', 'kenney-rock-large', 'kenney-tree-oak', 'kenney-rock-large', 'kenney-tree-pine', 'kenney-tree-palm'];
+  natureAssets.forEach((assetName, index) => {
+    const sample = samples[Math.floor(((index + 1) * n) / (natureAssets.length + 1)) % n];
+    const side = index % 2 === 0 ? -1 : 1;
+    const offset = sample.width * .5 + 20 + (index % 3) * 7;
+    const x = sample.x + sample.rx * side * offset;
+    const z = sample.z + sample.rz * side * offset;
+    if (!isClearOfPit(x, z, 11)) return;
+    void loadImportedModel(assetName).then((prop) => {
+      if (group.userData.disposed) {
+        disposeResources(prop);
+        return;
+      }
+      const scale = assetName.includes('rock') ? .9 + (index % 3) * .18 : 1.6 + (index % 3) * .22;
+      prop.position.set(x, groundAt(x, z), z);
+      prop.rotation.y = index * 1.71;
+      prop.scale.setScalar(scale);
+      prop.traverse((object) => { if (object instanceof THREE.Mesh) { object.castShadow = !reducedSceneDetail; object.receiveShadow = true; } });
+      group.add(prop);
+    }).catch(() => { /* Procedural scenery remains the fallback if optional CC0 art is unavailable. */ });
+  });
 
   return {
     group,

@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { RaceHudSnapshot } from '../types/game';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 interface Props {
   hud: RaceHudSnapshot;
@@ -16,10 +17,16 @@ export function RaceTelemetry({ hud, surfaceLabel }: Props) {
 
   return (
     <section className="race-dash" style={style} aria-label="Driving instruments">
-      <div className="race-dash-lights" aria-label={`Engine revs ${Math.round(hud.rpmRatio * 100)} percent`}>
-        {Array.from({ length: 12 }, (_, i) => (
-          <span key={i} data-lit={hud.rpmRatio >= (i + 1) / 12} data-zone={i < 6 ? 'low' : i < 9 ? 'mid' : 'high'} />
-        ))}
+      <div className="race-dash-topline">
+        <div className="race-dash-lights" aria-label={`Engine revs ${Math.round(hud.rpmRatio * 100)} percent`}>
+          {Array.from({ length: 12 }, (_, i) => (
+            <span key={i} data-lit={hud.rpmRatio >= (i + 1) / 12} data-zone={i < 6 ? 'low' : i < 9 ? 'mid' : 'high'} />
+          ))}
+        </div>
+        <div className="race-dash-indicators" aria-label={'Turn indicators ' + (hud.indicator === 'off' ? 'off' : hud.indicator)}>
+          <ArrowLeft data-lit={hud.indicatorBlinkOn && (hud.indicator === 'left' || hud.indicator === 'hazard')} />
+          <ArrowRight data-lit={hud.indicatorBlinkOn && (hud.indicator === 'right' || hud.indicator === 'hazard')} />
+        </div>
       </div>
       <div className="race-dash-main">
         <div className="race-dash-speed">

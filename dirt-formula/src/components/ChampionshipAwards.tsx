@@ -37,7 +37,7 @@ async function certificatePng(award: ChampionshipCertificate): Promise<Blob> {
   text('Championship Completion', 367, 'bold 75px sans-serif', '#f9f5e9');
   text('Awarded to', 444, '28px sans-serif', '#b6c8db');
   text(award.driver, 557, 'bold 96px sans-serif', '#fff');
-  text(award.year + ' ' + (award.format === 'world' ? 'World Hybrid Grand Prix' : 'Club Championship'), 651, 'bold 38px sans-serif', '#83dfff');
+  text(award.year + ' ' + (award.format === 'world' ? 'World Hybrid Grand Prix' : 'Rally Stage Cup'), 651, 'bold 38px sans-serif', '#83dfff');
   text(getCarById(award.carId).name + '   /   ' + award.rounds + ' rounds completed', 719, '30px sans-serif', '#edf3fa');
   text('P' + award.position + ' OVERALL    /    ' + award.points + ' POINTS    /    ' + award.wins + ' WINS', 800, 'bold 31px sans-serif', '#ffc964');
   text('COMPLETED  ' + new Date(award.completedAt).toLocaleDateString(undefined, { dateStyle: 'long' }), 894, '24px sans-serif', '#b6c8db');

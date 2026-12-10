@@ -28,6 +28,8 @@ import {
   applyPenalty,
   buildRaceSummary,
   createInitialRaceRules,
+  formationLapComplete,
+  formationTargetSpeed,
   getSortedStandings,
   performManualRecovery,
   RaceSessionRules,
@@ -48,9 +50,11 @@ import {
   CAR_HULL_SPHERES,
   compileTrack,
   CompiledTrack,
+  computeTrackForwardDelta,
   getInterpolatedTrackPoint,
   getPitPointAtP,
   isPitOpeningOnRightSide,
+  projectOntoTrack,
   PIT_GARAGE_WALL_LAT,
   PIT_WALL_PIT_SIDE_LAT,
   PIT_WALL_TRACK_SIDE_LAT,
@@ -118,6 +122,7 @@ export interface EngineRaceLaunchConfig {
   teamSession?: TeamSession;
   formationLap?: boolean;
   seasonYear?: number;
+  sponsorTrackId?: string;
   strategy?: TeamWeekend;
   chassisSetup?: ChassisSetup;
   mediaFocus?: MediaFocus;
@@ -181,7 +186,7 @@ export class RaceEngine {
   private virtualSafetyCarUntilMs = 0;
   private formationLapActive = false;
   private formationCrossings = new Map<string, number>();
-  private formationGrid: Array<{ x: number; y: number; z: number; yaw: number; s: number; progress: number }> = [];
+  private formationGrid: Array<{ x: number; y: number; z: number; yaw: number; s: number; progress: number; lateral: number }> = [];
   private broadcastLap = 0;
   private lastBroadcastMs = 0;
   private cockpitMotion: { mode: CameraMode; yaw: number; pitch: number; roll: number } | undefined;
@@ -238,6 +243,7 @@ export class RaceEngine {
   private pitRequested = false;
   private lastSuggestedMode: DrivingMode | null = null;
   private lastUpcomingCue: string | null = null;
+  private lastCoDriverZone: string | null = null;
   private lastSevereDamageWarned = false;
   private lastTutorialVoiceStep = -1;
   private resolvedWeather: ResolvedWeather = 'clear';
@@ -1411,6 +1417,7 @@ export class RaceEngine {
 
     this.lastSuggestedMode = null;
     this.lastUpcomingCue = null;
+    this.lastCoDriverZone = null;
     this.lastCollisionLabel = null;
     this.lastSevereDamageWarned = false;
     this.lastTutorialVoiceStep = -1;
@@ -1428,6 +1435,7 @@ export class RaceEngine {
       config.driverName,
       config.championshipGrid
     );
+    rules.rallyPowerStage = Boolean(config.strategy?.powerStage);
     const bayForTeam = new Map<string, number>();
     const numberOneId = config.strategy?.numberOneDriverRacerId ?? 'player';
     for (let index = 0; index < rules.racers.length; index++) {
@@ -1441,8 +1449,9 @@ export class RaceEngine {
       }
       racer.pitBayP = bay;
       physicsCars[index].pitBayP = bay;
+      const gridProjection = projectOntoTrack(compiled, physicsCars[index].x, physicsCars[index].z);
       this.formationGrid.push({ x: physicsCars[index].x, y: physicsCars[index].y, z: physicsCars[index].z,
-        yaw: physicsCars[index].yaw, s: racer.splineS, progress: racer.totalProgress });
+        yaw: physicsCars[index].yaw, s: racer.splineS, progress: racer.totalProgress, lateral: gridProjection.lateralOffset });
       this.formationCrossings.set(racer.id, 0);
       racer.pitServiceMultiplier = teamKey === 'player_team'
         ? config.strategy?.pitCrewPlan === 'fast' ? .78 : config.strategy?.pitCrewPlan === 'careful' ? 1.2 : 1
@@ -1455,7 +1464,7 @@ export class RaceEngine {
     })).values()].slice(0, TEAM_PIT_BAYS.length);
     const reducedSceneDetail = this.isSoftwareGl || (this.isMobileHardware && this.settings.graphics !== 'high');
     this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light, config.seasonYear,
-      config.venueSkinColor, reducedSceneDetail, pitTeams);
+      config.venueSkinColor, reducedSceneDetail, pitTeams, config.sponsorTrackId);
     this.trackScene.racingLineMesh.visible = this.settings.assists.racingLine;
     this.scene.add(this.trackScene.group);
     this.applyTrackAtmosphere(compiled, this.resolvedWeather, this.conditions);
@@ -1828,7 +1837,7 @@ export class RaceEngine {
     if (playerPhys) {
       const playerInput = this.framePlayerInput;
       soundEngine.updateDrivingAudio({
-        active: this.racePhase === 'racing' || this.racePhase === 'countdown',
+        active: this.racePhase === 'racing' || this.racePhase === 'countdown' || this.racePhase === 'formation',
         rpmRatio: playerPhys.rpmRatio,
         throttle: playerInput.throttle,
         gear: playerPhys.gear,
@@ -1858,20 +1867,28 @@ export class RaceEngine {
       if (!racer || !car || racer.finished || racer.retirement) continue;
       const speed = Math.hypot(car.vx, car.vz);
       let input: ControlInput;
+      const initial = this.formationGrid[index];
+      const rowStart = Math.floor(index / 2) * 2;
+      const rowLeader = rules.racers[rowStart];
+      const precedingRowLeader = rowStart >= 2 ? rules.racers[rowStart - 2] : undefined;
+      const gapMeters = precedingRowLeader
+        ? (precedingRowLeader.totalProgress - rowLeader.totalProgress) * track.totalLength
+        : Infinity;
+      const targetSpeed = rowStart === 0 ? 19 : formationTargetSpeed(gapMeters);
       if (racer.isPlayer) {
         input = { ...this.framePlayerInput, handbrake: false };
-        if (speed > 32) {
-          input.throttle = 0;
-          input.brake = Math.max(input.brake, .5);
-        } else if (speed < 27 && input.brake < .2) {
-          input.throttle = Math.max(.58, input.throttle);
-        }
+        input.throttle = speed > targetSpeed + 0.7 ? 0 : Math.max(input.throttle, Math.min(.55, .22 + (targetSpeed - speed) * .07));
+        input.brake = Math.max(input.brake, Math.max(0, Math.min(.9, (speed - targetSpeed - 0.2) * .2)));
       } else {
-        const profile = CHAMPIONSHIP_AI.find((item) => item.id === racer.id);
-        input = computeAiInput(car, this.physicsCars, pitStatuses, track, 'rookie',
-          Math.min(.77, profile?.pace ?? .9), rules.weather, false, this.conditions?.wetness ?? 0, dt);
-        if (speed > 32) { input.throttle = 0; input.brake = Math.max(input.brake, .5); }
-        else if (speed > 27) input.throttle = Math.min(input.throttle, .28);
+        const point = getInterpolatedTrackPoint(track, (racer.splineS + .012) % 1);
+        const targetX = point.x + point.rx * (initial?.lateral ?? 0);
+        const targetZ = point.z + point.rz * (initial?.lateral ?? 0);
+        let yawError = Math.atan2(targetX - car.x, targetZ - car.z) - car.yaw;
+        while (yawError > Math.PI) yawError -= Math.PI * 2;
+        while (yawError < -Math.PI) yawError += Math.PI * 2;
+        input = { throttle: 0, brake: 0, steer: Math.max(-.62, Math.min(.62, yawError * 1.7)), handbrake: false };
+        input.throttle = speed > targetSpeed + 0.7 ? 0 : Math.min(.55, .22 + Math.max(0, targetSpeed - speed) * .07);
+        input.brake = Math.max(0, Math.min(.9, (speed - targetSpeed - 0.2) * .2));
       }
       car.pitLimiterActive = false;
       const result = stepCarPhysics(car, input, racer.carId, getCarById(racer.carId).stats, racer.compound,
@@ -1886,11 +1903,15 @@ export class RaceEngine {
         this.formationCrossings.set(racer.id, (this.formationCrossings.get(racer.id) ?? 0) + 1);
       }
       racer.splineS = current;
-      racer.totalProgress = Math.max(0, current + (this.formationCrossings.get(racer.id) ?? 0));
+      racer.totalProgress = initial.progress + (this.formationCrossings.get(racer.id) ?? 0) + current - initial.s;
       racer.drivingMode = car.modeBlend >= .5 ? 'rally' : 'formula';
     }
-    const passedFormation = rules.racers.every((racer) => racer.retirement ||
-      (this.formationCrossings.get(racer.id) ?? 0) >= 2);
+    const passedFormation = rules.racers.every((racer, index) => {
+      const initial = this.formationGrid[index];
+      return racer.retirement || Boolean(initial && formationLapComplete(
+        initial.s, racer.splineS, this.formationCrossings.get(racer.id) ?? 0
+      ));
+    });
     const maximumFormationMs = Math.max(45_000, track.totalLength / 17 * 1000 * 1.7);
     if (passedFormation || rules.raceElapsedMs >= maximumFormationMs) this.finishFormationLap();
   }
@@ -1958,6 +1979,17 @@ export class RaceEngine {
         const phys = this.physicsCars[i];
         const racer = rules.racers[i];
         if (!phys || !racer || racer.pitStatus === 'servicing' || racer.retirement) continue;
+        if (rules.rallyStage && (racer.stageStartOffsetMs ?? 0) > rules.raceElapsedMs) {
+          phys.vx = 0; phys.vz = 0; phys.speed = 0; phys.rpmRatio = .2;
+          continue;
+        }
+        if (rules.rallyStage && !racer.stageReleased) {
+          racer.stageReleased = true;
+          racer.currentLapStartMs = racer.stageStartOffsetMs ?? rules.raceElapsedMs;
+          if (racer.isPlayer && (racer.stageStartOffsetMs ?? 0) > 0) {
+            this.queueRadio('Engineer', 'Stage start. Hold the road order and drive to the finish on your clock.');
+          }
+        }
         if (this.isMobileHardware && allowMovement && !racer.isPlayer && sub > 0) continue;
         const carStepDt = this.isMobileHardware && allowMovement && !racer.isPlayer ? dt : simSubDt;
 
@@ -1970,6 +2002,17 @@ export class RaceEngine {
             const assistSteer = computePitSteerAssist(phys, track, this.pitRequested, racer.pitStatus);
             if (assistSteer !== null) {
               input.steer = Math.max(-1, Math.min(1, input.steer * 0.45 + assistSteer));
+            }
+          }
+          if (rules.rallyStage) {
+            const playerOrder = rules.racers.indexOf(racer);
+            const carAhead = playerOrder > 0 ? rules.racers[playerOrder - 1] : undefined;
+            if (carAhead && !carAhead.finished) {
+              const gapMeters = (carAhead.totalProgress - racer.totalProgress) * track.totalLength;
+              if (gapMeters < 12) {
+                input.throttle = Math.min(input.throttle, .16);
+                input.brake = Math.max(input.brake, Math.max(.22, Math.min(.92, (12 - gapMeters) * .12)));
+              }
             }
           }
           phys.pitLimiterActive = phys.inPitLane || (this.pitRequested && phys.inPitCorridor);
@@ -2005,7 +2048,8 @@ export class RaceEngine {
             rules.weather,
             needsPit,
             wetness,
-          carStepDt
+            carStepDt,
+            !rules.rallyStage
           );
           if (racer.teamId === 'player_team' && !racer.isPlayer && this.launchConfig?.strategy?.numberOneDriverRacerId === 'player') {
             const leader = rules.racers.find((driver) => driver.isPlayer);
@@ -2167,7 +2211,7 @@ export class RaceEngine {
     }
     if (events.lightsOutJustHappened) {
       const needsFormationLap = this.launchConfig.formationLap ??
-        ((this.launchConfig.mode === 'quick_race' || this.launchConfig.mode === 'championship') && !this.launchConfig.teamSession);
+        ((this.launchConfig.mode === 'quick_race' || this.launchConfig.mode === 'championship') && !this.launchConfig.teamSession && !rules.rallyStage);
       if (needsFormationLap) {
         this.formationLapActive = true;
         this.formationCrossings.clear();
@@ -2183,6 +2227,8 @@ export class RaceEngine {
       soundEngine.playStartLight(true);
       if (this.launchConfig.mode === 'free_run') {
         soundEngine.playCoachCallout('Free run active. Switch between Formula and Rally anytime.');
+      } else if (rules.rallyStage) {
+        this.queueRadio('Commentary', 'Special stage underway. Road order is set; each crew runs against the stage clock.');
       } else if (this.launchConfig.mode === 'quick_race' || this.launchConfig.mode === 'championship') {
         const start = getVenueRules(track.spec.id);
         this.queueRadio('Commentary', (start.start === 'marshal' ? 'The marshal waves us away. ' : 'The lights are out. ') + start.cue.replace(' · ', '. ') + '.');
@@ -2222,9 +2268,26 @@ export class RaceEngine {
       this.finishSessionEarly();
       return;
     }
+    if (player && this.launchConfig.teamSession === 'practice' && this.launchConfig.strategy?.powerStage !== undefined &&
+      player.completedLaps >= this.rules.totalLaps) {
+      this.finishSessionEarly();
+      return;
+    }
 
     // Evaluate Mode Assist, Upcoming Surface Cue & Audio Coach Instructions for Player
     if (playerPhys && allowMovement) {
+      if (player && getCarById(player.carId).cockpit.defaultWheelType === 'rally') {
+        const note = track.spec.briefingZones?.map((zone) => ({
+          zone,
+          distance: computeTrackForwardDelta(zone.fractionS, player.splineS),
+        })).filter(({ distance }) => distance > .002 && distance < .04)
+          .sort((a, b) => a.distance - b.distance)[0];
+        const noteKey = note ? player.completedLaps + ':' + note.zone.label : null;
+        if (note && noteKey !== this.lastCoDriverZone) {
+          this.lastCoDriverZone = noteKey;
+          this.queueRadio('Teammate', 'Co-driver notes · ' + note.zone.label + '. ' + note.zone.tip);
+        }
+      }
       const effModeAssist = this.launchConfig.modeAssist ?? this.settings.assists.modeAssist;
       const prevAutoTarget = playerPhys.targetDrivingMode;
       const prevUpcoming = this.lastUpcomingCue;
@@ -2966,6 +3029,10 @@ export class RaceEngine {
       retirement: player.retirement,
       virtualSafetyCarSeconds: this.rules.raceElapsedMs < this.virtualSafetyCarUntilMs
         ? Math.ceil((this.virtualSafetyCarUntilMs - this.rules.raceElapsedMs) / 1000) : 0,
+      rallyStage: this.rules.rallyStage,
+      powerStage: Boolean(this.rules.rallyPowerStage),
+      stageStartDelaySeconds: this.rules.rallyStage && !player.stageReleased
+        ? Math.max(0, Math.ceil(((player.stageStartOffsetMs ?? 0) - this.rules.raceElapsedMs) / 1000)) : undefined,
       wake: this.playerWake,
       liveStrategy,
       stewardReviews: this.stewardReviews,

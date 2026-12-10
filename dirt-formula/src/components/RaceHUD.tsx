@@ -3,12 +3,14 @@ import {
   AlertTriangle,
   Camera,
   CloudRain,
+  CloudSnow,
   Compass,
   Flag,
   Pause,
   RotateCcw,
   Sun,
   Volume2,
+  Wind,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -252,6 +254,13 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     dmg > 0.45 ? 'text-rose-400' : dmg > 0.16 ? 'text-amber-400' : 'text-emerald-400';
 
   const isRallyMode = hud.drivingMode === 'rally';
+  const weatherMeta = hud.weather === 'rain'
+    ? { label: 'RAIN', icon: <CloudRain className="w-2.5 h-2.5" />, style: 'bg-sky-500/20 text-sky-300' }
+    : hud.weather === 'snow'
+      ? { label: 'SNOW', icon: <CloudSnow className="w-2.5 h-2.5" />, style: 'bg-cyan-100/15 text-cyan-100' }
+      : hud.weather === 'dust'
+        ? { label: 'DUST', icon: <Wind className="w-2.5 h-2.5" />, style: 'bg-orange-400/15 text-orange-200' }
+        : { label: hud.trackWetness > 0.05 ? 'DRYING' : 'DRY', icon: <Sun className="w-2.5 h-2.5" />, style: 'bg-amber-500/15 text-amber-300' };
   const isInCarView = cameraMode === 'cockpit' || cameraMode === 'driver';
   const compactInCarActive = Boolean(settings.inCar.compactHud && isInCarView);
 
@@ -317,17 +326,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 <span>
                   {hud.practiceTelemetry?.active
                     ? 'SECTOR RUN'
+                    : hud.rallyStage ? hud.powerStage ? 'POWER STAGE' : 'SPECIAL STAGE'
                     : mode === 'time_trial' || mode === 'free_run'
                       ? teamSession === 'qualifying' ? 'QUALIFYING' : teamSession === 'practice' ? 'PRACTICE' : 'LAP TIME'
                       : `LAP ${hud.lap}/${hud.totalLaps}`}
                 </span>
                 <span
-                  className={`inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8px] font-bold ${
-                    hud.weather === 'rain' ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/15 text-amber-300'
-                  }`}
+                  className={`inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[8px] font-bold ${weatherMeta.style}`}
                 >
-                  {hud.weather === 'rain' ? <CloudRain className="w-2.5 h-2.5" /> : <Sun className="w-2.5 h-2.5" />}
-                  {hud.weather === 'rain' ? 'RAIN' : hud.trackWetness > 0.05 ? 'DRYING' : 'DRY'}
+                  {weatherMeta.icon}{weatherMeta.label}
                 </span>
               </div>
               <div className="font-mono-num text-base md:text-xl font-bold text-white leading-tight">
@@ -354,7 +361,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             <span>{hud.lightLabel}</span>
             {hud.trackWetness > 0.05 && <span>{Math.round(hud.trackWetness * 100)}% wet</span>}
             {hud.weatherForecast && (
-              <span>{hud.weatherForecast.weather === 'rain' ? 'Rain' : 'Clearing'} in {hud.weatherForecast.seconds}s</span>
+              <span>{hud.weatherForecast.weather === 'rain' ? 'Rain' : hud.weatherForecast.weather === 'snow' ? 'Snow' : hud.weatherForecast.weather === 'dust' ? 'Dust' : 'Clearing'} in {hud.weatherForecast.seconds}s</span>
             )}
           </div>
 
@@ -490,7 +497,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
       <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
-        {hud.phase === 'formation' && <div role="status" className="formation-lap-banner"><span className="formation-lights"><i /><i /><i /><i /><i /></span><strong>Formation lap</strong><span>Stay in line · warm the tyres · return to your grid place</span></div>}
+        {hud.phase === 'formation' && <div role="status" className="formation-lap-banner"><span className="formation-lights"><i /><i /><i /><i /><i /></span><strong>Formation lap · 1 lap</strong><span>Hold your position · no passing · warm tyres · stop in your grid box</span></div>}
+        {hud.phase === 'racing' && (hud.stageStartDelaySeconds ?? 0) > 0 && <div role="status" className="rally-stage-start-banner"><strong>ROAD ORDER</strong><span>Your stage start in {hud.stageStartDelaySeconds}s · hold position</span></div>}
         {Boolean(hud.virtualSafetyCarSeconds) && hud.phase === 'racing' && <div role="status" className="virtual-safety-car-banner"><ShieldAlert size={15} /> VIRTUAL SAFETY CAR · SLOW DOWN · {hud.virtualSafetyCarSeconds}s</div>}
         {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">Stewards · Slow down near the incident</div>}
         {hud.phase === 'countdown' && hud.countdownLights >= 0 && (

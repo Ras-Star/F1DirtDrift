@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { BoxGeometry, Object3D, PlaneGeometry, Vector3 } from 'three';
 import { groundInstance, makeRenderedGround } from './terrainGrounding';
 
@@ -21,4 +22,13 @@ test('The grounding sampler agrees with the actual two triangles; a rotated inst
   const points = Array.from({ length: rock.attributes.position.count }, (_, index) =>
     new Vector3().fromBufferAttribute(rock.attributes.position, index).applyMatrix4(instance.matrixWorld).y);
   assert.ok(Math.abs(Math.min(...points) - (y - .25)) < 1e-8);
+});
+
+test('Optional Kenney nature props are valid compact glTF binary assets', () => {
+  for (const name of ['kenney-tree-oak', 'kenney-tree-pine', 'kenney-tree-palm', 'kenney-rock-large']) {
+    const bytes = readFileSync(new URL('../../public/models/' + name + '.glb', import.meta.url));
+    assert.equal(bytes.subarray(0, 4).toString('ascii'), 'glTF', name + ' has a GLB header');
+    assert.equal(bytes.readUInt32LE(4), 2, name + ' uses glTF 2');
+    assert.equal(bytes.readUInt32LE(8), bytes.length, name + ' declares its exact payload size');
+  }
 });

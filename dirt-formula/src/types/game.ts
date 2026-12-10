@@ -113,7 +113,7 @@ export interface UpgradeSpec {
   id: string;
   name: string;
   category: UpgradeCategory;
-  tier: 1 | 2;
+  tier: 1 | 2 | 3;
   description: string;
   tradeoffNote: string;
   price: number;
@@ -341,6 +341,8 @@ export interface RacerRaceState {
   numberOneDriver?: boolean;
   pitServiceMultiplier?: number;
   raceNumber?: string;
+  stageStartOffsetMs?: number;
+  stageReleased?: boolean;
   pitBayP?: number;
   id: string;
   name: string;
@@ -414,6 +416,9 @@ export interface LiveStanding {
 export interface RaceHudSnapshot {
   retirement?: string;
   virtualSafetyCarSeconds?: number;
+  rallyStage?: boolean;
+  powerStage?: boolean;
+  stageStartDelaySeconds?: number;
   spectator?: { driverName: string; lap: number; totalLaps: number };
   driverName: string;
   wake?: number;
@@ -540,6 +545,8 @@ export interface ClassificationRow {
 export interface RaceResultSummary {
   raceId: string;
   mode: RaceMode;
+  rallyStage?: boolean;
+  powerStage?: boolean;
   trackId: string;
   trackName: string;
   carId: string;
@@ -616,6 +623,7 @@ export interface PitStrategyStop {
 export type StrategyProfile = 'adaptive' | 'attack' | 'conserve' | 'weather';
 export type TeamGoal = 'clean' | 'points' | 'team';
 export type PitCrewPlan = 'balanced' | 'fast' | 'careful';
+export interface RallyStageTime { rawTimeMs: number | null; penaltySeconds: number; finished: boolean; }
 export type DriverReview = 'balance' | 'tyres' | 'traffic';
 
 export interface TeamDebrief {
@@ -685,12 +693,16 @@ export interface StewardReview {
 }
 
 export interface TeamWeekend {
+  rallyStageIndex?: number;
+  rallyStageTrackIds?: [string, string, string];
+  rallyStageTimesByRacer?: Record<string, RallyStageTime[]>;
   reserveBestMs?: number | null;
   meeting?: { driverChoice: StrategyProfile; agreed: StrategyProfile };
   profile?: StrategyProfile;
   goal?: TeamGoal;
   numberOneDriverRacerId?: string;
   pitCrewPlan?: PitCrewPlan;
+  powerStage?: boolean;
   liveryId?: string;
   roundIndex: number;
   mediaFocus?: MediaFocus;

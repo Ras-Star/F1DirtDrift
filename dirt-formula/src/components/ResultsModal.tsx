@@ -73,10 +73,12 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <div className="text-xs font-semibold uppercase tracking-widest text-amber-400">
-              {openSession ? 'Session Results' : 'Official Classification'} · {summary.trackName}
+              {openSession ? 'Session Results' : summary.rallyStage ? summary.powerStage ? 'Rally Weekend Classification' : 'Stage Classification' : 'Official Classification'} · {summary.trackName}
             </div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-white mt-1">
-              {summary.mode === 'time_trial'
+              {summary.rallyStage
+                ? summary.powerStage ? 'Rally weekend complete' : 'Stage time · P' + summary.playerPosition
+                : summary.mode === 'time_trial'
                 ? 'Time Trial Complete'
                 : summary.mode === 'free_run'
                   ? 'Free Run Session Complete'
@@ -213,12 +215,12 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 <th className="py-2 pr-3">Pos</th>
                 <th className="py-2 pr-3">Driver</th>
                 <th className="py-2 pr-3">Chassis</th>
-                <th className="py-2 pr-3">Raw</th>
+                <th className="py-2 pr-3">{summary.rallyStage ? summary.powerStage ? 'Rally time' : 'Stage time' : 'Raw'}</th>
                 <th className="py-2 pr-3">Pen</th>
                 <th className="py-2 pr-3">Classified</th>
-                <th className="py-2 pr-3">Laps</th>
-                <th className="py-2 pr-3">Best lap</th>
-                <th className="py-2 pr-3">Pits</th>
+                <th className="py-2 pr-3" hidden={summary.rallyStage}>Laps</th>
+                <th className="py-2 pr-3" hidden={summary.rallyStage}>Best lap</th>
+                <th className="py-2 pr-3" hidden={summary.rallyStage}>Pits</th>
                 {isChampActive && <th className="py-2">Pts</th>}
               </tr>
             </thead>
@@ -241,9 +243,9 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                     {row.retirement ? <abbr title={row.retirement}>DNF</abbr> : !row.finished || row.classified === false ? <abbr title="Not classified">NC</abbr>
                       : (row.lapsCompleted ?? winningLaps) < winningLaps ? '+' + (winningLaps - row.lapsCompleted!) + 'L' : fmt(row.classifiedTimeMs)}
                   </td>
-                  <td className="py-2 pr-3 font-mono-num">{row.lapsCompleted ?? '—'}</td>
-                  <td className={row.racerId === fastest?.racerId ? 'py-2 pr-3 font-mono-num text-violet-300' : 'py-2 pr-3 font-mono-num'}>{fmt(row.bestLapMs)}</td>
-                  <td className="py-2 pr-3 font-mono-num">{row.pitStops}</td>
+                  <td className="py-2 pr-3 font-mono-num" hidden={summary.rallyStage}>{row.lapsCompleted ?? '—'}</td>
+                  <td className={row.racerId === fastest?.racerId ? 'py-2 pr-3 font-mono-num text-violet-300' : 'py-2 pr-3 font-mono-num'} hidden={summary.rallyStage}>{fmt(row.bestLapMs)}</td>
+                  <td className="py-2 pr-3 font-mono-num" hidden={summary.rallyStage}>{row.pitStops}</td>
                   {isChampActive && (
                     <td className="py-2 font-mono-num text-emerald-400">+{row.points}</td>
                   )}
@@ -278,9 +280,9 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </div>
         )}
 
-        {isChampActive && constructors.length > 0 && (
+        {isChampActive && championship && constructors.length > 0 && (
           <section className="mt-4 rounded-lg border border-slate-700 bg-slate-900 p-4">
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-amber-300">Constructors’ standings</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-amber-300">{championship.format === 'club' ? 'Rally team standings' : 'Constructors’ standings'}</h3>
             <ol className="grid gap-2 sm:grid-cols-2">
               {constructors.map((team, index) => (
                 <li key={team.id} className={team.isPlayer ? 'flex justify-between rounded bg-amber-400/15 px-3 py-2 text-sm' : 'flex justify-between rounded bg-slate-950 px-3 py-2 text-sm'}>
@@ -288,7 +290,9 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                 </li>
               ))}
             </ol>
-            {!hasMoreRounds && <p className="mt-3 text-sm text-amber-200">{championship?.standings[0]?.name} wins the drivers’ title · {constructors[0].name} wins the constructors’ title</p>}
+            {!hasMoreRounds && <p className="mt-3 text-sm text-amber-200">{championship.format === 'club'
+              ? championship.standings[0]?.name + ' wins the Rally Stage Cup · ' + constructors[0].name + ' wins the teams’ award'
+              : championship.standings[0]?.name + ' wins the drivers’ title · ' + constructors[0].name + ' wins the constructors’ title'}</p>}
           </section>
         )}
 

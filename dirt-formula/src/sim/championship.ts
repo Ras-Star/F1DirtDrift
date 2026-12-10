@@ -26,6 +26,8 @@ export const CHAMPIONSHIP_PARTNERS = [
   { id: 'ai_10', name: 'Z. Dlamini', pace: 0.895 },
 ];
 const TEAMMATE = { id: 'ai_teammate', name: 'A. Njoroge', pace: 0.942 };
+const RALLY_CUP_CARS = ['rift_scout', 'storm_raid', 'ember_sprint', 'icefall_enduro', 'terra_raid'];
+const RALLY_CUP_LIVERIES = ['rift_works', 'storm_works', 'ember_works', 'icefall_works', 'canyon_rally', 'pearl_dune', 'emerald_victoria', 'stealth_ochre', 'cobalt_factory', 'crimson_rift'];
 export const CHAMPIONSHIP_AI = [...AI_RIVAL_PROFILES, ...CHAMPIONSHIP_PARTNERS, TEAMMATE];
 
 export function createChampionshipGrid(
@@ -35,11 +37,13 @@ export function createChampionshipGrid(
 ): ChampionshipStanding[] {
   const world = format === 'world';
   const rivals = AI_RIVAL_PROFILES.flatMap((driver, index) => {
-    const liveryId = driver.liveryId === contract?.teamId ? 'savanna_gold' : driver.liveryId;
+    const liveryId = world
+      ? driver.liveryId === contract?.teamId ? 'savanna_gold' : driver.liveryId
+      : RALLY_CUP_LIVERIES.filter((id) => id !== player.liveryId)[index];
     const entry: ChampionshipStanding = {
-      racerId: driver.id, name: driver.liveryId === contract?.teamId ? 'A. Njoroge' : driver.name, carId: driver.carId, liveryId,
-      raceNumber: world ? String(11 + index * 10) : undefined,
-      teamId: world ? liveryId : undefined, isPlayer: false, points: 0, wins: 0,
+      racerId: driver.id, name: driver.liveryId === contract?.teamId ? 'A. Njoroge' : driver.name, carId: world ? driver.carId : RALLY_CUP_CARS[index], liveryId,
+      raceNumber: world ? String(11 + index * 10) : String(index + 2),
+      teamId: liveryId, isPlayer: false, points: 0, wins: 0,
     };
     const partner = CHAMPIONSHIP_PARTNERS[index];
     return world ? [entry, { ...entry, racerId: partner.id, name: driver.liveryId === contract?.teamId ? 'T. Otieno' : partner.name, raceNumber: String(12 + index * 10) }] : [entry];
@@ -51,7 +55,7 @@ export function createChampionshipGrid(
     });
   }
   return [...rivals, {
-    ...player, racerId: 'player', isPlayer: true, raceNumber: world ? '71' : undefined, teamId: world ? 'player_team' : undefined, points: 0, wins: 0,
+    ...player, racerId: 'player', isPlayer: true, raceNumber: world ? '71' : '1', teamId: 'player_team', points: 0, wins: 0,
   }];
 }
 
@@ -98,6 +102,7 @@ export function getConstructorStandings(standings: ChampionshipStanding[]) {
       id, name: id === 'player_team' ? getLiveryById(driver.liveryId).team : getLiveryById(id).team,
       points: 0, wins: 0, finishes: [], isPlayer: id === 'player_team',
     };
+    team.isPlayer ||= driver.isPlayer;
     team.points += driver.points;
     team.wins += driver.wins;
     driver.finishes?.forEach((count, index) => { team.finishes[index] = (team.finishes[index] ?? 0) + (count ?? 0); });

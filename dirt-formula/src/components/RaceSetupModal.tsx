@@ -6,7 +6,7 @@ import { contractOffers } from '../sim/careerContracts';
 import { unlockedBonusTracks } from '../data/trackRewards';
 import { getTrackById, TRACKS } from '../data/tracks';
 import { activeSeasons, WORLD_RACE_DISTANCE_KM, WORLD_RACE_LAPS, isCarCommitted, worldRaceLaps } from '../sim/championship';
-import { SEASON_YEARS, seasonCalendar, TEAM_STRATEGIES } from '../sim/weekend';
+import { RALLY_ROUNDS_PER_SEASON, SEASON_YEARS, rallySeasonCalendar, seasonCalendar, TEAM_STRATEGIES } from '../sim/weekend';
 import { getVenueRules } from '../data/venueRules';
 import { isTouchPrimaryDevice } from '../pwa/usePWA';
 import { applyChassisSetup } from '../sim/carSetup';
@@ -128,15 +128,21 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   const [tutorialLesson, setTutorialLesson] = useState<TutorialLesson>('first_drive');
 
   const contracted = mode === 'championship' && entryKind === 'contract';
+  const rallySeries = mode === 'championship' && !contracted && championshipFormat === 'club';
+  const worldSeries = mode === 'championship' && (contracted || championshipFormat === 'world');
+  const rallyLoan = rallySeries && carId === 'terra_raid' && !save.ownedCarIds.includes('terra_raid');
   const hasContract = activeSeasons(save).some((season) => season.contract);
   const offers = contractOffers(save, seasonYear);
   const offer = contracted ? offers.find(({ id }) => id === offerId) : undefined;
-  const validEntry = contracted ? Boolean(offer && !hasContract) : canEnter(carId);
+  const correctSeriesCar = !worldSeries && !rallySeries ||
+    getCarById(carId).cockpit.defaultWheelType === (rallySeries ? 'rally' : 'formula');
+  const validEntry = contracted ? Boolean(offer && !hasContract) :
+    (rallyLoan ? !isCarCommitted(save, carId) : canEnter(carId)) && correctSeriesCar;
   const bonusTrackIds = mode === 'championship' && !contracted && includeBonus ? bonusTracks.map(({ id }) => id) : undefined;
-  const calendar = [...seasonCalendar(seasonYear), ...(bonusTrackIds ?? []).map((trackId) => ({ trackId, date: '' }))];
+  const calendar = [...(championshipFormat === 'club' ? rallySeasonCalendar(seasonYear) : seasonCalendar(seasonYear)), ...(bonusTrackIds ?? []).map((trackId) => ({ trackId, date: '' }))];
   const activeTrackId = mode === 'championship' ? calendar[0].trackId : mode === 'tutorial' ? TRACKS[0].id : trackId;
   const selectedTrack = getTrackById(activeTrackId);
-  const worldSeason = mode === 'championship' && (contracted || championshipFormat === 'world');
+  const worldSeason = worldSeries;
   const seasonLengths = useMemo(() => mode === 'championship'
     ? new Map(entryTracks.map((track) => [track.id, compileTrack(track).totalLength])) : new Map<string, number>(), [entryTracks, mode]);
   const worldLaps = worldSeason ? worldRaceLaps(seasonLengths.get(activeTrackId)!, championshipDistance) : null;
@@ -199,7 +205,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
 
   const modeTitle =
     mode === 'championship'
-      ? `Championship (${TRACKS.length} Rounds)`
+      ? (contracted || championshipFormat === 'world' ? 'Grand Prix Championship · 24 rounds' : `Rally Stage Cup · ${RALLY_ROUNDS_PER_SEASON} rounds`)
       : mode === 'time_trial'
         ? 'Time Trial & Ghost Attack'
         : mode === 'free_run'
@@ -218,7 +224,8 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
       difficulty,
       weather,
       light: mode === 'tutorial' ? 'day' : light,
-      laps: worldLaps ?? (mode === 'time_trial' || mode === 'free_run' ? 99 : mode === 'tutorial' ? 2 : laps),
+      laps: mode === 'championship' && !contracted && championshipFormat === 'club' ? 1
+        : worldLaps ?? (mode === 'time_trial' || mode === 'free_run' ? 99 : mode === 'tutorial' ? 2 : laps),
       championshipDistance: worldSeason ? championshipDistance : undefined,
       seasonYear: mode === 'championship' ? seasonYear : undefined,
       chassisSetup,
@@ -464,12 +471,20 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   {!contracted && <div className="my-3 grid grid-cols-2 gap-2" aria-label="Championship format">
                     {(['world', 'club'] as const).map((format) => (
                       <button type="button" key={format} aria-pressed={championshipFormat === format}
-                        onClick={() => setChampionshipFormat(format)}
+                        onClick={() => {
+                          setChampionshipFormat(format);
+                          if (format === 'club') {
+                            const ownedRallyCar = CARS.find((car) => car.cockpit.defaultWheelType === 'rally' && save.ownedCarIds.includes(car.id) && !isCarCommitted(save, car.id));
+                            setCarId(ownedRallyCar?.id ?? 'terra_raid');
+                          } else if (getCarById(carId).cockpit.defaultWheelType === 'rally') {
+                            setCarId(CARS.find((car) => car.cockpit.defaultWheelType === 'formula' && canEnter(car.id))?.id ?? 'vanguard');
+                          }
+                        }}
                         className={championshipFormat === format
                           ? 'rounded border border-amber-400 bg-amber-400/15 p-2 text-left text-amber-200'
                           : 'rounded border border-slate-600 p-2 text-left text-slate-300'}>
-                        <span className="block font-bold">{format === 'world' ? 'World Championship' : 'Club Championship'}</span>
-                        <span className="text-xs">{format === 'world' ? '12 cars · 6 teams · Constructors’ title' : 'Classic 6-car grid · Drivers’ title'}</span>
+                        <span className="block font-bold">{format === 'world' ? 'Grand Prix Championship' : 'Rally Stage Cup'}</span>
+                        <span className="text-xs">{format === 'world' ? '12 drivers · six teams · constructors title · one-lap formation' : '14 rallies · three timed stages per event · road order · Power Stage'}</span>
                       </button>
                     ))}
                   </div>}
@@ -605,7 +620,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                     Race Distance
                   </div>
-                  {worldSeason ? (
+                  {mode === 'championship' && championshipFormat === 'club' && !contracted
+                    ? <p className="rounded border border-orange-400/40 bg-orange-400/10 p-2 text-xs text-orange-100">Three timed special stages on distinct routes · recce before SS1 · service park between stages.</p>
+                    : worldSeason ? (
                     <>
                       <div className="grid grid-cols-3 gap-2">
                         {([['sprint', 'Sprint'], ['short', 'Short'], ['standard', 'Standard'], ['long', 'Long'],
@@ -752,14 +769,17 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                 </button>
               </div>
               <div className="space-y-2">
-                {(contracted ? offer ? [getCarById(offer.carId)] : [] : CARS).map((c) => {
-                  const owned = Boolean(offer) || save.ownedCarIds.includes(c.id);
+                {(contracted ? offer ? [getCarById(offer.carId)] : [] : rallySeries
+                  ? CARS.filter((car) => car.cockpit.defaultWheelType === 'rally')
+                  : worldSeries ? CARS.filter((car) => car.cockpit.defaultWheelType === 'formula') : CARS).map((c) => {
+                  const loan = rallySeries && c.id === 'terra_raid' && !save.ownedCarIds.includes(c.id);
+                  const owned = Boolean(offer) || save.ownedCarIds.includes(c.id) || loan;
                   const reserved = !contracted && competing && isCarCommitted(save, c.id);
                   return (
                     <button
                       key={c.id}
                       type="button"
-                      disabled={contracted ? !offer : !canEnter(c.id)}
+                      disabled={contracted ? !offer : loan ? reserved : !canEnter(c.id)}
                       onClick={() => setCarId(c.id)}
                       className={`w-full flex items-center justify-between p-3.5 rounded border text-left transition-colors ${
                         !owned || reserved
@@ -772,11 +792,12 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                       <div>
                         <div className="font-display font-bold uppercase text-sm">{c.name}</div>
                         <div className="text-xs text-slate-400">{c.specialty}</div>
+                        {loan && <div className="mt-1 text-[10px] font-bold uppercase tracking-wide text-emerald-300">Free cup loan · returned when the season ends</div>}
                       </div>
                       {(!owned || reserved) && (
                         <span className="flex items-center gap-1 text-[11px] text-slate-500">
                           <Lock className="w-3.5 h-3.5" />
-                          {reserved ? 'In championship' : c.price + ' CR'}
+                          {reserved ? 'In championship' : loan ? 'Free series loan' : c.price + ' CR'}
                         </span>
                       )}
                     </button>
@@ -817,7 +838,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   Starting Tyre Compound
                 </div>
                 <div className="space-y-2">
-                  {(['hybrid_medium', 'gravel_knobby', 'wet_tread'] as TyreCompound[]).map((c) => {
+                  {(['hybrid_medium', 'gravel_knobby', 'wet_tread', 'snow_studded'] as TyreCompound[]).map((c) => {
                     const spec = COMPOUND_SPECS[c];
                     return (
                       <button

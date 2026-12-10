@@ -233,6 +233,11 @@ export const LIVERIES: LiverySpec[] = [
     number: '41',
     price: 900,
   },
+  { id: 'tundra_aurora', name: 'Tundra Aurora', team: 'Northlight Motorsport', primary: '#4cc9e8', secondary: '#10253c', accent: '#d8ff8a', number: '27', price: 1050 },
+  { id: 'terra_rust', name: 'Terra Rust', team: 'Redline Works', primary: '#b8442e', secondary: '#272226', accent: '#f1bd62', number: '58', price: 1050 },
+  { id: 'night_spectrum', name: 'Night Spectrum', team: 'Spectrum Racing', primary: '#252c42', secondary: '#11131b', accent: '#34f5c5', number: '09', price: 1250 },
+  { id: 'heritage_blue', name: 'Heritage Blue', team: 'Bluecrest Competition', primary: '#1856a4', secondary: '#e4e1d5', accent: '#f0b74e', number: '36', price: 1250 },
+  { id: 'canyon_rally', name: 'Canyon Rally', team: 'Summit Rally Works', primary: '#cd6834', secondary: '#253021', accent: '#f2df9c', number: '84', price: 1150 },
 ];
 
 export const UPGRADES: UpgradeSpec[] = [
@@ -315,6 +320,30 @@ export const UPGRADES: UpgradeSpec[] = [
     tradeoffNote: '+Top Speed, +Acceleration · -Drift Control',
     price: 1800,
     deltas: { acceleration: 3.8, topSpeed: 4.8, brakingPower: 1.5, driftControl: -0.04 },
+  },
+  {
+    id: 'tyre_studded_3', name: 'Winter Stud & Ice Compound', category: 'tyres', tier: 3,
+    description: 'Studded shoulders bite into ice and hard snow, with extra rolling resistance on tarmac.',
+    tradeoffNote: '+Loose Grip, +Drift Control · -Asphalt Grip, -Top Speed', price: 2100,
+    deltas: { looseGrip: 0.15, driftControl: 0.08, asphaltGrip: -0.06, topSpeed: -1.2 },
+  },
+  {
+    id: 'susp_rebound_3', name: 'Progressive Rebound Dampers', category: 'suspension', tier: 3,
+    description: 'Controls long jumps and repeated crests; the softer return costs some sharp tarmac response.',
+    tradeoffNote: '+Suspension Travel, +Loose Grip · -Asphalt Grip, -Braking', price: 1950,
+    deltas: { suspensionTravel: 0.24, looseGrip: 0.07, asphaltGrip: -0.04, brakingPower: -1.4 },
+  },
+  {
+    id: 'aero_gravel_guard', name: 'Gravel-Spec Floor Guards', category: 'aero', tier: 3,
+    description: 'A sealed, reinforced floor steadies the car over rough ground but adds drag on long straights.',
+    tradeoffNote: '+Loose Grip, +Downforce · -Top Speed', price: 2200,
+    deltas: { looseGrip: 0.1, aeroDownforce: 0.12, topSpeed: -2.1 },
+  },
+  {
+    id: 'power_stage_map', name: 'Stage Attack Engine Map', category: 'powertrain', tier: 3,
+    description: 'A short-burst response map sharpens stage launches and hairpin exits at the cost of top speed.',
+    tradeoffNote: '+Acceleration, +Braking · -Top Speed', price: 2050,
+    deltas: { acceleration: 4.1, brakingPower: 1.2, topSpeed: -2.4 },
   },
 ];
 
