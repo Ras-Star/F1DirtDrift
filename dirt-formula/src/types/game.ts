@@ -430,6 +430,8 @@ export interface RaceHudSnapshot {
   startCue?: string;
   sessionRemainingMs?: number;
   radio?: RaceRadioMessage;
+  raceControlRadio?: RaceRadioMessage;
+  formationProgress?: number;
   localYellow?: boolean;
   position: number;
   totalCars: number;

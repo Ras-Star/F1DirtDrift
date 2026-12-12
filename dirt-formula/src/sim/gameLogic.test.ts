@@ -512,15 +512,24 @@ test('Full throttle can reach useful top speed in both Formula and Rally maps', 
     const car = createInitialCarPhysics(mode, true, point.x, point.y, point.z, point.yaw);
     car.targetDrivingMode = mode;
     car.modeBlend = mode === 'rally' ? 1 : 0;
+    const upshifts: number[] = [];
+    let peak = 0;
     for (let tick = 0; tick < 900; tick++) {
       const proj = projectOntoTrack(track, car.x, car.z, car.lastProj?.sampleIndex);
       const target = getInterpolatedTrackPoint(track, (proj.s + 34 / track.totalLength) % 1);
       let yawError = Math.atan2(target.x - car.x, target.z - car.z) - car.yaw;
       yawError = Math.atan2(Math.sin(yawError), Math.cos(yawError));
+      const gearBefore = car.gear;
       stepCarPhysics(car, { throttle: 1, brake: 0, steer: Math.max(-.45, Math.min(.45, yawError * 1.5)), handbrake: false },
         carId, stats, 'hybrid_medium', 0, { ...ZERO_DAMAGE }, 'clear', DEFAULT_SETTINGS.assists, track, 1 / 60, 80, true, tick / 60);
+      if (car.gear > gearBefore) {
+        assert.equal(car.gear - gearBefore, 1, 'Automatic gearbox cannot skip gears on upshift');
+        if (gearBefore >= 1) upshifts.push(car.gear);
+      }
+      peak = Math.max(peak, car.speed);
     }
-    return Math.abs(car.speed);
+    assert.deepEqual([...new Set(upshifts)], [2, 3, 4, 5, 6]);
+    return peak;
   };
   assert.ok(speeds('formula') > stats.topSpeed * .85, 'Formula mode should reach the high-speed part of its gear range');
   assert.ok(speeds('rally') > stats.topSpeed * .8, 'Rally mapping should not bog down on a straight');
@@ -528,6 +537,7 @@ test('Full throttle can reach useful top speed in both Formula and Rally maps', 
   const manualPoint = getInterpolatedTrackPoint(track, 0.03);
   const manual = createInitialCarPhysics('manual-speed-test', true, manualPoint.x, manualPoint.y, manualPoint.z, manualPoint.yaw);
   manual.transmission = 'manual';
+  let manualPeak = 0;
   for (let tick = 0; tick < 900; tick++) {
     const projection = projectOntoTrack(track, manual.x, manual.z, manual.lastProj?.sampleIndex);
     const target = getInterpolatedTrackPoint(track, (projection.s + 34 / track.totalLength) % 1);
@@ -537,9 +547,10 @@ test('Full throttle can reach useful top speed in both Formula and Rally maps', 
     if (manual.manualGear < 6 && manual.speed >= nextGearSpeed * .94) shiftCarGear(manual, 1);
     stepCarPhysics(manual, { throttle: 1, brake: 0, steer: Math.max(-.45, Math.min(.45, yawError * 1.5)), handbrake: false },
       carId, stats, 'hybrid_medium', 0, { ...ZERO_DAMAGE }, 'clear', DEFAULT_SETTINGS.assists, track, 1 / 60, 80, true, tick / 60);
+    manualPeak = Math.max(manualPeak, manual.speed);
   }
   assert.equal(manual.manualGear, 6, 'Sequential transmission should progress to top gear under full throttle');
-  assert.ok(Math.abs(manual.speed) > stats.topSpeed * .8, 'Manual gearing should retain enough pull to reach high speed');
+  assert.ok(manualPeak > stats.topSpeed * .8, 'Manual gearing should retain enough pull to reach high speed');
 });
 
 test('Mode assists (manual/suggested/automatic), AI mode strategies, Hybrid Practice runs, and Race Weekend save migration work consistently', () => {

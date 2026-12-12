@@ -18,7 +18,7 @@ import { RaceSetupModal } from './components/RaceSetupModal';
 import { ResultsModal } from './components/ResultsModal';
 import { RotateDeviceGuard } from './components/RotateDeviceGuard';
 import { SettingsTutorialModal } from './components/SettingsTutorialModal';
-import { exitLandscapeFullscreen, isFullscreenActive, isTouchPrimaryDevice, requestLandscapeFullscreen, useFullscreenActive, useIsPortrait } from './pwa/usePWA';
+import { canRequestFullscreen, exitLandscapeFullscreen, isFullscreenActive, isInstalledDisplay, isTouchPrimaryDevice, requestLandscapeFullscreen, useFullscreenActive, useIsPortrait } from './pwa/usePWA';
 import { useTiltControls } from './pwa/useTiltControls';
 import {
   applyRaceRewardToSave,
@@ -121,19 +121,28 @@ export default function App() {
 
   const isPortrait = useIsPortrait();
   const fullscreenActive = useFullscreenActive();
+  const mobileDevice = isTouchPrimaryDevice();
+  const installedDisplay = isInstalledDisplay();
+  const needsFullscreen = screen === 'race' && !webglError && mobileDevice &&
+    !installedDisplay && !fullscreenActive && canRequestFullscreen();
+  const displayBlocked = isPortrait || needsFullscreen;
+  const displayBlockedRef = useRef(displayBlocked);
+  displayBlockedRef.current = displayBlocked;
   const [fullscreenNotice, setFullscreenNotice] = useState('');
   const fullscreenPending = useRef(false);
-  const enableFullscreen = useCallback(async () => {
+  const changeFullscreen = useCallback(async (enterOnly = false) => {
     if (fullscreenPending.current) return;
     fullscreenPending.current = true;
     try {
       setFullscreenNotice('');
-      if (isFullscreenActive()) {
+      if (isFullscreenActive() && !enterOnly) {
         await exitLandscapeFullscreen();
         return;
       }
       const status = await requestLandscapeFullscreen();
-      if (status === 'installed') setFullscreenNotice('The device is keeping the installed app viewport.');
+      if (status === 'fullscreen' && window.matchMedia('(orientation: portrait)').matches) {
+        setFullscreenNotice('Fullscreen is on. Rotate your device to landscape.');
+      }
       if (status === 'unavailable') setFullscreenNotice('Fullscreen isn’t available here. Install the game or add it to your Home Screen to remove browser controls.');
     } catch {
       setFullscreenNotice('The browser did not switch fullscreen modes.');
@@ -141,6 +150,8 @@ export default function App() {
       fullscreenPending.current = false;
     }
   }, []);
+  const enableFullscreen = useCallback(() => void changeFullscreen(), [changeFullscreen]);
+  const enterLandscape = useCallback(() => void changeFullscreen(true), [changeFullscreen]);
   const saveRef = useRef(save);
   saveRef.current = save;
 
@@ -249,12 +260,12 @@ export default function App() {
       unlockAudioOnce();
     };
     window.addEventListener('pointerdown', onGesture, { passive: true });
-    window.addEventListener('touchstart', onGesture, { passive: true });
+    window.addEventListener('pointerup', onGesture, { passive: true, capture: true });
     window.addEventListener('keydown', onGesture);
     return () => {
       unsub();
       window.removeEventListener('pointerdown', onGesture);
-      window.removeEventListener('touchstart', onGesture);
+      window.removeEventListener('pointerup', onGesture, true);
       window.removeEventListener('keydown', onGesture);
     };
   }, [unlockAudioOnce]);
@@ -273,15 +284,16 @@ export default function App() {
     ) {
       document.body.dataset.state = 'title';
     } else if (screen === 'race') {
-      document.body.dataset.state = hud?.phase === 'paused' || isPortrait ? 'paused' : 'playing';
+      document.body.dataset.state = hud?.phase === 'paused' || displayBlocked ? 'paused' : 'playing';
     } else if (screen === 'results' || screen === 'podium') {
       document.body.dataset.state = 'gameover';
     }
-  }, [screen, hud?.phase, isPortrait]);
+  }, [screen, hud?.phase, displayBlocked]);
 
   useLayoutEffect(() => {
-    engineRef.current?.setOrientationBlocked(isPortrait);
-  }, [isPortrait, screen, engineMountKey]);
+    engineRef.current?.setDisplayBlocked(displayBlocked);
+    engineRef.current?.setPaddockCovered(screen === 'setup' || screen === 'weekend');
+  }, [displayBlocked, screen, engineMountKey]);
 
   const handleRaceComplete = useCallback(
     (summary: RaceResultSummary) => {
@@ -393,6 +405,8 @@ export default function App() {
       const activeEngine = engine;
 
     engineRef.current = activeEngine;
+    activeEngine.setDisplayBlocked(displayBlockedRef.current);
+    activeEngine.setPaddockCovered(screenRef.current === 'setup' || screenRef.current === 'weekend');
 
     activeEngine.onHudUpdate = (snapshot) => setHud(snapshot);
     activeEngine.onRaceFinished = (summary) => handleRaceComplete(summary);
@@ -629,6 +643,7 @@ export default function App() {
         championshipGrid: opts.teamGrid ?? (opts.mode === 'championship' && championshipRef.current?.format === 'world'
           ? championshipRef.current.standings : undefined),
         teamSession: opts.teamSession,
+        rallyStage: opts.mode === 'championship' && championshipRef.current?.format === 'club',
         strategy: opts.strategy,
         chassisSetup: opts.chassisSetup,
         mediaFocus: opts.strategy?.mediaFocus,
@@ -650,11 +665,16 @@ export default function App() {
       lastConfigRef.current = cfg;
       setLastConfig(cfg);
       setResults(null);
+      setHud(null);
       setScreen('race');
       const engine = engineRef.current;
       if (engine) {
         pendingRaceRef.current = null;
-        engine.startRace(cfg);
+        try {
+          engine.startRace(cfg);
+        } catch (error) {
+          setWebglError(error instanceof Error ? error.message : 'The race could not start.');
+        }
       } else {
         pendingRaceRef.current = cfg;
       }
@@ -767,7 +787,7 @@ export default function App() {
         liveryId,
         numberOneDriverRacerId: season.weekend.numberOneDriverRacerId ?? season.numberOneDriverRacerId ?? 'player',
       },
-      chassisSetup: season.weekend.chassisSetup, skipIntro: Boolean(teamSession),
+      chassisSetup: season.weekend.chassisSetup, skipIntro: Boolean(teamSession) || season.format === 'club',
       teamGrid: teamSession === 'practice' && season.format === 'club' ? undefined : grid,
     });
   }, [launchRace]);
@@ -886,7 +906,7 @@ export default function App() {
 
   return (
     <main className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
-      <div inert={isPortrait} className="absolute inset-0">
+      <div inert={displayBlocked} className="absolute inset-0">
       {/* Dedicated WebGL Mount Container */}
       <div
         ref={canvasMountRef}
@@ -1111,7 +1131,7 @@ export default function App() {
             engineRef.current?.setPaused(hud.phase !== 'paused');
           }}
           onResume={() => engineRef.current?.setPaused(false)}
-          onFullscreen={isTouchPrimaryDevice() ? enableFullscreen : undefined}
+          onFullscreen={mobileDevice && !installedDisplay ? enableFullscreen : undefined}
           fullscreenActive={fullscreenActive}
           fullscreenNotice={fullscreenNotice}
           onRestart={handleRestartRace}
@@ -1208,15 +1228,17 @@ export default function App() {
       )}
 
       </div>
-      {screen === 'home' && !isPortrait && isTouchPrimaryDevice() && (
+      {screen === 'home' && !isPortrait && mobileDevice && !installedDisplay && (
         <div className="absolute bottom-1 right-[max(8px,env(safe-area-inset-right))] z-30 max-w-64 rounded bg-slate-950/95 p-1.5 text-right text-xs text-sky-100">
           <button type="button" onClick={enableFullscreen} className="career-button">{fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}</button>
           {fullscreenNotice && <p role="status" className="mt-1">{fullscreenNotice}</p>}
         </div>
       )}
-      {isPortrait && (
+      {displayBlocked && (
         <RotateDeviceGuard
-          onForceLandscape={isTouchPrimaryDevice() ? enableFullscreen : undefined}
+          portrait={isPortrait}
+          onForceLandscape={needsFullscreen || (!fullscreenActive && !installedDisplay && canRequestFullscreen()) ? enterLandscape : undefined}
+          onBack={needsFullscreen && !isPortrait ? returnToHome : undefined}
           status={fullscreenNotice}
           racing={screen === 'race'}
         />

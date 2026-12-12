@@ -67,19 +67,12 @@
 .career-button:focus-visible, .race-deployment:focus-visible { outline: 2px solid #9ce8ff; outline-offset: 2px; }
 .career-button:disabled { opacity: .6; cursor: default; }
 .career-card,
-.timing-tower,
 .keyboard-controls,
 .race-radio-picker > .radio-content,
 .steward-picker form {
   border-color: #4a657b;
   box-shadow: inset 0 1px #ffffff1a, 0 8px 22px #02081165;
 }
-.timing-tower th, .timing-tower td { vertical-align: middle; }
-.timing-tower thead { position: sticky; top: 0; z-index: 1; box-shadow: 0 1px #527086; }
-.timing-tower tbody tr { transition: background-color .14s ease, color .14s ease; }
-.timing-tower tbody tr[data-player="true"] { background: linear-gradient(100deg, #543d1ed9, #332b1f); box-shadow: inset 2px 0 #ffc85a; }
-.timing-tower tbody tr[data-teammate="true"] { box-shadow: inset 2px 0 #65cce7; }
-.timing-car-number { font-weight: 800; }
 .race-deployment[data-pace="overtake"] { color: #a0f0aa; border-color: #66dc96; }
 .race-deployment[data-pace="eco"] { color: #a8e6ff; border-color: #48b6ed; }
 .race-radio-picker { position: relative; }
@@ -111,20 +104,12 @@
 .race-radio-copy p { margin-top: .18rem; }
 .race-radio-driver { color: #f4d38c; }
 .race-radio-teammate { color: #9de1c0; }
-.race-radio-stewards { border-color: #d09a58; border-left-color: #ffc367; background: linear-gradient(135deg,#3b2d20f5,#19151af7); }
-.race-radio-stewards .race-radio-avatar { border-color: #d4a45f; background: radial-gradient(circle at 35% 25%,#98744a,#30291f 72%); color: #ffe0a7; }
-.race-radio-stewards .race-radio-copy > strong { color: #ffce7c; }
 .formation-lap-banner, .virtual-safety-car-banner { display: flex; align-items: center; justify-content: center; gap: .55rem; padding: .45rem .7rem; border: 1px solid #6d88a1; border-radius: 10px; background: linear-gradient(120deg,#14253aeF,#08111def); box-shadow: inset 0 1px #ffffff19,0 7px 18px #0007; color: #edf7ff; font-size: 10px; text-align: center; }
 .formation-lap-banner { flex-wrap: wrap; }
 .formation-lap-banner strong { color: #ffd275; text-transform: uppercase; letter-spacing: .08em; }
 .formation-lights { display: flex; gap: 3px; }
 .formation-lights i { width: 8px; height: 8px; border-radius: 100%; background: #67d7a1; box-shadow: 0 0 7px #67d7a177; }
 .virtual-safety-car-banner { border-color: #e2c668; color: #ffeb9c; font-weight: 800; letter-spacing: .06em; }
-.timing-tower [data-teammate="true"] { background: #153146; color: #ddf8ff; }
-.timing-tower th svg { width: 12px; height: 12px; }
-.timing-driver { display: flex; align-items: center; gap: .2rem; }
-.timing-driver abbr { flex-shrink: 0; font-size: 8px; }
-.timing-driver-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
 .steward-picker { position: relative; pointer-events: auto; padding: .2rem .4rem; font-size: .67rem; }
 .steward-picker summary { cursor: pointer; font-weight: 700; color: #fcd68e; }
 .steward-picker form { position: absolute; z-index: 12; inset-inline-start: 0; width: min(14rem, 44vw); display: grid; gap: .3rem; padding: .45rem; background: #0b1523; border: 1px solid #627789; border-radius: .35rem; }
@@ -141,30 +126,13 @@
 .reserve-spectator-panel > div { display: grid; gap: .2rem; }
 .reserve-spectator-panel > div span { color: #a9c2d1; }
 .signal-controls [data-lit="true"] { color: #28200d; background: #f4ae44; }
-@media (orientation: landscape) and (max-height: 500px) {
-  .timing-tower[data-expanded="false"] .timing-compound-column { display: none; }
-  .timing-tower[data-expanded="false"] .timing-driver svg { display: none; }
-}
+
 
 html, body {
   overscroll-behavior: none;
 }
 
 /* Race control surfaces stay at the edge of the viewport, never in the telemetry stack. */
-.timing-tower {
-  position: fixed; z-index: 31; top: 50%; right: max(0px, env(safe-area-inset-right));
-  display: flex; flex-direction: column; width: min(22rem, 38vw); max-height: min(70dvh, 37rem);
-  transform: translateY(-50%); border-right: 0; border-radius: 12px 0 0 12px;
-  pointer-events: auto; transition: width .18s ease-out;
-}
-.timing-tower-closed { width: 44px; max-height: 180px; }
-.timing-tower-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 166px; padding: 9px 4px; background: linear-gradient(155deg,#1b3b52,#0b1726); color: #c8f1ff; cursor: pointer; touch-action: manipulation; }
-.timing-tower-tab strong { color: #fbd34b; font: 800 13px var(--font-mono); }
-.timing-tower-tab span { writing-mode: vertical-rl; transform: rotate(180deg); font: 800 8px var(--font-sans); letter-spacing: .12em; }
-.timing-tower-heading { min-height: 38px; }
-.timing-tower-heading > span:first-child { display: inline-flex; align-items: center; gap: 5px; }
-.timing-tower-close { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 28px; border: 1px solid #557187; border-radius: 6px; background: #112235; color: #d9f5ff; cursor: pointer; }
-.timing-tower-scroll { min-height: 0; max-height: unset !important; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
 .steward-report-control { position: fixed; z-index: 34; left: max(8px, env(safe-area-inset-left)); top: 43%; pointer-events: auto; }
 .steward-report-control > summary { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 74px; min-height: 42px; padding: 7px 9px; border: 1px solid #f3c66b; border-left: 3px solid #f3c66b; border-radius: 8px; background: linear-gradient(145deg,#422f1a,#151a20); box-shadow: 0 5px 16px #0009; color: #ffe1a0; font: 800 10px var(--font-sans); cursor: pointer; list-style: none; }
 .steward-report-control > summary::-webkit-details-marker { display: none; }
@@ -177,13 +145,7 @@ html, body {
 .signal-controls .signal-control-button[data-lit="true"] { border-color: #ffc453; background: linear-gradient(#f7c858,#bc771e); color: #18202a; box-shadow: 0 0 12px #ffc45366; }
 .signal-controls-left .signal-control-button { min-width: 40px; }
 .signal-controls [data-lit="true"] { color: #28200d; }
-@media (max-width: 720px) {
-  .timing-tower { width: min(22rem, 44vw); max-height: min(68dvh, 31rem); }
-  .timing-tower-closed { width: 42px; max-height: 170px; }
-  .timing-tower-tab { min-height: 158px; }
-  .timing-tower thead th:nth-child(7), .timing-tower tbody td:nth-child(7) { display: none; }
-  .timing-tower thead th:nth-child(6), .timing-tower tbody td:nth-child(6) { width: 42px; }
-}
+
 .race-dash-topline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 9px; }
 .race-dash-indicators { display: flex; align-items: center; gap: 4px; color: #506173; }
 .race-dash-indicators svg { width: 14px; height: 14px; stroke-width: 3; transition: color .08s ease; }
@@ -372,74 +334,6 @@ select:focus-visible,
   .race-dash-energy-track > span { transition: none; }
 }
 
-.timing-tower {
-  width: 20rem;
-  color: #e5edf5;
-  background: linear-gradient(150deg, #0e1a29f5, #07101cf5 76%);
-  border: 1px solid #49657c;
-  border-top: 2px solid #6bd4ef;
-  border-radius: 10px 10px 15px 15px;
-  box-shadow: inset 0 1px #ffffff19, 0 10px 28px #0007;
-  overflow: hidden;
-}
-.timing-tower-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px;
-  background: linear-gradient(110deg, #27435a, #112237 76%);
-  font: 700 12px var(--font-display);
-  text-transform: uppercase;
-}
-.timing-tower-caption { color: #aabccf; font: 600 8px var(--font-mono); }
-.timing-tower-expand { display: none; }
-.timing-tower[data-large-grid="true"] .timing-tower-expand {
-  display: block;
-  padding: 3px 6px;
-  border-radius: 5px;
-  border: 1px solid #557187;
-  background: #112235;
-  color: #c4eafa;
-  font: 600 9px var(--font-sans);
-  pointer-events: auto;
-  cursor: pointer;
-}
-.timing-tower[data-large-grid="true"][data-expanded="false"] tr[data-compact="false"] { display: none; }
-.timing-fastest-row { display: flex; justify-content: space-between; gap: 5px; border-top: 1px solid #65528e; background: #282041; padding: 4px 7px; color: #e2ccff; font: 700 10px var(--font-mono); }
-.timing-fastest-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.timing-tower-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; touch-action: pan-y; }
-.timing-tower[data-large-grid="true"] .timing-tower-scroll { max-height: min(45dvh, 21rem); }
-@media (max-height: 540px) {
-  .timing-tower[data-large-grid="true"] .timing-tower-expand { color: #fbd34b; }
-}
-.timing-tower table { width: 100%; table-layout: fixed; font: 600 10px var(--font-mono); font-variant-numeric: tabular-nums; }
-.timing-tower thead { color: #91a8bc; font: 700 8px var(--font-sans); text-transform: uppercase; letter-spacing: .05em; background: #17283a; }
-.timing-tower thead th:nth-child(1) { width: 27px; }
-.timing-tower thead th:nth-child(2) { width: 27px; }
-.timing-tower thead th:nth-child(4) { width: 34px; }
-.timing-tower thead th:nth-child(5) { width: 35px; }
-.timing-tower thead th:nth-child(6) { width: 53px; }
-.timing-tower thead th:nth-child(7) { width: 63px; }
-.timing-tower th, .timing-tower td { padding: 4px 3px; white-space: nowrap; }
-.timing-tower tbody th { text-align: left; overflow: hidden; text-overflow: ellipsis; }
-.timing-tower tbody td:first-child { padding-left: 7px; color: #aabccf; width: 27px; }
-.timing-tower tbody td:nth-child(2) { width: 27px; color: #9db3c7; }
-.timing-tower tbody td:nth-child(4) { width: 34px; padding-inline: 2px; }
-.timing-tower tbody td:nth-child(5) { width: 35px; text-align: center; color: #9fb2c6; }
-.timing-tower tbody td:nth-child(6) { width: 53px; text-align: right; padding-right: 6px; color: #b8d5e9; }
-.timing-tower tbody td:nth-child(7) { width: 63px; text-align: right; color: #9fb2c6; }
-.timing-team-name { display: block; overflow: hidden; color: #93a7bb; font: 500 8px/1.05 var(--font-sans); text-overflow: ellipsis; }
-.timing-driver-copy { display: block; min-width: 0; overflow: hidden; }
-.timing-driver-name { display: block; font-size: 10px; }
-.timing-fastest { color: #e2a6ff; font-size: 8px; }
-.timing-number-one { color: #ffd477; font-size: 8px; font-weight: 900; }
-.timing-tower tr + tr { border-top: 1px solid #273546; }
-.timing-tower tr[data-player="true"] { color: #fff4ce; background: #4c371c; }
-.timing-tower tr[data-player="true"] td:first-child { color: #fbd34b; }
-.timing-tyre { border: 1px solid currentColor; border-radius: 999px; padding: 0 3px; font-size: 9px; }
-.timing-fastest { color: #d8a6ff; }
-.timing-penalty { color: #ff997c; }
 .race-weather-strip {
   display: flex;
   flex-wrap: wrap;
@@ -648,28 +542,65 @@ select:focus-visible,
   }
 }
 @media (max-height: 510px) {
-  .timing-tower { width: min(20rem, 39vw); }
-  .timing-tower-heading { padding-block: 4px; }
-  .timing-tower-caption { display: none; }
-  .timing-tower-expand {
-    display: block;
-    padding: 3px;
-    color: #abdaf0;
-    font: 600 9px var(--font-sans);
-    text-transform: none;
-    pointer-events: auto;
-    cursor: pointer;
-  }
-  .timing-tower[data-expanded="false"] tr[data-compact="false"] { display: none; }
-  .timing-tower td, .timing-tower th { padding-block: 2px; }
-  .timing-tower thead { font-size: 7px; }
-  .timing-tower tbody td:nth-child(7), .timing-tower thead th:nth-child(7) { display: none; }
-  .timing-tower tbody td:first-child { width: 24px; }
-  .timing-tower tbody td:nth-child(2), .timing-tower thead th:nth-child(2) { width: 23px; }
-  .timing-tower tbody td:nth-child(4), .timing-tower thead th:nth-child(4) { width: 28px; }
-  .timing-tower tbody td:nth-child(5), .timing-tower thead th:nth-child(5) { width: 24px; }
-  .timing-tower tbody td:nth-child(6), .timing-tower thead th:nth-child(6) { width: 43px; }
-  .timing-driver-name { font-size: 9px; }
-  .timing-team-name { font-size: 7px; }
   .race-weather-strip { max-width: 9.45rem; font-size: 8px; }
 }
+
+.race-right-toolbar {
+  position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  z-index: 26; display: flex; align-items: flex-start; gap: 6px;
+}
+
+/* Anchor timing below the map and utility row. The pedal bank is its lower bound. */
+.race-classification {
+  position: absolute; right: 0; top: calc(100% + 6px);
+  width: clamp(124px, 17vw, 148px); max-height: min(40dvh, var(--timing-available-height, 40dvh));
+  display: flex; flex-direction: column;
+  color: #f3f5fa; background: #101318f5; border: 1px solid #434851;
+  border-radius: 5px; overflow: hidden; pointer-events: auto;
+}
+.race-classification[data-open="false"] { width: 42px; }
+.classification-toggle {
+  display: flex; width: 100%; min-height: 32px; flex-shrink: 0; align-items: center; justify-content: space-between;
+  gap: 2px; padding: 0 5px; background: #252a32; font: 700 11px var(--font-sans);
+  cursor: pointer; letter-spacing: .05em; touch-action: manipulation;
+}
+.race-classification[data-open="false"] .classification-toggle { min-height: 40px; justify-content: center; gap: 0; }
+.classification-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; }
+.race-classification table { width: 100%; table-layout: fixed; font: 600 11px var(--font-mono); }
+.race-classification thead { position: sticky; top: 0; background: #191d24; color: #c0c7d2; font-size: 9px; }
+.race-classification :is(th, td) { padding: 3px 2px; white-space: nowrap; overflow: hidden; }
+.race-classification :is(th, td):first-child { width: 18px; text-align: center; }
+.race-classification :is(th, td):nth-child(3) { width: 48px; text-align: right; }
+.race-classification :is(th, td):nth-child(4) { width: 21px; text-align: center; }
+.race-classification[aria-label="Stage timing"] :is(th, td):nth-child(3) { width: 58px; }
+.race-classification tbody tr:nth-child(even) { background: #ffffff09; }
+.race-classification tbody tr[data-player="true"] { background: #594724; }
+.race-classification tbody tr[data-teammate="true"] { background: #203b4d; }
+.classification-driver { display: flex; align-items: center; gap: 3px; text-align: left; font-family: var(--font-sans); }
+.classification-driver > svg { flex: 0 0 12px; height: 12px; }
+.classification-driver > span:not(.team-mark) { overflow: hidden; text-overflow: ellipsis; }
+.classification-driver > abbr { color: #dca7ff; font-size: 8px; text-decoration: none; }
+.classification-tyre { border: 1px solid; border-radius: 50%; display: inline-grid; place-items: center; width: 15px; height: 15px; font-size: 9px; }
+.classification-fastest { display: flex; justify-content: space-between; padding: 3px 6px; gap: 4px; color: #f0d9ff; background: #352343; font: 700 10px var(--font-mono); }
+.classification-fastest span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.race-team-radio {
+  position: absolute; left: max(12px, env(safe-area-inset-left)); bottom: max(155px, 22dvh); z-index: 25;
+  width: min(18rem, 37vw); background: #111820f7; border-color: #3b4b5a;
+  border-left: 3px solid #67cce6; border-radius: 4px;
+}
+.race-control-message {
+  display: flex; align-items: flex-start; gap: 7px; padding: 6px 9px;
+  background: #201b13f7; color: #ffe8a8; border-left: 3px solid #ffc45a; font-size: 11px;
+}
+.race-control-message strong { text-transform: uppercase; font-size: 9px; letter-spacing: .08em; }
+.race-control-message svg { margin-top: 2px; flex: none; }
+@media (max-height: 520px) {
+  .race-right-toolbar .race-minimap { width: 54px; height: 54px; }
+  .race-right-toolbar > .race-surface-chip { display: none; }
+  .classification-toggle { min-height: 29px; }
+  .race-team-radio { bottom: max(108px, 28dvh); width: min(16rem, 34vw); font-size: 10px; padding: 5px 6px; }
+  .race-team-radio .race-radio-avatar { width: 24px; height: 24px; flex-basis: 24px; }
+  .race-team-radio .race-radio-avatar svg { width: 14px; }
+}
+
+.formation-lap-banner progress { width: min(145px, 35vw); height: 3px; accent-color: #70e6b3; }

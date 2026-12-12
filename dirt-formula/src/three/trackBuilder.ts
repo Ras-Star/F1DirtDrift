@@ -49,7 +49,8 @@ export function buildTrackScene(
   skinColor?: string,
   lowDetail = false,
   pitTeams: Array<{ teamId: string; name: string; liveryId: string }> = [],
-  sponsorTrackId?: string
+  sponsorTrackId?: string,
+  rallyFinishS?: number
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -529,6 +530,18 @@ export function buildTrackScene(
     wall.position.set(x, (top + foot) / 2, z);
     wall.rotation.y = Math.atan2(bx - ax, bz - az);
     wall.scale.set(1, top - foot, Math.hypot(bx - ax, bz - az) + 0.12);
+    const owner = pitTeams.reduce<{ team: typeof pitTeams[number]; delta: number } | undefined>((nearest, team, index) => {
+      const delta = Math.abs(TEAM_PIT_BAYS[index] - (p + .00625));
+      return !nearest || delta < nearest.delta ? { team, delta } : nearest;
+    }, undefined);
+    if (owner && owner.delta < .038) {
+      const cap = new THREE.Mesh(pitWallGeo, new THREE.MeshStandardMaterial({ color: getLiveryById(owner.team.liveryId).primary }));
+      cap.position.copy(wall.position).setY(top + .055);
+      cap.rotation.copy(wall.rotation);
+      cap.scale.set(1.18, .11, wall.scale.z);
+      group.add(cap);
+      disposables.push(cap.material);
+    }
     group.add(wall);
   }
 
@@ -565,6 +578,26 @@ export function buildTrackScene(
     group.add(sGroup);
     disposables.push(boardMat, tex);
   };
+
+  if (rallyFinishS !== undefined) {
+    for (const [fraction, label] of [[rallyFinishS - .045, 'FINISH AHEAD'], [rallyFinishS, 'STAGE FINISH']] as const) {
+      const point = getInterpolatedTrackPoint(track, fraction);
+      const sign = document.createElement('canvas');
+      sign.width = 384; sign.height = 96;
+      const context = sign.getContext('2d');
+      if (!context) continue;
+      context.fillStyle = '#15191b'; context.fillRect(0, 0, sign.width, sign.height);
+      context.fillStyle = label === 'STAGE FINISH' ? '#ff5151' : '#ffc85a'; context.fillRect(0, 0, 14, sign.height);
+      context.fillStyle = '#ffffff'; context.font = 'bold 38px Arial'; context.fillText(label, 36, 61, 315);
+      const texture = new THREE.CanvasTexture(sign);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      for (const side of [-1, 1]) {
+        const x = point.x + point.rx * side * (point.width / 2 + 1.4);
+        const z = point.z + point.rz * side * (point.width / 2 + 1.4);
+        placeSignBoard(x, groundAt(x, z), z, point.yaw + Math.PI, 3.8, .95, texture, 1.9);
+      }
+    }
+  }
 
   // Pit Entry Advance Sign (on main track right side just upstream of pit entry taper)
   const preEntryPt = getInterpolatedTrackPoint(track, track.spec.pitEntryS - 0.035);
@@ -655,14 +688,14 @@ export function buildTrackScene(
   const pitCrew: TrackSceneObjects['pitCrew'] = [];
   const teamCrewRoof = new THREE.BoxGeometry(7.8, .18, 3.8);
   const teamCrewPost = new THREE.CylinderGeometry(.08, .1, 3.1, 6);
-  for (let bayIndex = 0; bayIndex < TEAM_PIT_BAYS.length; bayIndex++) {
+  for (let bayIndex = 0; bayIndex < (pitTeams.length || fallbackTeamIds.length); bayIndex++) {
     const p = TEAM_PIT_BAYS[bayIndex];
     const fallbackLivery = fallbackTeamIds[bayIndex];
     const team = pitTeams[bayIndex] ?? { teamId: fallbackLivery, name: getLiveryById(fallbackLivery).team, liveryId: fallbackLivery };
     const livery = getLiveryById(team.liveryId);
     const stop = getPitPointAtP(track, p);
     const bay = new THREE.Group();
-    bay.position.set(stop.x + stop.rx * 6.1, stop.y, stop.z + stop.rz * 6.1);
+    bay.position.set(stop.x + stop.rx * 8.6, stop.y, stop.z + stop.rz * 8.6);
     bay.rotation.y = Math.atan2(stop.tx, stop.tz);
     const colorMat = new THREE.MeshStandardMaterial({ color: livery.primary, roughness: .62, metalness: .08 });
     const trimMat = new THREE.MeshStandardMaterial({ color: livery.accent, roughness: .4, metalness: .16 });
@@ -671,19 +704,37 @@ export function buildTrackScene(
       const post = new THREE.Mesh(teamCrewPost, trimMat); post.position.set(x, 1.52, z); bay.add(post);
     }
     const stationMat = new THREE.MeshBasicMaterial({ color: livery.primary, transparent: true, opacity: .12, depthWrite: false });
-    const station = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 8.5), stationMat);
-    station.name = 'team-pit-pad'; station.rotation.x = -Math.PI / 2; station.position.y = .09; bay.add(station);
+    const station = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 7.5), stationMat);
+    station.name = 'team-pit-pad'; station.rotation.x = -Math.PI / 2; station.position.y = .075;
+    // The crew waits outside the lane; the painted service box sits on the simulation stop point.
+    station.position.x = 8.6;
+    bay.add(station);
+    const boxLines = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(6.2, .089, -3.7), new THREE.Vector3(11, .089, -3.7),
+      new THREE.Vector3(11, .089, 3.7), new THREE.Vector3(6.2, .089, 3.7),
+    ]), new THREE.LineBasicMaterial({ color: livery.primary }));
+    bay.add(boxLines);
+    disposables.push(boxLines.geometry, boxLines.material);
     const panelCanvas = document.createElement('canvas'); panelCanvas.width = 512; panelCanvas.height = 96;
     const panelContext = panelCanvas.getContext('2d');
     if (panelContext) {
       panelContext.fillStyle = livery.secondary; panelContext.fillRect(0, 0, 512, 96);
       panelContext.fillStyle = livery.primary; panelContext.fillRect(0, 0, 12, 96);
-      panelContext.fillStyle = livery.accent; panelContext.font = '700 34px Arial';
-      panelContext.fillText(team.name.toUpperCase().slice(0, 24), 28, 61);
+      panelContext.fillStyle = livery.accent; panelContext.font = '700 38px Arial';
+      panelContext.fillText(String(bayIndex + 1).padStart(2, '0') + '  ' + team.name.toUpperCase(), 24, 62, 466);
     }
     const panelTexture = new THREE.CanvasTexture(panelCanvas); panelTexture.colorSpace = THREE.SRGBColorSpace;
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(7.1, 1.25), new THREE.MeshBasicMaterial({ map: panelTexture, toneMapped: false }));
-    panel.position.set(0, 2.55, -1.82); bay.add(panel);
+    panel.position.set(3.75, 2.63, 0);
+    panel.rotation.y = Math.PI / 2;
+    panel.material.side = THREE.DoubleSide;
+    panel.scale.x = .72;
+    bay.add(panel);
+    const wallBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.6, .84), panel.material);
+    wallBoard.position.set(stop.x - stop.rx * 4.35, stop.y + 1.48, stop.z - stop.rz * 4.35);
+    wallBoard.rotation.y = Math.atan2(stop.tx, stop.tz) + Math.PI / 2;
+    group.add(wallBoard);
+    disposables.push(wallBoard.geometry);
     const releaseLamp = new THREE.Mesh(new THREE.BoxGeometry(.28, .24, .38), new THREE.MeshBasicMaterial({ color: 0x4ade80 }));
     releaseLamp.position.set(3.25, 1.2, -1.65); bay.add(releaseLamp);
     const members: ImportedCharacter[] = [];
@@ -691,7 +742,7 @@ export function buildTrackScene(
     pitCrew.push(crewBay);
     group.add(bay);
     disposables.push(teamCrewRoof, teamCrewPost, colorMat, trimMat, station.geometry, stationMat, panelTexture, panel.geometry, panel.material, releaseLamp.geometry, releaseLamp.material);
-    for (let crewIndex = 0; crewIndex < 2; crewIndex++) {
+    for (let crewIndex = 0; crewIndex < (reducedSceneDetail ? 1 : 2); crewIndex++) {
       const asset = crewIndex ? 'team-male-c' : 'team-female-a';
       void loadImportedCharacter(asset).then((character) => {
         if (group.userData.disposed) {
@@ -989,74 +1040,79 @@ export function buildTrackScene(
     disposables.push(pMat);
   });
 
-  // 11. Main Grandstand + Varied Spectators + Cheering Row
-  const standGroup = new THREE.Group();
-  const standX = startPt.x - startPt.rx * 22, standZ = startPt.z - startPt.rz * 22;
-  standGroup.position.set(standX, groundAt(standX, standZ), standZ);
-  standGroup.rotation.y = Math.atan2(startPt.tx, startPt.tz);
-
-  const standTierMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
-  const standRoofMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.5 });
-  for (let tier = 0; tier < 4; tier++) {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.3, 62), standTierMat);
-    step.position.set(tier * 2.2, 0.65 + tier * 1.15, 0);
-    step.receiveShadow = true;
-    standGroup.add(step);
-  }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.4, 64), standRoofMat);
-  roof.position.set(4.0, 8.2, 0);
-  roof.rotation.z = 0.1;
-  standGroup.add(roof);
-  group.add(standGroup);
-
-  const specGeo = new THREE.CapsuleGeometry(0.24, 0.9, 4, 6);
-  const specMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
-  const standSpectators = reducedSceneDetail ? 72 : 128;
-  const specCount = reducedSceneDetail ? 112 : 200;
-  const specInst = new THREE.InstancedMesh(specGeo, specMat, specCount);
-  const palette = [0xef4444, 0xf59e0b, 0x38bdf8, 0x10b981, 0xf8fafc, 0xa855f7, 0xf97316];
-  const colorTmp = new THREE.Color();
-
-  for (let i = 0; i < specCount; i++) {
-    if (i < standSpectators) {
-      const tier = i % 4;
-      const col = Math.floor(i / 4);
-      const localX = tier * 2.2 - 0.4;
-      const localY = 1.45 + tier * 1.15;
-      const localZ = -29 + col * 1.85;
-      const yaw = Math.atan2(startPt.tx, startPt.tz);
-      const cos = Math.cos(yaw);
-      const sin = Math.sin(yaw);
-      const wx = standGroup.position.x + localX * cos + localZ * sin;
-      const wz = standGroup.position.z - localX * sin + localZ * cos;
-      dummy.position.set(wx, standGroup.position.y + localY, wz);
-    } else {
-      const sIdx = ((i - standSpectators) * 9) % n;
-      const s = samples[sIdx];
-      let sideDir = i % 2 === 0 ? 1 : -1;
-      if (sideDir === 1 && isPitOpeningOnRightSide(track, s.s)) sideDir = -1;
-      const side = sideDir * (s.width * 0.5 + 10.5 + (i % 3) * 1.5);
-      const wx = s.x + s.rx * side;
-      const wz = s.z + s.rz * side;
-      if (!isClearOfPit(wx, wz, 7.2)) {
-        dummy.position.set(0, -999, 0);
-      } else {
-        dummy.position.set(wx, groundAt(wx, wz) + .67, wz);
+  // Grounded stands have structural frames, aisles and seated fans. Spectators are batched.
+  const standTierMat = new THREE.MeshStandardMaterial({ color: 0x8c9399, roughness: .94 });
+  const standFrameMat = new THREE.MeshStandardMaterial({ color: 0x37414a, roughness: .58, metalness: .35 });
+  const standSeatMat = new THREE.MeshStandardMaterial({ color: venue.trim, roughness: .72 });
+  const crowdMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .92 });
+  const palette = [0xc13c42, 0xf59e0b, 0x3086aa, 0x277658, 0xeeeeed, 0x503967, 0x263648];
+  const skinTones = [0xddaa84, 0xab7854, 0x8a593e, 0x60402f, 0xe6bd9e];
+  const seats: Array<{ position: THREE.Vector3; yaw: number; color: number; skin: number; size: number }> = [];
+  const standFractions = getVenueRules(track.spec.id).access === 'closed' && !reducedSceneDetail ? [0, .28, .63] : [0, .53];
+  const addStandPart = (stand: THREE.Group, width: number, height: number, length: number,
+    x: number, y: number, z: number, material: THREE.Material) => {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(width, height, length), material);
+    part.position.set(x, y, z);
+    stand.add(part);
+    disposables.push(part.geometry);
+  };
+  standFractions.forEach((fraction, index) => {
+    const point = getInterpolatedTrackPoint(track, fraction);
+    const offset = point.width / 2 + 14;
+    const x = point.x - point.rx * offset;
+    const z = point.z - point.rz * offset;
+    if (!isClearOfPit(x, z, 10)) return;
+    const stand = new THREE.Group();
+    stand.position.set(x, groundAt(x, z) - .3, z);
+    stand.rotation.y = point.yaw;
+    const length = index === 0 ? 48 : 22;
+    const rows = index === 0 ? 5 : 3;
+    const depth = 1.6 * rows;
+    for (let row = 0; row < rows; row++) {
+      const height = .85 + row * .65;
+      addStandPart(stand, 1.6, height + .65, length, row * 1.6, (height - .65) / 2, 0, standTierMat);
+      for (const section of [-1, 1]) {
+        addStandPart(stand, .55, .18, length * .455, row * 1.6 + .25, height + .12, section * length * .255, standSeatMat);
+      }
+      for (let along = -length / 2 + 1; along < length / 2 - 1; along += reducedSceneDetail ? 2.1 : 1.24) {
+        if (Math.abs(along) < 1.35 || (Math.round(along * 7) + row * 13) % 6 === 0) continue;
+        const i = seats.length;
+        stand.updateMatrix();
+        const position = new THREE.Vector3(row * 1.6 + .25, height + .18, along).applyMatrix4(stand.matrix);
+        seats.push({ position, yaw: point.yaw - Math.PI / 2, color: palette[i % palette.length],
+          skin: skinTones[i % skinTones.length], size: .86 + (i % 7) * .04 });
       }
     }
-    dummy.rotation.set(0, (i * 1.3) % (Math.PI * 2), 0);
-    const scaleVar = 0.88 + (i % 5) * 0.06;
-    dummy.scale.set(scaleVar, scaleVar, scaleVar);
-    dummy.updateMatrix();
-    specInst.setMatrixAt(i, dummy.matrix);
-    colorTmp.setHex(palette[i % palette.length]);
-    specInst.setColorAt(i, colorTmp);
+    const frameHeight = rows * .65 + 3.6;
+    addStandPart(stand, .16, .12, length, -.77, 1.68, 0, standFrameMat);
+    for (const end of [-1, 1]) {
+      addStandPart(stand, .18, frameHeight + 1.5, .2, depth - 1, (frameHeight - 1.5) / 2, end * length * .46, standFrameMat);
+    }
+    if (index === 0) {
+      addStandPart(stand, depth + 1.6, .24, length + 2, depth / 2 - 1.05, frameHeight, 0, standFrameMat);
+      addStandPart(stand, .16, .85, length + 2, -.95, frameHeight - .38, 0, standSeatMat);
+      addStandPart(stand, .12, 1.8, length, depth - 1, frameHeight - 1, 0, standFrameMat);
+    }
+    group.add(stand);
+  });
+  for (const [geometry, lift, head] of [
+    [new THREE.CapsuleGeometry(.22, .38, 2, 5), .34, false],
+    [new THREE.SphereGeometry(.15, 6, 5), .83, true],
+  ] as const) {
+    const crowd = new THREE.InstancedMesh(geometry, crowdMaterial, seats.length);
+    seats.forEach(({ position, yaw, color, skin, size }, index) => {
+      dummy.position.copy(position).setY(position.y + lift * size);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(size, size, size);
+      dummy.updateMatrix();
+      crowd.setMatrixAt(index, dummy.matrix);
+      crowd.setColorAt(index, new THREE.Color(head ? skin : color));
+    });
+    crowd.computeBoundingSphere();
+    group.add(crowd);
+    disposables.push(geometry);
   }
-  specInst.instanceMatrix.needsUpdate = true;
-  if (specInst.instanceColor) specInst.instanceColor.needsUpdate = true;
-  specInst.computeBoundingSphere();
-  group.add(specInst);
-  disposables.push(specGeo, specMat);
+  disposables.push(standTierMat, standFrameMat, standSeatMat, crowdMaterial);
 
   const cheeringSpectators: THREE.Group[] = [];
   for (let i = 0; i < (reducedSceneDetail ? 4 : 8); i++) {
@@ -1414,7 +1470,7 @@ export function buildTrackScene(
   natureAssets.forEach((assetName, index) => {
     const sample = samples[Math.floor(((index + 1) * n) / (natureAssets.length + 1)) % n];
     const side = index % 2 === 0 ? -1 : 1;
-    const offset = sample.width * .5 + 20 + (index % 3) * 7;
+    const offset = sample.width * .5 + 15 + (index % 3) * 7;
     const x = sample.x + sample.rx * side * offset;
     const z = sample.z + sample.rz * side * offset;
     if (!isClearOfPit(x, z, 11)) return;

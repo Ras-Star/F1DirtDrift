@@ -737,7 +737,8 @@ export function stepCarPhysics(
     car.speed = 0;
     car.angularVel = 0;
     car.rpmRatio = 0.22 + input.throttle * 0.55;
-    car.gear = 1;
+    car.gear = car.transmission === 'manual' ? car.manualGear : 1;
+    if (car.transmission === 'automatic') car.manualGear = 1;
     car.y = pitProj.inPitCorridor ? pitProj.y : proj.y;
     car.isDrifting = false;
     car.driftScoreThisTick = 0;
@@ -809,6 +810,21 @@ export function stepCarPhysics(
   car.gearShiftTimer = Math.max(0, car.gearShiftTimer - dt);
   car.shiftBlipRpm = Math.max(0, car.shiftBlipRpm - dt * 1.45);
   const gearThresholds = getCarById(carId).gearThresholds;
+  if (car.transmission === 'automatic' && car.gearShiftTimer === 0) {
+    const gear = Math.max(1, car.gear);
+    const upshift = gear < 6 && input.throttle > .28 && input.brake < .1 &&
+      !input.handbrake && forwardSpeed >= gearThresholds[gear] &&
+      Math.abs(lateralSpeed) < Math.max(3, forwardSpeed * .22);
+    const downshift = gear > 1 && forwardSpeed < gearThresholds[gear - 1] * (input.brake > .25 ? .87 : .74);
+    const next = forwardSpeed < -.8 ? 0 : upshift ? gear + 1 : downshift ? gear - 1 : gear;
+    if (car.gear !== next) {
+      car.lastShiftDir = next > car.gear ? 1 : -1;
+      car.gearShiftTimer = next > car.gear ? .22 : .16;
+      if (downshift) car.shiftBlipRpm = .17;
+      car.gear = next;
+    }
+    car.manualGear = car.gear;
+  }
   let accel = 0;
   if (input.throttle > 0.01) {
     const mappedThrottle =
@@ -823,7 +839,8 @@ export function stepCarPhysics(
     const speedRatio = Math.max(0, forwardSpeed / (stats.topSpeed * damagePowerMult));
     const torqueCurve = Math.max(0.25, 1.15 - speedRatio * 0.85);
     const asphaltPowerTradeoff = isAsphalt ? 1 - rallyWeight * 0.035 : 1 + rallyWeight * 0.05;
-    const shiftCut = car.gearShiftTimer > 0 && car.lastShiftDir > 0 ? 0.52 : 1.0;
+    const cutWindow = car.transmission === 'automatic' ? .145 : 0;
+    const shiftCut = car.gearShiftTimer > cutWindow && car.lastShiftDir > 0 ? 0.52 : 1.0;
 
     if (car.transmission === 'manual' && car.manualGear < 0) {
       // Neutral: free-rev engine without driving wheels
@@ -832,24 +849,17 @@ export function stepCarPhysics(
       // Reverse gear engages rear drive smoothly
       accel -= effThrottle * 16.5 * Math.min(1.12, 0.72 + grip * 0.35);
     } else {
-      let manualMatchMult = 1.0;
-      if (car.transmission === 'manual' && forwardSpeed >= 0) {
-        const mGear = Math.max(1, Math.min(6, car.manualGear));
-        const mLow = gearThresholds[mGear - 1];
-        const mHigh = gearThresholds[mGear];
-        if (forwardSpeed > mHigh * 1.08 && mGear < 6) {
-          manualMatchMult = 0.88; // Soft rev-limiter nudge to upshift
-        } else if (forwardSpeed < mLow * 0.65 && mGear > 2) {
-          manualMatchMult = 0.92; // Anti-stall assist floor
-        }
-      }
+      const gear = Math.max(1, car.manualGear);
+      const underRevving = gear > 1 && forwardSpeed < gearThresholds[gear - 1] * .86;
+      const gearMatch = underRevving ? Math.max(.38, forwardSpeed / gearThresholds[gear - 1]) : 1;
+      const limiter = gear < 6 && forwardSpeed > gearThresholds[gear] * 1.04 ? .14 : 1;
       accel +=
         effThrottle *
         stats.acceleration *
         torqueCurve *
         asphaltPowerTradeoff *
         paceAccelMult *
-        manualMatchMult *
+        gearMatch * limiter *
         shiftCut *
         Math.min(1.18, 0.72 + grip * 0.35);
     }
@@ -1027,20 +1037,9 @@ export function stepCarPhysics(
   car.isDrifting = usefulDrift;
   car.driftScoreThisTick = usefulDrift ? absSlip * finalForward * dt * 12 : 0;
 
-  // Per-car gear thresholds (Automatic computes optimal gear; Manual follows car.manualGear -1=N, 0=R, 1..6)
+  // Road speed drives engine RPM in the engaged gear, not the other way around.
   const speedAbs = Math.abs(finalForward);
-  let gear = 1;
-  if (car.transmission === 'manual') {
-    gear = car.manualGear;
-  } else if (finalForward < -0.5) {
-    gear = 0;
-    car.manualGear = 0;
-  } else {
-    for (let g = 1; g <= 6; g++) {
-      if (speedAbs >= gearThresholds[g - 1]) gear = g;
-    }
-    car.manualGear = gear;
-  }
+  const gear = car.transmission === 'manual' ? car.manualGear : car.gear;
 
   let rawRpm = 0.22;
   if (gear < 0) {
@@ -1050,9 +1049,8 @@ export function stepCarPhysics(
     // Reverse ratio
     rawRpm = 0.26 + (speedAbs / 18) * 0.68;
   } else {
-    const gLow = gearThresholds[gear - 1];
-    const gHigh = gearThresholds[gear];
-    rawRpm = 0.26 + ((speedAbs - gLow) / Math.max(4, gHigh - gLow)) * 0.7;
+    const redlineSpeed = gear === 6 ? Math.max(gearThresholds[5] + 5, stats.topSpeed) : gearThresholds[gear];
+    rawRpm = Math.max(.22, speedAbs / redlineSpeed * .96);
     const wheelspinFlare =
       (!isAsphalt && input.throttle > 0.55 ? 0.07 : 0) +
       (usefulDrift ? 0.08 : 0) +
@@ -1307,7 +1305,7 @@ export function computeAiInput(
         other.id !== car.id &&
         Math.abs((other.pitBayP ?? track.spec.pitBoxProgress) - (car.pitBayP ?? track.spec.pitBoxProgress)) < .035 &&
         (pitStatuses[other.id] === 'servicing' ||
-          (other.inPitCorridor && other.pitLaneP > pitProj.p && other.pitLaneP <= track.pitBoxP + 0.08))
+          (other.inPitCorridor && other.pitLaneP > pitProj.p && other.pitLaneP <= pitProj.boxP + 0.08))
     );
 
     const lookAheadP =
@@ -1345,13 +1343,13 @@ export function computeAiInput(
     }
 
     // Queue cleanly ~12m before box if another car is inside/ahead
-    if (anotherCarBusyInBox && pitProj.p >= track.pitBoxP - 0.18 && pitProj.p < track.pitBoxP) {
+    if (anotherCarBusyInBox && pitProj.p >= pitProj.boxP - 0.18 && pitProj.p < pitProj.boxP) {
       const nearestAhead = allCars.reduce((closest, other) => {
         if (other === car || !other.inPitCorridor || other.pitLaneP <= pitProj.p ||
           Math.abs((other.pitBayP ?? track.spec.pitBoxProgress) - (car.pitBayP ?? track.spec.pitBoxProgress)) >= .035) return closest;
         return Math.min(closest, Math.hypot(other.x - car.x, other.z - car.z));
       }, Infinity);
-      const hold = nearestAhead < 7 || pitProj.p >= track.pitBoxP - 0.025;
+      const hold = nearestAhead < 7 || pitProj.p >= pitProj.boxP - 0.025;
       return {
         throttle: !hold && speed < 3 ? 0.16 : 0,
         brake: speed > (hold ? 0.5 : 4) ? 0.85 : 0,
@@ -1362,7 +1360,7 @@ export function computeAiInput(
 
     // Decelerate to a full stop inside the service box without reversing
     const distToBox = Math.hypot(pitProj.boxX - car.x, pitProj.boxZ - car.z);
-    if (pitProj.p <= track.pitBoxP + 0.05 && distToBox < 18) {
+    if (pitProj.p <= pitProj.boxP + 0.05 && distToBox < 18) {
       const targetStopSpeed = Math.max(0, (distToBox - 2.2) * 1.1);
       if (pitProj.inPitBox || distToBox < 3.4) {
         return { throttle: 0, brake: speed > 0.6 ? 1 : 0, steer, handbrake: true };

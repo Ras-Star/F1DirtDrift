@@ -33,6 +33,7 @@ export default defineConfig(() => {
           background_color: '#0B0F14',
           // Installed chrome and user-initiated DOM fullscreen have separate lifecycles.
           display: 'standalone',
+          display_override: ['fullscreen', 'standalone'],
           orientation: 'landscape',
           start_url: './',
           scope: './',
@@ -62,7 +63,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,glb}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,glb,wav}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

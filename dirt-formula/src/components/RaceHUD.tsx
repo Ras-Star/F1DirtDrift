@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -28,6 +28,7 @@ import { formatRaceTime as formatLapTime } from '../sim/raceTiming';
 import { RaceTimingTower, StewardReportControl } from './RaceTimingTower';
 import { KeyboardControls } from './KeyboardControls';
 import { useTouchDrivingLayout } from '../pwa/useTouchDrivingLayout';
+import { isTouchPrimaryDevice } from '../pwa/usePWA';
 import { getTrackById } from '../data/tracks';
 import { mapTouchWheelOffsetToSteer } from '../sim/controls';
 import { compileTrack } from '../sim/trackMath';
@@ -157,12 +158,34 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const [selectedCompound, setSelectedCompound] = useState<TyreCompound>(hud.compound);
   const steerPadRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
+  const rightToolbarRef = useRef<HTMLDivElement | null>(null);
+  const pedalsRef = useRef<HTMLDivElement | null>(null);
   const activeSteerPointerId = useRef<number | null>(null);
   const [steerKnobX, setSteerKnobX] = useState(0);
   const [wheelSteer, setWheelSteer] = useState(0);
 
   const touchSettings = settings.touch;
   const touchControls = useTouchDrivingLayout();
+  const showDriveControls = !spectatorSession && hud.phase !== 'intro_cam' && hud.phase !== 'paused' && hud.phase !== 'finished';
+  useLayoutEffect(() => {
+    const toolbar = rightToolbarRef.current;
+    const pedals = pedalsRef.current;
+    if (!toolbar || !pedals) return;
+    const fitTimingTower = () => {
+      const room = pedals.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom - 14;
+      toolbar.style.setProperty('--timing-available-height', Math.max(0, Math.floor(room)) + 'px');
+    };
+    const observer = new ResizeObserver(fitTimingTower);
+    observer.observe(toolbar);
+    observer.observe(pedals);
+    window.addEventListener('resize', fitTimingTower);
+    fitTimingTower();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', fitTimingTower);
+      toolbar.style.removeProperty('--timing-available-height');
+    };
+  }, [showDriveControls, touchControls, touchSettings.bottomOffset, touchSettings.size]);
   useEffect(() => {
     if (!touchControls) onTouchInput({ steer: 0, throttle: 0, brake: 0, handbrake: false });
   }, [touchControls, onTouchInput]);
@@ -355,7 +378,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             </div>
           </div>
 
-          {hud.phase !== 'paused' && <RaceTimingTower rows={hud.standings} />}
           {hud.phase === 'racing' && (mode === 'championship' || mode === 'quick_race') &&
             <StewardReportControl rows={hud.standings} reviews={hud.stewardReviews} nearby={hud.recentlyInvolved} onReport={onReportDriver} />}
           <div className="race-weather-strip" aria-label="Track conditions">
@@ -407,11 +429,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       )}
 
       {/* Top-Right Minimap, Surface & Pause/Camera Utility Buttons */}
-      <div className="absolute top-2.5 right-2.5 md:top-4 md:right-4 flex items-start gap-2">
+      <div ref={rightToolbarRef} className="race-right-toolbar">
         {hud.phase !== 'intro_cam' && (
           <>
             {!compactInCarActive && (
-              <div className="hidden lg:flex flex-col items-end px-3 py-2 rounded bg-[#0B0F14]/88 border border-slate-700/80">
+              <div className="race-surface-chip hidden lg:flex flex-col items-end px-3 py-2 rounded bg-[#0B0F14]/88 border border-slate-700/80">
                 <span className={`font-display text-xs font-bold tracking-wider ${surfMeta.color}`}>
                   {surfMeta.text}
                 </span>
@@ -423,7 +445,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             )}
 
             {/* Live Minimap with F/R Rival Indicators */}
-            <div className="w-18 h-18 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded bg-[#0B0F14]/88 border border-slate-700/80 p-1 relative">
+            <div className="race-minimap w-18 h-18 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded bg-[#0B0F14]/88 border border-slate-700/80 p-1 relative">
               <svg viewBox="0 0 100 100" className="w-full h-full">
                 <path
                   d={minimapData.pathD}
@@ -460,7 +482,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </>
         )}
 
-        <div className="flex flex-col gap-1.5 pointer-events-auto">
+        <div className="flex gap-1.5 pointer-events-auto">
           <button
             type="button"
             onClick={onTogglePause}
@@ -486,6 +508,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </button>}
         </div>
 
+        {hud.phase !== 'intro_cam' && hud.phase !== 'paused' && (
+          <RaceTimingTower rows={hud.standings} rally={hud.rallyStage} startCollapsed={touchControls || isTouchPrimaryDevice()} />
+        )}
+
         {/* Debug-only diagnostics readout (?debug=1) */}
         {hud.diagnostics && (
           <div
@@ -504,7 +530,14 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
       <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
-        {hud.phase === 'formation' && <div role="status" className="formation-lap-banner"><span className="formation-lights"><i /><i /><i /><i /><i /></span><strong>Formation lap · 1 lap</strong><span>Hold your position · no passing · warm tyres · stop in your grid box</span></div>}
+        {hud.phase === 'formation' && (
+          <div role="status" className="formation-lap-banner">
+            <span className="formation-lights" aria-hidden="true"><i /><i /><i /><i /></span>
+            <strong>Formation lap</strong>
+            <span>Assisted warm-up. Take control at lights out.</span>
+            <progress aria-label="Formation lap progress" value={hud.formationProgress ?? 0} max={1} />
+          </div>
+        )}
         {hud.phase === 'racing' && (hud.stageStartDelaySeconds ?? 0) > 0 && <div role="status" className="rally-stage-start-banner"><strong>ROAD ORDER</strong><span>Your stage start in {hud.stageStartDelaySeconds}s · hold position</span></div>}
         {Boolean(hud.virtualSafetyCarSeconds) && hud.phase === 'racing' && <div role="status" className="virtual-safety-car-banner"><ShieldAlert size={15} /> VIRTUAL SAFETY CAR · SLOW DOWN · {hud.virtualSafetyCarSeconds}s</div>}
         {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">Stewards · Slow down near the incident</div>}
@@ -591,17 +624,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           className="pointer-events-auto rounded border border-sky-300/45 bg-slate-950/90 px-2 py-1.5 text-xs font-bold text-sky-100">
           {teamSession === 'qualifying' ? 'Finish qualifying' : 'End practice'}
         </button>}
-        {hud.radio && (hud.phase === 'racing' || hud.phase === 'formation') && <section role="status" aria-label={hud.radio.source === 'Stewards' ? 'Steward message' : 'Team radio message'}
-          className={hud.radio.source === 'Stewards' ? 'race-radio-chat race-radio-stewards' : 'race-radio-chat'}>
-          <span className="race-radio-avatar" aria-hidden="true">
-            {hud.radio.source === 'Stewards' ? <ShieldAlert size={18} /> : hud.radio.source === 'Teammate' ? <UsersRound size={18} /> : hud.radio.source === 'Commentary' ? <Radio size={18} /> : <Headphones size={18} />}
-          </span>
-          <div className="race-radio-copy">
-            <strong>{hud.radio.source === 'Stewards' ? 'Race control' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate radio' : 'Race engineer'}</strong>
-            {hud.radio.driverText && <p className="race-radio-driver">You: {hud.radio.driverText}</p>}
-            <p>{hud.radio.text}</p>
-            {hud.radio.teammateText && <p className="race-radio-teammate">Teammate: {hud.radio.teammateText}</p>}
-          </div>
+        {hud.raceControlRadio && hud.phase === 'racing' && <section role="status" aria-label="Race control message" className="race-control-message">
+          <ShieldAlert size={16} /><div><strong>Race control</strong><p>{hud.raceControlRadio.text}</p></div>
         </section>}
 
         {hud.wrongWay && (
@@ -664,12 +688,25 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         )}
       </div>
 
+        {hud.radio && (hud.phase === 'racing' || hud.phase === 'formation') && <section role="status" aria-label={'Team radio message'}
+          className="race-radio-chat race-team-radio" data-touch={touchControls}>
+          <span className="race-radio-avatar" aria-hidden="true">
+            {hud.radio.source === 'Teammate' ? <UsersRound size={18} /> : hud.radio.source === 'Commentary' ? <Radio size={18} /> : <Headphones size={18} />}
+          </span>
+          <div className="race-radio-copy">
+            <strong>{hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate radio' : 'Race engineer'}</strong>
+            {hud.radio.driverText && <p className="race-radio-driver">You: {hud.radio.driverText}</p>}
+            <p>{hud.radio.text}</p>
+            {hud.radio.teammateText && <p className="race-radio-teammate">Teammate: {hud.radio.teammateText}</p>}
+          </div>
+        </section>}
+
       {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
       {spectatorSession && hud.phase !== 'paused' && hud.phase !== 'finished' && <aside className="reserve-spectator-panel" aria-label="Reserve driver practice">
         <div><strong>Reserve practice · watch-only</strong><span>{hud.driverName} · Lap {hud.lap}/{hud.totalLaps} · P{hud.position}/{hud.totalCars}</span></div>
         <button type="button" className="career-button" onClick={onFinishTimeTrialEarly}>Finish practice</button>
       </aside>}
-      {!spectatorSession && hud.phase !== 'intro_cam' && hud.phase !== 'paused' && hud.phase !== 'finished' && (
+      {showDriveControls && (
         <div
           className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
           data-layout={touchControls ? 'touch' : 'keyboard'}
@@ -714,7 +751,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   </li>)}</ol></details> : null}
                 </div>
               </details>}
-              {mode !== 'time_trial' && (
+              {mode !== 'time_trial' && !hud.rallyStage && hud.phase === 'racing' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -951,7 +988,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
           {/* Right-thumb controls: independent shift rail and pedals. */}
           {touchControls ? (
-          <div className={`race-controls-right pointer-events-auto origin-bottom-right ${sizeScale}`}>
+          <div ref={pedalsRef} className={`race-controls-right pointer-events-auto origin-bottom-right ${sizeScale}`}>
             <div className="race-controls-right-upper">
               <MobileShiftRail mode={hud.drivingMode} manual={hud.transmission === 'manual'} gear={hud.gear}
                 shifterStyle={touchSettings.shifterStyle}

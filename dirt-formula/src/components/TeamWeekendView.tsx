@@ -64,7 +64,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
   const nextSessionLabel = rallyWeekend
     ? nextSession === 'practice' ? 'Run reconnaissance' : 'Start SS' + (rallyStageIndex + 1) + (weekend.powerStage ? ' · Power Stage' : '')
     : nextSession === 'practice' ? 'Start practice' : nextSession === 'qualifying' ? 'Start qualifying' : 'Start Grand Prix';
-  const stopsValid = weekend.stops.every((stop, index) => stop.lap >= 2 && stop.lap < laps &&
+  const stopsValid = rallyWeekend || weekend.stops.every((stop, index) => stop.lap >= 2 && stop.lap < laps &&
     (index === 0 || stop.lap > weekend.stops[index - 1].lap));
   const selectClass = 'rounded border border-slate-600 bg-slate-950 px-2 py-2 text-xs text-slate-100';
   const actionClass = 'rounded bg-sky-300 px-3 py-2 text-xs font-bold text-slate-950';
@@ -81,10 +81,15 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             <h1 id="weekend-title" className="font-display text-2xl font-bold sm:text-3xl">{track.name}</h1>
             <p className="text-xs text-slate-300">{getCarById(season.carId).name} · {laps} laps · {getVenueRules(track.id).cue}</p>
           </div>
-          <button type="button" disabled={nextSession === 'race' && !stopsValid} onClick={() => nextSession === 'race' ? onRace() : onDrive(nextSession)}
-            className="inline-flex items-center gap-2 rounded bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-45">
-            <Flag size={16} /> {nextSessionLabel}{nextSession === 'race' ? ' · P' + gridPosition : ''}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {rallyWeekend && nextSession === 'practice' && <button type="button" onClick={onRace} className="career-button">
+              Start stage without recce
+            </button>}
+            <button type="button" disabled={nextSession === 'race' && !stopsValid} onClick={() => nextSession === 'race' ? onRace() : onDrive(nextSession)}
+              className="inline-flex items-center gap-2 rounded bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-45">
+              <Flag size={16} /> {nextSessionLabel}{nextSession === 'race' ? ' · P' + gridPosition : ''}
+            </button>
+          </div>
         </header>
 
         <nav className="weekend-flow" aria-label="Race weekend flow">
@@ -200,7 +205,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               </div>
               {season.contract && !rallyWeekend && <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-700 pt-2">
                 <div><h3 className="font-bold">Practice · reserve driver</h3><p>{season.contract.reserve} · Best lap: {formatRaceTime(weekend.reserveBestMs ?? null)}</p></div>
-                <button type="button" className={actionClass} onClick={() => onDrive('reserve_practice')}>Drive as reserve</button>
+                <button type="button" className={actionClass} onClick={() => onDrive('reserve_practice')}>Watch reserve practice</button>
               </div>}
               {!rallyWeekend && <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-700 pt-3">
                 <div><h2 className="font-display font-bold">Qualifying</h2>

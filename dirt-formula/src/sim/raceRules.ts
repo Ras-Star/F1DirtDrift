@@ -19,16 +19,16 @@ import {
 import { aggregateDamage, CarPhysicsState, createInitialCarPhysics } from './physics';
 import { CompiledTrack, computeTrackForwardDelta, getInterpolatedTrackPoint } from './trackMath';
 
-/** Formation pace rises only when the car ahead leaves enough room to hold position. */
-export function formationTargetSpeed(gapMeters: number): number {
-  if (!Number.isFinite(gapMeters)) return 19;
-  return Math.max(8, Math.min(19, 8 + Math.max(0, gapMeters) * 0.45));
+// A shared distance keeps the field in grid order, including through the last corner.
+export function advanceFormation(distance: number, speed: number, length: number, dt: number) {
+  const remaining = Math.max(0, length - distance);
+  const nextSpeed = Math.min(23, speed + 4 * dt, Math.sqrt(8 * remaining));
+  const nextDistance = Math.min(length, distance + (speed + nextSpeed) * .5 * dt);
+  return { distance: nextDistance, speed: nextDistance === length ? 0 : nextSpeed };
 }
 
-/** Grid cars start just before the line: one wrap plus return to their grid s is one lap. */
-export function formationLapComplete(initialS: number, currentS: number, lineCrossings: number): boolean {
-  return lineCrossings + currentS - initialS >= 1;
-}
+export const RALLY_FINISH_S = .78;
+export const RALLY_START_DISTANCE = 12;
 
 export interface HybridPracticeState {
   active: boolean;
@@ -74,7 +74,8 @@ export function createInitialRaceRules(
   tutorialLesson?: TutorialLesson,
   startingCompound?: TyreCompound,
   driverName?: string,
-  championshipGrid?: ChampionshipStanding[]
+  championshipGrid?: ChampionshipStanding[],
+  rallyStage = false
 ): { rules: RaceSessionRules; physicsCars: CarPhysicsState[] } {
   const defaultCompound: TyreCompound =
     startingCompound ?? (weather === 'rain' ? 'wet_tread' : 'hybrid_medium');
@@ -135,7 +136,6 @@ export function createInitialRaceRules(
 
   const startStyle = getVenueRules(track.spec.id).start;
   const competitive = mode === 'championship' || mode === 'quick_race';
-  const rallyStage = mode === 'championship' && championshipGrid?.length === 6;
   const rallyStart = competitive && (startStyle === 'marshal' || rallyStage);
   const gridSpacing = rallyStart ? 11 : 9.5;
   const countdownDuration = mode === 'tutorial' || mode === 'free_run' ? 0.5
@@ -148,7 +148,7 @@ export function createInitialRaceRules(
     // or Asphalt approach before Clay/Gravel transition for Hybrid Practice
     const row = rallyStage ? gridIndex : Math.floor(gridIndex / 2);
     const col = gridIndex % 2;
-    const backDist = rallyStage ? 12 + row * 18 : 10 + row * gridSpacing + (rallyStart ? col * 3 : 0);
+    const backDist = rallyStage ? RALLY_START_DISTANCE + row * 18 : 10 + row * gridSpacing + (rallyStart ? col * 3 : 0);
     const firstDrive = mode === 'tutorial' && tutorialLesson === 'first_drive';
     const gridS =
       mode === 'tutorial' && tutorialLesson === 'pitting'
@@ -394,14 +394,16 @@ export function stepRaceRules(
   }
 
   rules.raceElapsedMs += dt * 1000;
-  const cpFractions = track.spec.checkpointFractions;
+  const cpFractions = rules.rallyStage
+    ? track.spec.checkpointFractions.filter((fraction) => fraction < RALLY_FINISH_S)
+    : track.spec.checkpointFractions;
   const worldRace = rules.mode === 'championship' && rules.racers.length > 6;
   const lapCrossings: Array<{ racer: RacerRaceState; time: number }> = [];
 
   for (let i = 0; i < rules.racers.length; i++) {
     const racer = rules.racers[i];
     const phys = physicsCars[i];
-    if (!racer || !phys || racer.finished || racer.retirement) continue;
+    if (!racer || !phys || racer.finished || racer.retirement || (rules.rallyStage && !racer.stageReleased)) continue;
 
     racer.damage = aggregateDamage(racer.partDamage);
     if (rules.mode === 'quick_race' || rules.mode === 'championship') {
@@ -536,13 +538,26 @@ export function stepRaceRules(
       racer.currentSector = 2;
     }
 
+    if (rules.rallyStage && prevS < RALLY_FINISH_S && newS >= RALLY_FINISH_S &&
+        forwardDelta > 0 && newS - prevS < .02 && !phys.offTrack &&
+        racer.nextCheckpoint >= cpFractions.length) {
+      const crossingMs = rules.raceElapsedMs - dt * 1000 * (newS - RALLY_FINISH_S) / forwardDelta;
+      const stageMs = Math.max(0, crossingMs - (racer.stageStartOffsetMs ?? 0));
+      racer.lastLapMs = racer.bestLapMs = racer.rawFinishTimeMs = stageMs;
+      racer.completedLaps = 1;
+      racer.totalProgress = 1;
+      racer.finished = true;
+      if (racer.isPlayer) playerFinishedJustNow = true;
+      continue;
+    }
+
     // Start/finish crossing detection (works cleanly on track or via pit lane)
     if (prevS > 0.85 && newS < 0.15 && forwardDelta > 0) {
       const crossingMs = rules.raceElapsedMs - dt * 1000 * Math.min(1, newS / forwardDelta);
       if (racer.totalProgress < 0) {
         racer.totalProgress = newS;
-        racer.currentLapStartMs = crossingMs;
-      } else if (racer.nextCheckpoint >= cpFractions.length) {
+        if (!rules.rallyStage) racer.currentLapStartMs = crossingMs;
+      } else if (!rules.rallyStage && racer.nextCheckpoint >= cpFractions.length) {
         const lapMs = crossingMs - racer.currentLapStartMs;
         racer.lastLapMs = lapMs;
         if (racer.bestLapMs === null || lapMs < racer.bestLapMs) {
@@ -576,7 +591,7 @@ export function stepRaceRules(
           }
         }
       } else {
-        racer.currentLapStartMs = crossingMs;
+        if (!rules.rallyStage) racer.currentLapStartMs = crossingMs;
         racer.nextCheckpoint = 0;
         racer.currentSector = 0;
         racer.sectorTimesMs = [null, null, null];
@@ -598,6 +613,8 @@ export function stepRaceRules(
     } else if (newS < 0.2) {
       racer.totalProgress = newS;
     }
+
+    if (rules.rallyStage) continue; // Crew service happens between timed stages.
 
     // Missed pit entry guidance for player
     if (racer.pitStatus === 'requested') {

@@ -290,6 +290,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
             </div>
           )}
 
+          {step < 3 && rallySeries && validEntry && (
+            <button type="button" className="career-button" onClick={triggerLaunch}>Enter Rally Cup</button>
+          )}
           {mode === 'tutorial' ? (
             <button
               type="button"

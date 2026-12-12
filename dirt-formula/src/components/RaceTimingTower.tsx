@@ -1,6 +1,6 @@
 import { TeamMark, teamName } from './TeamMark';
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Flag, ListOrdered } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flag } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById } from '../data/cars';
 import { fastestTimedLap, formatRaceTime } from '../sim/raceTiming';
 import type { LiveStanding, StewardReview } from '../types/game';
@@ -23,63 +23,50 @@ function interval(row: LiveStanding): string {
   return `+${(row.gapMs / 1000).toFixed(row.gapMs < 10_000 ? 2 : 1)}`;
 }
 
-export function RaceTimingTower({ rows }: { rows: LiveStanding[] }) {
-  const [open, setOpen] = useState(false);
-  if (rows.length < 2) return null;
+export function RaceTimingTower({ rows, rally = false, startCollapsed = false }: {
+  rows: LiveStanding[]; rally?: boolean; startCollapsed?: boolean;
+}) {
+  const [open, setOpen] = useState(!startCollapsed);
+  const player = rows.find(row => row.isPlayer);
   const fastest = fastestTimedLap(rows);
-  const player = rows.find((row) => row.isPlayer);
-  if (!open) return <aside className="timing-tower timing-tower-closed" data-drawer-open="false">
-    <button type="button" className="timing-tower-tab" aria-label="Open race classification" aria-expanded="false"
-      onClick={() => setOpen(true)} title="Race classification">
-      <ListOrdered size={17} /><strong>{player ? 'P' + player.position : 'TIMING'}</strong><span>CLASSIFICATION</span><ChevronLeft size={14} />
-    </button>
-  </aside>;
+  if (rows.length < 2) return null;
   return (
-    <aside className="timing-tower" data-drawer-open="true">
-      <div className="timing-tower-heading">
-        <span><ListOrdered size={14} /> Race order</span>
-        <span className="timing-tower-caption">LIVE · GAP TO LEADER</span>
-        <button
-          type="button"
-          className="timing-tower-close"
-          aria-label="Collapse race classification"
-          aria-expanded="true"
-          onClick={() => setOpen(false)}
-        >
-          <ChevronRight size={18} />
-        </button>
-      </div>
-      <div className="timing-tower-scroll"><table aria-label="Live race classification">
-        <thead><tr><th scope="col">Pos</th><th scope="col">No.</th><th scope="col">Driver / team</th><th scope="col" className="timing-compound-column">Tyre</th><th scope="col">Stops</th><th scope="col">Gap</th><th scope="col" className="timing-last-lap">Last lap</th></tr></thead>
-        <tbody>
-          {rows.map(row => (
-            <tr key={row.id} data-player={row.isPlayer} data-teammate={row.teamId === 'player_team' && !row.isPlayer}>
-              <td>{String(row.position).padStart(2, '0')}</td>
-              <td className="timing-car-number">{row.raceNumber ?? '—'}</td>
-              <th scope="row" title={row.name + ' · ' + (row.teamId ? teamName(row.teamId, row.liveryId) : getCarById(row.carId ?? 'vanguard').name)}>
-                <span className="timing-driver">
-                {row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}
-                <span className="timing-driver-copy"><span className="timing-driver-name">{row.name}{row.isPlayer && row.name.trim().toUpperCase() !== 'YOU' ? ' · YOU' : row.teamId === 'player_team' && !row.isPlayer ? ' · TEAM' : ''}</span>
-                  <small className="timing-team-name">{row.teamId ? teamName(row.teamId, row.liveryId) : getCarById(row.carId ?? 'vanguard').name}</small></span>
-                {row.numberOneDriver && <abbr className="timing-number-one" title="Team's number-one driver">#1</abbr>}
-                {row.id === fastest?.id && <span className="timing-fastest" title="Fastest lap" aria-label="Fastest lap"> FL</span>}
-                </span>
-              </th>
-              <td className="timing-compound-column">
-                <span className="timing-tyre" style={{ color: tyreColor[row.compound] }} title={COMPOUND_SPECS[row.compound].name}>
-                  {COMPOUND_SPECS[row.compound].short[0]}
-                </span>
-              </td>
-              <td className="timing-pit-stops" title="Completed pit stops">{row.pitStops ?? 0}</td>
-              <td title={row.penaltySeconds ? `Includes +${row.penaltySeconds}s of penalties at classification` : undefined}>
-                {interval(row)}{row.penaltySeconds > 0 && <span className="timing-penalty"> *</span>}
-              </td>
-              <td className="timing-last-lap">{row.lastLapMs ? formatRaceTime(row.lastLapMs) : '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
-      {fastest && <div className="timing-fastest-row"><span title={fastest.name}>FASTEST · {fastest.name}</span><time>{formatRaceTime(fastest.bestLapMs)}</time></div>}
+    <aside className="race-classification" data-open={open} aria-label={rally ? 'Stage timing' : 'Race classification'}>
+      <button type="button" className="classification-toggle" aria-expanded={open}
+        aria-label={open ? 'Collapse race classification' : 'Open race classification'} onClick={() => setOpen(!open)}>
+        {open ? <><span>{rally ? 'Stage timing' : 'Race order'}</span><ChevronRight size={15} /></>
+          : <><ChevronLeft size={15} /><strong>{player ? 'P' + player.position : '—'}</strong></>}
+      </button>
+      {open && <>
+        <div className="classification-scroll">
+          <table aria-label="Live race classification">
+            <thead><tr><th scope="col">P</th><th scope="col">Driver</th><th scope="col">{rally ? 'Stage' : 'Gap'}</th>
+              {!rally && <th scope="col" title="Tyre compound">Tyre</th>}</tr></thead>
+            <tbody>{rows.map(row => {
+              const team = row.teamId ? teamName(row.teamId, row.liveryId) : getCarById(row.carId ?? 'vanguard').name;
+              const teammate = row.teamId === 'player_team' && !row.isPlayer;
+              const stageTime = row.retirement ? 'DNF' : row.bestLapMs
+                ? formatRaceTime(row.bestLapMs + row.penaltySeconds * 1000) : '—';
+              return <tr key={row.id} data-player={row.isPlayer} data-teammate={teammate}>
+                <td>{row.position}</td>
+                <th scope="row" title={row.name + ' · ' + team + (teammate ? ' · Teammate' : '')}>
+                  <span className="classification-driver">
+                    {row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}
+                    <span>{row.name}</span>
+                    {row.id === fastest?.id && !rally && <abbr title="Fastest lap">FL</abbr>}
+                  </span>
+                </th>
+                <td title={row.penaltySeconds ? '+' + row.penaltySeconds + 's penalty' : undefined}>
+                  {rally ? stageTime : interval(row)}{row.penaltySeconds > 0 ? '*' : ''}
+                </td>
+                {!rally && <td><span className="classification-tyre" style={{ color: tyreColor[row.compound] }}
+                  title={COMPOUND_SPECS[row.compound].name}>{COMPOUND_SPECS[row.compound].short[0]}</span></td>}
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+        {!rally && fastest?.bestLapMs && <div className="classification-fastest"><span>{fastest.name}</span><time>{formatRaceTime(fastest.bestLapMs)}</time></div>}
+      </>}
     </aside>
   );
 }

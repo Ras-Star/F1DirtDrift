@@ -15,6 +15,9 @@ class SoundEngine {
   private osc2: OscillatorNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
   private engineActiveGain: GainNode | null = null;
+  private engineSample: AudioBufferSourceNode | null = null;
+  private engineSampleGain: GainNode | null = null;
+  private engineSampleRequested = false;
 
   // Surface / skid / gravel noise nodes
   private surfaceNoiseSrc: AudioBufferSourceNode | null = null;
@@ -46,7 +49,8 @@ class SoundEngine {
   private musicStep = 0;
   private musicPlaying = false;
   private lastGravelTick = 0;
-  private lastGear = 1;
+  private lastGear: number | null = null;
+  private lastDrivingUpdate = -Infinity;
   private lastImpactTime = 0;
   private lastCoachTime = 0;
   private lastCoachText = '';
@@ -120,7 +124,11 @@ class SoundEngine {
     this.effectsGain.connect(this.masterGain);
     this.ambienceGain.connect(this.masterGain);
     this.musicGain.connect(this.masterGain);
-    this.masterGain.connect(ctx.destination);
+    // Leave headroom for impact, engine and pit effects occurring at the same time.
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -12;
+    compressor.ratio.value = 4;
+    this.masterGain.connect(compressor).connect(ctx.destination);
 
     // Create 2s white/pink noise buffer
     const len = ctx.sampleRate * 2;
@@ -348,6 +356,7 @@ class SoundEngine {
     surface: SurfaceType;
     weather: ResolvedWeather;
     enginePitchBase?: number;
+    manual?: boolean;
   }): void {
     if (!this.ctx || !this.unlocked || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
@@ -359,11 +368,20 @@ class SoundEngine {
       return;
     }
 
+    if (now - this.lastDrivingUpdate < .028) return;
+    this.lastDrivingUpdate = now;
+    if (!this.engineSampleRequested && this.engineActiveGain) {
+      this.engineSampleRequested = true;
+      void this.loadEngineSample(this.ctx, this.engineActiveGain);
+    }
+
     // Engine frequency & timbre (per-car pitch voice, audible grid idle included)
     const pitchBase = params.enginePitchBase ?? 62;
     const baseFreq = pitchBase + params.rpmRatio * (165 + pitchBase * 0.45);
     this.osc1?.frequency.setTargetAtTime(baseFreq, now, 0.03);
-    this.osc2?.frequency.setTargetAtTime(baseFreq * 1.5, now, 0.03);
+    this.osc2?.frequency.setTargetAtTime(baseFreq * (pitchBase < 59 ? 2 : 1.5), now, 0.03);
+    this.engineSample?.playbackRate.setTargetAtTime((.72 + params.rpmRatio * 1.67) * pitchBase / 62, now, .045);
+    this.engineSampleGain?.gain.setTargetAtTime(.28 + params.throttle * .42, now, .04);
     this.engineFilter?.frequency.setTargetAtTime(
       460 + params.rpmRatio * 1250 + params.throttle * 650,
       now,
@@ -377,11 +395,11 @@ class SoundEngine {
       0.035
     );
 
-    if (params.gear !== this.lastGear && params.gear >= -1) {
+    if (!params.manual && this.lastGear !== null && params.gear !== this.lastGear && params.gear >= -1) {
       const dir: 'up' | 'down' = params.gear > this.lastGear ? 'up' : 'down';
       this.playGearShift(dir, false);
-      this.lastGear = params.gear;
     }
+    this.lastGear = params.gear;
 
     // Surface tire & slip sound
     const absSlip = Math.abs(params.slipAngle);
@@ -425,6 +443,25 @@ class SoundEngine {
       0.1
     );
     this.ambienceActiveGain?.gain.setTargetAtTime(windLevel, now, 0.1);
+  }
+
+  private async loadEngineSample(ctx: AudioContext, output: GainNode): Promise<void> {
+    try {
+      const response = await fetch(import.meta.env.BASE_URL + 'sfx/engine-loop.wav');
+      if (!response.ok) return;
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      const sample = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      sample.buffer = buffer;
+      sample.loop = true;
+      sample.connect(gain).connect(output);
+      sample.start();
+      this.engineSample = sample;
+      this.engineSampleGain = gain;
+    } catch {
+      // Driving audio continues with the synthesizer if the recording is unavailable.
+    }
   }
 
   public playMenuClick(): void {
@@ -722,8 +759,8 @@ class SoundEngine {
         };
         const voices = synth.getVoices();
         const genderPattern = profile.gender === 'feminine'
-          ? /female|woman|samantha|karen|victoria|susan|tessa|moira|fiona|ava|zira|jenny|aria|siri/i
-          : /male|man|daniel|david|alex|james|mark|george|oliver|guy|tom/i;
+          ? /\bfemale\b|\bwoman\b|samantha|karen|victoria|susan|tessa|moira|fiona|ava|zira|jenny|aria|siri/i
+          : /\bmale\b|\bman\b|daniel|david|alex|james|mark|george|oliver|guy|tom/i;
         const language = navigator.language.toLowerCase().split('-')[0];
         const voice = voices.find((item) => genderPattern.test(item.name) && item.lang.toLowerCase().startsWith(language))
           ?? voices.find((item) => genderPattern.test(item.name))
@@ -753,6 +790,8 @@ class SoundEngine {
 
   public silenceLooping(): void {
     this.hornActive = false;
+    this.lastGear = null;
+    this.lastDrivingUpdate = -Infinity;
     this.cancelCoachSpeech();
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
