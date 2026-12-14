@@ -130,9 +130,15 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
           <TrackBriefing track={getTrackById(inspectTrackId ?? track.id)} season={season} weekend={weekend} weather={weather} laps={laps} onInspect={setInspectTrackId} onAgree={onMeeting} />
         </details>
         {season.contract && <section className="career-card" aria-label="Season driver announcement">
+          <div className="mb-2 flex gap-2">
+            <img className="size-10 rounded bg-slate-800" alt="Driver" src={import.meta.env.BASE_URL + 'portraits/driver.svg'} />
+            <img className="size-10 rounded bg-slate-800" alt="Teammate" src={import.meta.env.BASE_URL + 'portraits/teammate.svg'} />
+          </div>
           <h2 className="font-bold">{season.contract.teamName} driver line-up</h2>
           <p>Race drivers: {grid.find(({ driver }) => driver.isPlayer)?.driver.name} and {season.contract.teammate}</p>
-          <p>Reserve: {season.contract.reserve} · eligible for free practice only</p>
+          {weekend.announceUpgrade && weekend.upgrade && weekend.upgrade !== 'standard' &&
+            <p className="text-xs text-amber-200">Team news: {weekend.upgrade === 'low_drag' ? 'Low-drag package fitted' : 'Loose-surface package fitted'}.</p>}
+          <p className="flex items-center gap-2"><img className="size-8 rounded bg-slate-800" alt="" src={import.meta.env.BASE_URL + 'portraits/reserve.svg'} />Reserve: {season.contract.reserve}</p>
           <label className="mt-2 flex flex-wrap items-center gap-2 text-xs">Number-one driver
             <select className={selectClass} value={weekend.numberOneDriverRacerId ?? season.numberOneDriverRacerId ?? 'player'}
               onChange={(event) => onNumberOne(event.target.value, false)}>
@@ -232,6 +238,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                     SS{index + 1} · {getTrackById(stageTrackId).name}
                   </li>)}
                 </ol>
+                <p className="mt-2 text-xs text-slate-300">One optional 8-second service stop. The stage clock keeps running.</p>
                 {weekend.powerStage && <p className="mt-2 rounded border border-amber-400/40 bg-amber-400/10 p-2 text-xs text-amber-100">Power Stage finale · bonus points for the five fastest crews.</p>}
               </div>}
               {!rallyWeekend && <details className="mt-2 rounded bg-slate-950/70 px-2 py-1.5 text-xs">
@@ -254,12 +261,25 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
           </div>
 
           <section className="space-y-3">
+            {season.contract && <details className="career-card">
+              <summary className="font-bold">Weekend upgrade</summary>
+              <label className="my-2 flex items-center gap-2 text-xs">Fit package
+                <select className={selectClass} value={weekend.upgrade ?? 'standard'} onChange={(event) =>
+                  onChange({ ...weekend, upgrade: event.target.value as TeamWeekend['upgrade'] })}>
+                  <option value="standard">Standard</option>
+                  <option value="low_drag">Low drag / faster straights</option>
+                  <option value="rough_surface">Loose grip / lower top speed</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(weekend.announceUpgrade)}
+                onChange={event => onChange({ ...weekend, announceUpgrade: event.target.checked })} /> Announce in the paddock</label>
+            </details>}
             <ChassisSetupSelector value={weekend.chassisSetup ?? 'balanced'} onChange={(chassisSetup) => onChange({ ...weekend, chassisSetup })} />
             <div className="rounded-lg border border-slate-700 bg-[#121b2a] p-3" data-weekend-kind={rallyWeekend ? 'rally' : 'grand-prix'}>
               <h2 className="flex items-center gap-2 font-display font-bold"><Wrench size={16} className="text-amber-300" /> {rallyWeekend ? 'Service park ' + '·' + ' prepare the car' : 'Race strategy'}</h2>
               <p className="mt-1 text-xs text-slate-300">{recommended.lapKm.toFixed(2)} km per lap · {Math.round(recommended.looseShare * 100)}% loose surface · {weather === 'auto' ? 'Changeable forecast' : weather}</p>
               <p className="mt-1 text-xs text-slate-300">Tyre guide: hybrid for mixed or paved laps · gravel for loose ground · wet for a rain-soaked track.</p>
-              <p hidden={!rallyWeekend} className="mt-1 text-xs text-slate-300">No service stop on a special stage. The crew prepares tyres and set-up in the service park between stages.</p>
+              <p hidden={!rallyWeekend} className="mt-1 text-xs text-slate-300">Set up here between stages, or use the timed bay on the route.</p>
               <label hidden={rallyWeekend} className="mt-2 flex flex-wrap items-center gap-2 text-xs">Pit crew plan
                 <select className={selectClass} value={weekend.pitCrewPlan ?? 'balanced'}
                   onChange={(event) => onChange({ ...weekend, pitCrewPlan: event.target.value as TeamWeekend['pitCrewPlan'] })}>
@@ -311,7 +331,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                 onClick={() => onChange({ ...weekend, stops: [...weekend.stops, { lap: nextStopLap, compound: weekend.startingCompound }] })}>
                 <Plus size={14} /> Add planned pit stop
               </button>}
-              <p className="mt-2 text-xs text-slate-300">{stopsValid ? 'The engineer calls your windows. You decide when to box.' : 'Enter increasing lap numbers before the final lap.'}</p>
+              <p className="mt-2 text-xs text-slate-300">{stopsValid ? 'The engineer calls your windows. You decide when to box.' : 'Choose pit laps before the finish.'}</p>
               {season.format === 'world' && <p className="mt-1 text-xs text-slate-300">Each works team has its own pit bay and crew. Your teammate aims to pit one lap later, unless tyre wear or rain changes the plan.</p>}
             </div>
           </section>

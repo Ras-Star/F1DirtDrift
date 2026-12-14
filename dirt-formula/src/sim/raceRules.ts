@@ -1,3 +1,5 @@
+import { rallyFinishFraction, RALLY_SERVICE_START_S, RALLY_SERVICE_END_S, RALLY_SERVICE_SECONDS } from './rallyRoute';
+export { RALLY_FINISH_S } from './rallyRoute';
 import { structuralFailure } from './raceDecisions';
 import { AI_RIVAL_PROFILES, getCarById } from '../data/cars';
 import { getVenueRules } from '../data/venueRules';
@@ -27,7 +29,6 @@ export function advanceFormation(distance: number, speed: number, length: number
   return { distance: nextDistance, speed: nextDistance === length ? 0 : nextSpeed };
 }
 
-export const RALLY_FINISH_S = .78;
 export const RALLY_START_DISTANCE = 12;
 
 export interface HybridPracticeState {
@@ -394,8 +395,9 @@ export function stepRaceRules(
   }
 
   rules.raceElapsedMs += dt * 1000;
+  const stageFinish = rallyFinishFraction(track.spec);
   const cpFractions = rules.rallyStage
-    ? track.spec.checkpointFractions.filter((fraction) => fraction < RALLY_FINISH_S)
+    ? track.spec.checkpointFractions.filter((fraction) => fraction < stageFinish)
     : track.spec.checkpointFractions;
   const worldRace = rules.mode === 'championship' && rules.racers.length > 6;
   const lapCrossings: Array<{ racer: RacerRaceState; time: number }> = [];
@@ -538,10 +540,10 @@ export function stepRaceRules(
       racer.currentSector = 2;
     }
 
-    if (rules.rallyStage && prevS < RALLY_FINISH_S && newS >= RALLY_FINISH_S &&
+    if (rules.rallyStage && prevS < stageFinish && newS >= stageFinish &&
         forwardDelta > 0 && newS - prevS < .02 && !phys.offTrack &&
         racer.nextCheckpoint >= cpFractions.length) {
-      const crossingMs = rules.raceElapsedMs - dt * 1000 * (newS - RALLY_FINISH_S) / forwardDelta;
+      const crossingMs = rules.raceElapsedMs - dt * 1000 * (newS - stageFinish) / forwardDelta;
       const stageMs = Math.max(0, crossingMs - (racer.stageStartOffsetMs ?? 0));
       racer.lastLapMs = racer.bestLapMs = racer.rawFinishTimeMs = stageMs;
       racer.completedLaps = 1;
@@ -614,7 +616,35 @@ export function stepRaceRules(
       racer.totalProgress = newS;
     }
 
-    if (rules.rallyStage) continue; // Crew service happens between timed stages.
+    if (rules.rallyStage) {
+      // Dirt Formula uses one optional timed remote service stop, unlike a WRC special stage.
+      if (racer.isPlayer && racer.pitStatus === 'requested' && (rules.pitStopsByRacer[racer.id] ?? 0) === 0 &&
+          newS >= RALLY_SERVICE_START_S && newS <= RALLY_SERVICE_END_S &&
+          proj.lateralOffset <= -proj.halfWidth * .54 && !phys.offTrack && Math.abs(phys.speed) < .55) {
+        racer.pitStatus = 'servicing';
+        racer.pitServiceCompound = racer.pitTargetCompound;
+        racer.pitServiceWing = racer.partDamage.frontWing > .04;
+        racer.pitServiceDuration = RALLY_SERVICE_SECONDS;
+        racer.pitTimer = RALLY_SERVICE_SECONDS;
+        phys.vx = phys.vz = phys.speed = 0;
+        pitEvent = 'servicing';
+      } else if (racer.pitStatus === 'servicing') {
+        racer.pitTimer = Math.max(0, racer.pitTimer - dt);
+        if (racer.pitTimer === 0) {
+          racer.pitStatus = 'released';
+          racer.compound = racer.pitServiceCompound ?? racer.compound;
+          racer.tyreWear = 0;
+          racer.partDamage.frontWing = 0;
+          racer.partDamage.steering *= .8;
+          racer.partDamage.suspension *= .8;
+          racer.damage = aggregateDamage(racer.partDamage);
+          phys.tyreTemperatureC = freshTyreTemperature(racer.compound);
+          rules.pitStopsByRacer[racer.id] = 1;
+          pitEvent = 'released';
+        }
+      }
+      continue;
+    }
 
     // Missed pit entry guidance for player
     if (racer.pitStatus === 'requested') {

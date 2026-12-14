@@ -136,6 +136,7 @@ export interface PitNode {
 }
 
 export interface TrackSpec {
+  stageFinishS?: number;
   id: string;
   name: string;
   location: string;
@@ -208,7 +209,7 @@ export interface AudioSettings {
   radioVoices?: Partial<Record<RadioVoiceRole, RadioVoiceProfile>>;
 }
 
-export type RadioVoiceRole = 'engineer' | 'adviser' | 'teammate';
+export type RadioVoiceRole = 'engineer' | 'adviser' | 'teammate' | 'codriver';
 export type RadioVoiceGender = 'feminine' | 'masculine';
 export type RadioVoiceStyle = 'calm' | 'relaxed' | 'competitive' | 'team_builder' | 'funny';
 export interface RadioVoiceProfile {
@@ -303,6 +304,7 @@ export interface SaveData {
   ownedLiveryIds: string[];
   ownedUpgradeIds: string[];
   equippedByCar: Record<string, EquippedSetup>;
+  gearboxByDiscipline?: Partial<Record<'formula' | 'rally', Pick<GameSettings, 'transmission' | 'drivetrain'>>>;
   cameraByCar?: Record<string, CameraMode>;
   bestLapsByTrack: Record<string, TimeTrialRecord>;
   rewardedRaceIds: string[];
@@ -415,7 +417,8 @@ export interface LiveStanding {
 
 export interface RaceHudSnapshot {
   retirement?: string;
-  virtualSafetyCarSeconds?: number;
+  neutralization?: 'virtual' | 'physical' | 'restart';
+  rallyServiceOpen?: boolean;
   rallyStage?: boolean;
   powerStage?: boolean;
   stageStartDelaySeconds?: number;
@@ -576,7 +579,7 @@ export interface RaceRadioMessage {
   driverText?: string;
   teammateText?: string;
   voiceRole?: RadioVoiceRole;
-  source: 'Engineer' | 'Teammate' | 'Commentary' | 'Stewards';
+  source: 'Engineer' | 'Teammate' | 'Commentary' | 'Stewards' | 'Co-driver';
   text: string;
 }
 
@@ -694,7 +697,11 @@ export interface StewardReview {
   explanation?: string;
 }
 
+export type WeekendUpgrade = 'standard' | 'low_drag' | 'rough_surface';
+
 export interface TeamWeekend {
+  upgrade?: WeekendUpgrade;
+  announceUpgrade?: boolean;
   rallyStageIndex?: number;
   rallyStageTrackIds?: [string, string, string];
   rallyStageTimesByRacer?: Record<string, RallyStageTime[]>;

@@ -33,7 +33,7 @@ const CIRCUITS: Circuit[] = [
   { id: 'elgon_caldera', name: 'Elgon Caldera Circuit', location: 'Upper crater rim', country: 'Uganda',
     cue: 'Uphill start · work the lower gears before the crater switchback', mix: 'Volcanic gravel · Highland mud · Steep asphalt', width: 15, heading: -0.25,
     palette: ['#48637d', '#d5d8d8', '#4d594e', 0xc084fc], lighting: 'overcast_highland', pit: 'lodge', skyline: 'summit',
-    bends: [[-174,18,-258,'G'],[-89,33,-267,'G'],[-31,49,-180,'M'],[42,57,-212,'M'],[131,62,-287,'G'],[234,55,-247,'G'],[290,45,-144,'D'],[224,31,-38,'D'],[261,21,119,'A'],[143,13,249,'G'],[-25,6,287,'A']] },
+    bends: [[-174,18,-258,'G'],[-89,33,-267,'G'],[-58,49,-172,'M'],[28,55,-139,'M'],[84,65,-157,'G'],[109,63,-241,'G'],[161,62,-282,'G'],[234,55,-247,'G'],[290,45,-144,'D'],[224,31,-38,'D'],[261,21,119,'A'],[143,13,249,'G'],[-25,6,287,'A']] },
   { id: 'mombasa_quays', name: 'Mombasa Quays Circuit', location: 'Old port waterfront', country: 'Kenya',
     cue: 'Quayside tower start · draft, then brake straight at the freight gate', mix: 'Quay asphalt · Cargo-yard gravel · Sea-spray mud', width: 18, heading: 0,
     palette: ['#33789a', '#ffdeba', '#69675a', 0x54b9ff], lighting: 'golden_savanna', pit: 'containers', skyline: 'breakwater', water: -1.4, test: true,
@@ -65,11 +65,11 @@ const CIRCUITS: Circuit[] = [
   { id: 'hokkaido_forest', name: 'Hokkaido Forest GP', location: 'Northern timber course', country: 'Japan',
     cue: 'Timber marshal · cool tyres on the shaded opening bends', mix: 'Cool asphalt · Timber gravel · Forest-floor mud', width: 15, heading: -1.15,
     palette: ['#3e647f', '#c8d8d1', '#3f5c4e', 0xebd58b], lighting: 'overcast_highland', pit: 'lodge', skyline: 'pines',
-    bends: [[-169,5,-272,'G'],[-83,11,-269,'M'],[-31,8,-167,'M'],[84,5,-187,'G'],[158,19,-260,'G'],[277,26,-207,'A'],[266,13,-43,'A'],[205,4,65,'M'],[259,4,211,'G'],[110,10,244,'D'],[-49,4,266,'A']] },
+    bends: [[-169,5,-272,'G'],[-83,11,-269,'M'],[-31,8,-167,'M'],[84,5,-187,'G'],[158,19,-260,'G'],[277,26,-207,'A'],[265,13,-63,'A'],[158,7,-4,'M'],[153,4,76,'M'],[260,6,109,'G'],[261,4,211,'G'],[110,10,244,'D'],[-49,4,266,'A']] },
   { id: 'atacama_salt', name: 'Atacama Salt Flats GP', location: 'Salt pan edge', country: 'Chile',
     cue: 'Salt-pan tower · hold a straight line over the polished crust', mix: 'Salt-crust gravel · Desert clay · Fast asphalt', width: 19, heading: 0.21,
     palette: ['#638ec1', '#f5dac7', '#b7a995', 0xff944d], lighting: 'desert_dusk', pit: 'hangar', skyline: 'mesas', test: true,
-    bends: [[-164,0,-286,'A'],[-16,0,-316,'G'],[126,0,-250,'G'],[274,0,-277,'G'],[329,0,-127,'A'],[321,0,56,'A'],[244,0,220,'D'],[71,0,267,'G'],[-78,0,242,'A']] },
+    bends: [[-164,0,-286,'A'],[-16,0,-316,'G'],[126,0,-250,'G'],[282,0,-274,'G'],[350,0,-209,'A'],[350,0,12,'A'],[350,0,190,'A'],[244,0,248,'D'],[71,0,267,'G'],[-78,0,242,'A']] },
   { id: 'patagonia_wind', name: 'Patagonia Wind Circuit', location: 'Southern steppe', country: 'Argentina',
     cue: 'Exposed launch · settle the car before the steppe hairpin', mix: 'Steppe gravel · Highland clay · Asphalt straight', width: 16.5, heading: -0.31,
     palette: ['#577796', '#d7e2cb', '#786c51', 0x7ad5e5], lighting: 'overcast_highland', pit: 'canopies', skyline: 'cliffs',
@@ -119,9 +119,20 @@ const pit: Array<[number, number, number]> = [[-207,0,218],[-221,0,168],[-221,0,
 function buildCircuit(definition: Circuit, index: number): TrackSpec {
   const { id, name, location, country, width, mix, cue, palette, lighting, heading, bends } = definition;
   const cos = Math.cos(heading), sin = Math.sin(heading);
-  const transform = (x: number, y: number, z: number) => ({
-    x: x * cos - z * sin, y, z: x * sin + z * cos,
-  });
+  // Stretch the far side, not the pit straight, to give venues distinct racing distances.
+  const venueStretch: Record<string, number> = {
+    akagera_marsh: .82, elgon_caldera: 1.28, mombasa_quays: 1.48, zambezi_gorge: 1.12,
+    volta_delta: 1.62, atlas_terraces: 1.21, wadi_night: .94, alpine_granite: 1.39,
+    tuscan_banks: 1.18, hokkaido_forest: 1.26, atacama_salt: 1.74, patagonia_wind: 1.52,
+    queensland_red: 1.06, pacific_headlands: 1.34,
+  };
+  const stretch = venueStretch[id] ?? 1.23;
+  const transform = (x: number, y: number, z: number) => {
+    const farSide = Math.max(0, Math.min(1, (x + 150) / 470));
+    const east = x + 390 * (stretch - 1) * farSide;
+    const north = z * (1 + (stretch - 1) * farSide * .45);
+    return { x: east * cos - north * sin, y, z: east * sin + north * cos };
+  };
   const grade = LAUNCH_GRADES[definition.skyline] ?? 0;
   const apronHeight = (z: number) => (160 - z) * grade;
   const nodes: TrackNode[] = [...start, ...bends, returnToStraight].map(([x, y, z, surface, banking], nodeIndex) => ({
@@ -138,6 +149,7 @@ function buildCircuit(definition: Circuit, index: number): TrackSpec {
   const looseEntry = lengths.slice(0, looseIndex).reduce((total, length) => total + length, 0) / distance;
   return {
     id, name, location, country, description: cue, surfaceMixLabel: mix,
+    stageFinishS: [.79, .67, .87, .73, .92][index % 5],
     weatherCharacter: definition.weatherCharacter ?? (definition.water !== undefined ? 'monsoon'
       : definition.lighting === 'desert_dusk' || (definition.lighting === 'floodlit_night' && definition.skyline === 'dunes') ? 'dust'
         : definition.skyline === 'summit' ? 'snow' : 'temperate'),

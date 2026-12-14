@@ -52,9 +52,9 @@ class SoundEngine {
   private lastGear: number | null = null;
   private lastDrivingUpdate = -Infinity;
   private lastImpactTime = 0;
-  private lastCoachTime = 0;
-  private lastCoachText = '';
-  private lastCoachTextTime = 0;
+  private lastCallByRole = new Map<RadioVoiceRole, { text: string; time: number }>();
+  private speakingCoDriver = false;
+  private speechSequence = 0;
   private hasPlayedOpeningChime = false;
   private stateListeners = new Set<(running: boolean) => void>();
 
@@ -387,10 +387,9 @@ class SoundEngine {
       now,
       0.04
     );
-    // Subtle rev-limiter flutter near redline + directional gear shift audio
-    const limiterFlutter = params.rpmRatio > 0.965 ? Math.sin(now * 44) * 0.18 : 0;
+    // RPM and load shape a steady engine note; do not oscillate at terminal speed.
     this.engineActiveGain?.gain.setTargetAtTime(
-      Math.max(0.08, 0.30 + params.throttle * 0.24 + params.rpmRatio * 0.16 + limiterFlutter),
+      Math.max(0.08, 0.30 + params.throttle * 0.24 + params.rpmRatio * 0.16),
       now,
       0.035
     );
@@ -716,16 +715,14 @@ class SoundEngine {
   }
 
   public playCoachCallout(message: string, priority: 'normal' | 'high' = 'normal', role: RadioVoiceRole = 'engineer'): void {
-    if (!message || this.settings.coachVoice === false) return;
+    const coDriver = role === 'codriver';
+    if (!message || (!coDriver && (this.settings.coachVoice === false || this.speakingCoDriver))) return;
     if (this.settings.master <= 0.04 || this.settings.effects <= 0.04) return;
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const minCooldown = priority === 'high' ? 2200 : 4200;
-    if (nowMs - this.lastCoachTime < minCooldown) return;
-    if (message === this.lastCoachText && nowMs - this.lastCoachTextTime < 7500) return;
-
-    this.lastCoachTime = nowMs;
-    this.lastCoachText = message;
-    this.lastCoachTextTime = nowMs;
+    const previous = this.lastCallByRole.get(role);
+    const minCooldown = coDriver ? 1200 : priority === 'high' ? 2200 : 4200;
+    if (previous && nowMs - previous.time < (previous.text === message ? 7500 : minCooldown)) return;
+    this.lastCallByRole.set(role, { text: message, time: nowMs });
 
     // Subtle race-engineer radio chirp
     if (this.ctx && this.effectsGain && this.unlocked && this.ctx.state === 'running') {
@@ -747,7 +744,7 @@ class SoundEngine {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         const synth = window.speechSynthesis;
-        if (priority === 'high') {
+        if (coDriver || priority === 'high') {
           synth.cancel();
         } else if (synth.speaking) {
           return;
@@ -761,9 +758,9 @@ class SoundEngine {
         const genderPattern = profile.gender === 'feminine'
           ? /\bfemale\b|\bwoman\b|samantha|karen|victoria|susan|tessa|moira|fiona|ava|zira|jenny|aria|siri/i
           : /\bmale\b|\bman\b|daniel|david|alex|james|mark|george|oliver|guy|tom/i;
-        const language = navigator.language.toLowerCase().split('-')[0];
+        const language = 'en';
+        utter.lang = 'en-GB';
         const voice = voices.find((item) => genderPattern.test(item.name) && item.lang.toLowerCase().startsWith(language))
-          ?? voices.find((item) => genderPattern.test(item.name))
           ?? voices.find((item) => item.lang.toLowerCase().startsWith(language));
         if (voice) utter.voice = voice;
         const style = profile.style;
@@ -771,9 +768,23 @@ class SoundEngine {
         utter.pitch = (profile.gender === 'feminine' ? 1.08 : .94) +
           (style === 'funny' ? .17 : style === 'team_builder' ? .06 : style === 'competitive' ? -.04 : 0);
         utter.volume = Math.max(0.05, Math.min(1, this.settings.master * this.settings.effects * 1.1));
+        const token = ++this.speechSequence;
+        this.speakingCoDriver = coDriver;
+        const finish = () => {
+          if (token === this.speechSequence) this.speakingCoDriver = false;
+        };
+        utter.onend = finish;
+        utter.onerror = finish;
+        const gain = this.engineGain?.gain;
+        if (gain && this.ctx) {
+          const now = this.ctx.currentTime;
+          gain.cancelScheduledValues(now);
+          gain.setTargetAtTime(this.settings.engine * .11, now, .035);
+          gain.setTargetAtTime(this.settings.engine * .28, now + Math.min(6, message.length * .055 + .5), .12);
+        }
         synth.speak(utter);
       } catch {
-        // Ignore speech synthesis restrictions cleanly
+        this.speakingCoDriver = false; // The HUD still shows the call if speech is unavailable.
       }
     }
   }
@@ -781,6 +792,9 @@ class SoundEngine {
   public cancelCoachSpeech(): void {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
+        ++this.speechSequence;
+        this.speakingCoDriver = false;
+        this.lastCallByRole.clear();
         window.speechSynthesis.cancel();
       } catch {
         // Ignore

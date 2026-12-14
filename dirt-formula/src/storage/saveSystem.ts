@@ -468,3 +468,21 @@ export function equipSteeringWheelForCar(
     },
   };
 }
+
+function driveDiscipline(carId: string) {
+  return getCarById(carId).cockpit.defaultWheelType === 'rally' ? 'rally' : 'formula';
+}
+
+export function settingsForDiscipline(save: SaveData, carId: string): GameSettings {
+  const profile = save.gearboxByDiscipline?.[driveDiscipline(carId)];
+  return profile ? { ...save.settings, ...profile } : save.settings;
+}
+
+export function saveDisciplineSettings(save: SaveData, carId: string, next: GameSettings): SaveData {
+  const { transmission, drivetrain } = next;
+  return {
+    ...save,
+    settings: { ...next, transmission: save.settings.transmission, drivetrain: save.settings.drivetrain },
+    gearboxByDiscipline: { ...save.gearboxByDiscipline, [driveDiscipline(carId)]: { transmission, drivetrain } },
+  };
+}

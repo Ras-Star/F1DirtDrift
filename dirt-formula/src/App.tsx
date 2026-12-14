@@ -37,6 +37,7 @@ import {
   setCameraForCar,
   setDriverName,
   updateLastRaceSetup,
+  settingsForDiscipline, saveDisciplineSettings,
 } from './storage/saveSystem';
 import type { EngineRaceLaunchConfig, RaceEngine } from './three/RaceEngine';
 import { compileTrack } from './sim/trackMath';
@@ -123,7 +124,22 @@ export default function App() {
   const fullscreenActive = useFullscreenActive();
   const mobileDevice = isTouchPrimaryDevice();
   const installedDisplay = isInstalledDisplay();
-  const needsFullscreen = screen === 'race' && !webglError && mobileDevice &&
+  const ipad = /iPad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const viewportRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const shell = viewportRef.current;
+    if (!ipad || !viewport || !shell) return;
+    const update = () => {
+      shell.style.setProperty('--available-height', Math.round(viewport.height) + 'px');
+      shell.style.setProperty('--visible-top', Math.max(0, Math.round(viewport.offsetTop)) + 'px');
+    };
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    update();
+    return () => { viewport.removeEventListener('resize', update); viewport.removeEventListener('scroll', update); };
+  }, [ipad]);
+  const needsFullscreen = screen === 'race' && !webglError && mobileDevice && !ipad &&
     !installedDisplay && !fullscreenActive && canRequestFullscreen();
   const displayBlocked = isPortrait || needsFullscreen;
   const displayBlockedRef = useRef(displayBlocked);
@@ -428,6 +444,7 @@ export default function App() {
     if (pendingRaceRef.current) {
       const pendingRace = pendingRaceRef.current;
       pendingRaceRef.current = null;
+      activeEngine.applySettings(settingsForDiscipline(saveRef.current, pendingRace.carId));
       activeEngine.startRace(pendingRace);
       return;
     }
@@ -461,6 +478,7 @@ export default function App() {
       lastConfigRef.current = cfg;
       setLastConfig(cfg);
       setScreen('race');
+      activeEngine.applySettings({ ...settingsForDiscipline(currentSave, cfg.carId), cameraMode: perCarCam });
       activeEngine.startRace(cfg);
     } else {
       const currentSave = saveRef.current;
@@ -480,9 +498,9 @@ export default function App() {
 
   // Apply settings updates to engine & sound
   useEffect(() => {
-    engineRef.current?.applySettings(save.settings);
+    engineRef.current?.applySettings(screen === 'race' && lastConfig ? settingsForDiscipline(save, lastConfig.carId) : save.settings);
     soundEngine.updateSettings(save.settings.audio);
-  }, [save.settings]);
+  }, [save.settings, save.gearboxByDiscipline, screen, lastConfig, save]);
 
   const launchRace = useCallback(
     (opts: {
@@ -528,7 +546,7 @@ export default function App() {
         return;
       }
       const competitiveEntry = opts.mode === 'quick_race' || (opts.mode === 'championship' && !opts.keepChamp);
-      if (competitiveEntry && !contract && isCarCommitted(currentSave, opts.carId)) {
+      if (competitiveEntry && isCarCommitted(currentSave, opts.carId)) {
         setEntryNotice('That car is entered in a championship. Finish its season or choose a different car.');
         setSetupMode(opts.mode);
         setScreen('setup');
@@ -671,6 +689,7 @@ export default function App() {
       if (engine) {
         pendingRaceRef.current = null;
         try {
+          engine.applySettings({ ...settingsForDiscipline(currentSave, cfg.carId), cameraMode: perCarCam });
           engine.startRace(cfg);
         } catch (error) {
           setWebglError(error instanceof Error ? error.message : 'The race could not start.');
@@ -905,7 +924,7 @@ export default function App() {
   }, [isPortrait, returnToHome, screen]);
 
   return (
-    <main className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
+    <main ref={viewportRef} data-ipad={ipad} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
       <div inert={displayBlocked} className="absolute inset-0">
       {/* Dedicated WebGL Mount Container */}
       <div
@@ -928,6 +947,7 @@ export default function App() {
             setScreen('home');
           }}
           onQuickRace={handleQuickRaceNow}
+          onPractice={() => handleStartPractice('first_drive')}
         />
       )}
 
@@ -987,8 +1007,8 @@ export default function App() {
           entryNotice={entryNotice}
           onBack={() => setScreen('home')}
           onOpenGarage={openGarage}
-          onUpdateSettings={(nextSettings) =>
-            updateSave((prev) => ({ ...prev, settings: nextSettings }))
+          onUpdateSettings={(nextSettings, carId) =>
+            updateSave((prev) => saveDisciplineSettings(prev, carId, nextSettings))
           }
           onLaunch={(opts) => launchRace(opts)}
         />
@@ -1086,7 +1106,8 @@ export default function App() {
             const examples = {
               engineer: 'Copy. Save the tyres now and pit at the planned lap.',
               adviser: 'The track is drying. Grip is improving through the next sector.',
-              teammate: 'I am behind you in clean air. Let us bring both cars home.',
+              teammate: 'I am behind you in clean air.',
+              codriver: 'Tight left onto gravel.',
             };
             soundEngine.playCoachCallout(examples[role], 'high', role);
           }}
@@ -1104,12 +1125,12 @@ export default function App() {
           onStrategyCall={(call) => engineRef.current?.changeRaceStrategy(call)}
           onReportDriver={(driver, reason) => engineRef.current?.reportDriver(driver, reason)}
           trackId={lastConfig.trackId}
-          settings={save.settings}
+          settings={settingsForDiscipline(save, lastConfig.carId)}
           liveTiltSteer={liveTiltSteer}
           tiltRawDeg={tiltRawDeg}
           tiltOrientationLabel={tiltOrientationLabel}
           onUpdateSettings={(nextSettings) =>
-            updateSave((prev) => ({ ...prev, settings: nextSettings }))
+            updateSave((prev) => saveDisciplineSettings(prev, lastConfig.carId, nextSettings))
           }
           onEnableTilt={handleEnableTilt}
           onCalibrateTilt={handleCalibrateTilt}

@@ -12,7 +12,7 @@ import { isTouchPrimaryDevice } from '../pwa/usePWA';
 import { applyChassisSetup } from '../sim/carSetup';
 import { ChassisSetupSelector } from './ChassisSetupSelector';
 import { compileTrack, getInterpolatedTrackPoint } from '../sim/trackMath';
-import { getEquippedForCar } from '../storage/saveSystem';
+import { getEquippedForCar, settingsForDiscipline } from '../storage/saveSystem';
 import {
   ChampionshipFormat,
   StrategyProfile,
@@ -38,7 +38,7 @@ interface RaceSetupModalProps {
   entryNotice?: string;
   onBack: () => void;
   onOpenGarage: () => void;
-  onUpdateSettings: (next: GameSettings) => void;
+  onUpdateSettings: (next: GameSettings, carId: string) => void;
   onLaunch: (opts: {
     mode: RaceMode;
     trackId: string;
@@ -141,6 +141,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   const bonusTrackIds = mode === 'championship' && !contracted && includeBonus ? bonusTracks.map(({ id }) => id) : undefined;
   const calendar = [...(championshipFormat === 'club' ? rallySeasonCalendar(seasonYear) : seasonCalendar(seasonYear)), ...(bonusTrackIds ?? []).map((trackId) => ({ trackId, date: '' }))];
   const activeTrackId = mode === 'championship' ? calendar[0].trackId : mode === 'tutorial' ? TRACKS[0].id : trackId;
+  const driveSettings = settingsForDiscipline(save, offer?.carId ?? carId);
   const selectedTrack = getTrackById(activeTrackId);
   const worldSeason = worldSeries;
   const seasonLengths = useMemo(() => mode === 'championship'
@@ -478,7 +479,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                           setChampionshipFormat(format);
                           if (format === 'club') {
                             const ownedRallyCar = CARS.find((car) => car.cockpit.defaultWheelType === 'rally' && save.ownedCarIds.includes(car.id) && !isCarCommitted(save, car.id));
-                            setCarId(ownedRallyCar?.id ?? 'terra_raid');
+                            setCarId(!isCarCommitted(save, 'terra_raid') ? 'terra_raid' : ownedRallyCar?.id ?? 'terra_raid');
                           } else if (getCarById(carId).cockpit.defaultWheelType === 'rally') {
                             setCarId(CARS.find((car) => car.cockpit.defaultWheelType === 'formula' && canEnter(car.id))?.id ?? 'vanguard');
                           }
@@ -918,9 +919,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                         <button
                           key={t}
                           type="button"
-                          onClick={() => onUpdateSettings({ ...save.settings, transmission: t })}
+                          onClick={() => onUpdateSettings({ ...driveSettings, transmission: t }, offer?.carId ?? carId)}
                           className={`flex-1 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
-                            save.settings.transmission === t
+                            driveSettings.transmission === t
                               ? 'bg-amber-500 text-slate-950'
                               : 'text-slate-300 hover:text-white'
                           }`}
@@ -937,9 +938,9 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                         <button
                           key={d}
                           type="button"
-                          onClick={() => onUpdateSettings({ ...save.settings, drivetrain: d })}
+                          onClick={() => onUpdateSettings({ ...driveSettings, drivetrain: d }, offer?.carId ?? carId)}
                           className={`flex-1 py-1 rounded text-[11px] font-bold uppercase cursor-pointer ${
-                            save.settings.drivetrain === d
+                            driveSettings.drivetrain === d
                               ? 'bg-sky-500 text-slate-950'
                               : 'text-slate-300 hover:text-white'
                           }`}
@@ -1078,7 +1079,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   {selectedTrack.pitSummary}
                 </div>
                 <div className="text-xs font-mono-num text-slate-200 bg-[#0E141D] px-3 py-1.5 rounded border border-slate-700">
-                  {COMPOUND_SPECS[startingCompound].short} · {weather.toUpperCase()} · {mode === 'free_run' || mode === 'time_trial' ? 'OPEN' : `${worldLaps ?? laps}L`} · {save.settings.transmission.toUpperCase()} · {save.settings.drivetrain.toUpperCase()}
+                  {COMPOUND_SPECS[startingCompound].short} · {weather.toUpperCase()} · {mode === 'free_run' || mode === 'time_trial' ? 'OPEN' : `${worldLaps ?? laps}L`} · {driveSettings.transmission.toUpperCase()} · {driveSettings.drivetrain.toUpperCase()}
                 </div>
               </div>
             </div>

@@ -67,12 +67,12 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
 
   const steeringLabel =
     save.settings.touch.steeringMode === 'pad'
-      ? 'Touch Pad / Keys'
+      ? 'Touch Pad'
       : save.settings.touch.steeringMode === 'buttons'
-        ? 'Touch Buttons / Keys'
+        ? 'Touch Buttons'
         : save.settings.touch.steeringMode === 'wheel'
-          ? 'Touch Wheel / Keys'
-          : 'Tilt + Keys';
+          ? 'Touch Wheel'
+          : 'Tilt steering';
 
   const selectedCar = getCarById(save.selectedCarId);
   const lastSetup = save.lastRaceSetup;
@@ -311,7 +311,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
             <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400" />
             <div>
               <div className="font-display text-xs sm:text-sm md:text-lg font-bold uppercase text-white leading-tight">Time Trial</div>
-              <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">Best Laps &amp; Ghost</div>
+              <div className="text-[10px] sm:text-xs text-slate-400 mt-0.5">Beat your best lap</div>
             </div>
           </button>
 

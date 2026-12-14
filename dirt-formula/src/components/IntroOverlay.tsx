@@ -7,6 +7,7 @@ interface IntroOverlayProps {
   onUnlockAudio: () => void;
   onEnter: () => void;
   onQuickRace: () => void;
+  onPractice: () => void;
 }
 
 export const IntroOverlay: React.FC<IntroOverlayProps> = ({
@@ -14,9 +15,11 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
   onUnlockAudio,
   onEnter,
   onQuickRace,
+  onPractice,
 }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest('button, input, select, textarea, a')) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         onEnter();
@@ -56,15 +59,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
             {audioUnlocked ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
             <span>{audioUnlocked ? 'Sound On' : 'Tap for Sound'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              onEnter();
-            }}
-            className="px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold uppercase tracking-wider text-slate-200 bg-[#141B24] border border-slate-700 rounded hover:border-amber-500 transition-colors cursor-pointer"
-          >
-            Skip Intro
-          </button>
+
         </div>
       </div>
 
@@ -72,9 +67,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
         <h1 className="brand-wordmark font-display text-4xl sm:text-5xl md:text-7xl font-bold uppercase tracking-tight text-white leading-[0.95]">
           F1 DIRT <span className="text-amber-500">DRIFT</span>
         </h1>
-        <p className="mt-2 sm:mt-4 text-sm sm:text-base md:text-lg text-slate-300 max-w-md leading-relaxed">
-          Formula precision on tarmac meets rally diff control on clay, gravel, and mud. Switch modes live every lap.
-        </p>
+        <p className="mt-2 text-sm text-slate-300">Race on tarmac, gravel and dirt.</p>
 
         <div className="mt-4 sm:mt-8 flex flex-wrap items-center gap-3 sm:gap-4">
           <button
@@ -97,12 +90,11 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
           >
             Enter Paddock
           </button>
+          <button type="button" className="career-button" onClick={onPractice}>Learn to drive</button>
         </div>
       </div>
 
-      <div className="text-[11px] sm:text-xs text-slate-400 tracking-wide">
-        WASD/Arrows Drive · [M] Formula/Rally · [O] Energy boost/save · [H] Horn · [Z/X] Blinkers · [C] Camera
-      </div>
+
     </div>
   );
 };

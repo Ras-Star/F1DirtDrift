@@ -22,13 +22,13 @@ export function collectRaceIncidents(
       responsibleId: collision?.responsibleId, unsafeRejoinId: collision?.unsafeRejoinId };
     history.push(event);
     if (history.length > 48) history.shift();
-    first ??= event;
+    if (!first || (event.severity ?? 0) > (first.severity ?? 0)) first = event;
   }
 
   for (const collision of collisions) {
     if (collision.severity < (collision.type === 'car' ? 0.35 : 0.47)) continue;
     const racer = racers.find((driver) => driver.id === collision.carAId && !driver.finished);
-    if (!racer || racer.retirement) continue;
+    if (!racer) continue;
     record(racer, collision.type === 'car' ? 'contact' : 'impact',
       racers.find((driver) => driver.id === collision.carBId), collision);
   }

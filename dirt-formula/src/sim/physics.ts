@@ -26,6 +26,8 @@ import {
   hasOuterBarrier,
   terrainHeightAt,
   PIT_GARAGE_WALL_LAT,
+  TEAM_SERVICE_LATERAL,
+  PIT_FAST_LANE_LATERAL,
   PIT_WALL_MID_LAT,
   PIT_WALL_PIT_SIDE_LAT,
   PIT_WALL_TRACK_SIDE_LAT,
@@ -651,8 +653,10 @@ export function computePitSteerAssist(
 
   const targetP = insidePit ? Math.min(1, pitProj.p + 0.08) : 0.06;
   const targetPt = getPitPointAtP(track, targetP);
-  const dx = targetPt.x - car.x;
-  const dz = targetPt.z - car.z;
+  const side = car.pitBayP === undefined || !insidePit || pitProj.p <= .16 || pitProj.p >= .83 ? 0
+    : pitStatus !== 'released' && Math.abs(pitProj.boxP - pitProj.p) < .095 ? TEAM_SERVICE_LATERAL : PIT_FAST_LANE_LATERAL;
+  const dx = targetPt.x + targetPt.rx * side - car.x;
+  const dz = targetPt.z + targetPt.rz * side - car.z;
   const targetYaw = Math.atan2(dx, dz);
   let yawErr = targetYaw - car.yaw;
   while (yawErr > Math.PI) yawErr -= Math.PI * 2;
@@ -1049,7 +1053,7 @@ export function stepCarPhysics(
     // Reverse ratio
     rawRpm = 0.26 + (speedAbs / 18) * 0.68;
   } else {
-    const redlineSpeed = gear === 6 ? Math.max(gearThresholds[5] + 5, stats.topSpeed) : gearThresholds[gear];
+    const redlineSpeed = gear === 6 ? Math.max(gearThresholds[5] + 5, stats.topSpeed * 1.18) : gearThresholds[gear];
     rawRpm = Math.max(.22, speedAbs / redlineSpeed * .96);
     const wheelspinFlare =
       (!isAsphalt && input.throttle > 0.55 ? 0.07 : 0) +
@@ -1058,7 +1062,7 @@ export function stepCarPhysics(
     rawRpm += wheelspinFlare;
   }
   car.gear = gear;
-  if (rawRpm >= 0.96) {
+  if (rawRpm >= 0.96 && gear !== 6) {
     // Rev-limiter bounce near redline
     car.rpmRatio = Math.min(0.99, 0.945 + Math.sin(timeElapsed * 44) * 0.032);
   } else {
@@ -1313,8 +1317,11 @@ export function computeAiInput(
         ? Math.min(1, pitProj.p + 0.1)
         : Math.min(1, Math.max(0.06, pitProj.p + 0.08));
     const targetSample = getPitPointAtP(track, lookAheadP);
-    const dx = targetSample.x - car.x;
-    const dz = targetSample.z - car.z;
+    const side = car.pitBayP === undefined || !car.inPitCorridor || pitProj.p <= .16 || pitProj.p >= .83 ? 0
+      : myPitStatus !== 'released' && !anotherCarBusyInBox && Math.abs(pitProj.boxP - pitProj.p) < .09
+        ? TEAM_SERVICE_LATERAL : PIT_FAST_LANE_LATERAL;
+    const dx = targetSample.x + targetSample.rx * side - car.x;
+    const dz = targetSample.z + targetSample.rz * side - car.z;
     const targetYaw = Math.atan2(dx, dz);
     let yawErr = targetYaw - car.yaw;
     while (yawErr > Math.PI) yawErr -= Math.PI * 2;
@@ -1362,7 +1369,7 @@ export function computeAiInput(
     const distToBox = Math.hypot(pitProj.boxX - car.x, pitProj.boxZ - car.z);
     if (pitProj.p <= pitProj.boxP + 0.05 && distToBox < 18) {
       const targetStopSpeed = Math.max(0, (distToBox - 2.2) * 1.1);
-      if (pitProj.inPitBox || distToBox < 3.4) {
+      if (pitProj.inPitBox || (car.pitBayP === undefined && distToBox < 3.4)) {
         return { throttle: 0, brake: speed > 0.6 ? 1 : 0, steer, handbrake: true };
       }
       return {

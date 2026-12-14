@@ -2,6 +2,8 @@ import { SurfaceType, TrackSpec } from '../types/game';
 
 export const BARRIER_INNER_OFFSET = 6.15;
 export const BARRIER_HALF_DEPTH = 0.275;
+export const TEAM_SERVICE_LATERAL = 2.55;
+export const PIT_FAST_LANE_LATERAL = -1.7;
 export const PIT_WALL_TRACK_SIDE_LAT = -4.6;
 export const PIT_WALL_PIT_SIDE_LAT = -4.1;
 export const PIT_WALL_MID_LAT = -4.35;
@@ -546,7 +548,7 @@ export function addRutWear(track: CompiledTrack, sampleIndex: number, lateralOff
   track.rutWear[idx] = Math.min(1, track.rutWear[idx] + amount);
 }
 
-export function projectOntoPit(track: CompiledTrack, x: number, z: number, assignedBoxP = track.pitBoxP): PitProjection {
+export function projectOntoPit(track: CompiledTrack, x: number, z: number, assignedBoxP?: number): PitProjection {
   const pts = track.pitSamples;
   let bestIdx = 0;
   let bestDistSq = Infinity;
@@ -570,10 +572,16 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number, assig
   const inPitCorridor = !behindPitWallFromTrack && distance < maxCorridorDist;
   // Speed-limit zone covers pit lane proper between entry board (p=0.16) and exit board (p=0.85)
   const inPitLane = inPitCorridor && distance < 5.2 && pt.p >= 0.16 && pt.p <= 0.85;
-  const boxPoint = getPitPointAtP(track, assignedBoxP);
-  const boxDx = x - boxPoint.x;
-  const boxDz = z - boxPoint.z;
-  const inPitBox = inPitCorridor && Math.hypot(boxDx, boxDz) < 4.6;
+  const boxP = assignedBoxP ?? track.pitBoxP;
+  const boxPoint = getPitPointAtP(track, boxP);
+  const side = assignedBoxP === undefined ? 0 : TEAM_SERVICE_LATERAL;
+  const boxX = boxPoint.x + side * boxPoint.rx;
+  const boxZ = boxPoint.z + side * boxPoint.rz;
+  const boxDx = x - boxX;
+  const boxDz = z - boxZ;
+  const inPitBox = inPitCorridor && (assignedBoxP === undefined ? Math.hypot(boxDx, boxDz) < 4.6 :
+    Math.abs(boxDx * boxPoint.rx + boxDz * boxPoint.rz) < .95 &&
+    Math.abs(boxDx * boxPoint.tx + boxDz * boxPoint.tz) < 3.9);
 
   return {
     p: pt.p,
@@ -586,10 +594,10 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number, assig
     tz: pt.tz,
     rx: pt.rx,
     rz: pt.rz,
-    boxX: boxPoint.x,
+    boxX,
     boxY: boxPoint.y,
-    boxZ: boxPoint.z,
-    boxP: assignedBoxP,
+    boxZ,
+    boxP,
     inPitCorridor,
     inPitLane,
     inPitBox,

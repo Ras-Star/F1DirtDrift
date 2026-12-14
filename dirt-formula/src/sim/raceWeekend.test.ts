@@ -1,3 +1,6 @@
+import { illegalNeutralizationPass, startNeutralization } from './raceNeutralization';
+import { RALLY_SERVICE_S, RALLY_SERVICE_SECONDS, rallyFinishFraction } from './rallyRoute';
+import { saveDisciplineSettings, settingsForDiscipline } from '../storage/saveSystem';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS } from '../data/tracks';
@@ -9,7 +12,7 @@ import { computeAiInput, computeEffectiveGrip, createInitialCarPhysics, resolveC
 import { RaceTiming } from './raceTiming';
 import { buildRaceSummary, createInitialRaceRules, advanceFormation, getSortedStandings, RALLY_FINISH_S, stepRaceRules } from './raceRules';
 import { sampleSessionConditions } from './sessionConditions';
-import { BARRIER_INNER_OFFSET, CAR_HULL_RADIUS, compileTrack, getInterpolatedTrackPoint, projectOntoTrack } from './trackMath';
+import { BARRIER_INNER_OFFSET, CAR_HULL_RADIUS, compileTrack, getInterpolatedTrackPoint, getPitPointAtP, projectOntoPit, projectOntoTrack, PIT_FAST_LANE_LATERAL, TEAM_SERVICE_LATERAL } from './trackMath';
 import { aggregateRallyWeekendResult, recordRallyStageTimes } from './weekend';
 
 const track = compileTrack(TRACKS[0]);
@@ -250,4 +253,67 @@ test('Rally gifts require clean competitive podiums and grant cars and liveries 
   }
   assert.ok(save.ownedCarIds.includes('storm_raid'));
   assert.ok(save.ownedLiveryIds.includes('storm_works'));
+});
+
+test('Rally service requires a requested stop in the marked bay and consumes stage time', () => {
+  const grid = createChampionshipGrid('club', { name: 'Driver', carId: 'terra_raid', liveryId: 'crimson_rift' });
+  const {rules, physicsCars} = createInitialRaceRules(track, 'championship', 'terra_raid', 'crimson_rift',
+    1, 'pro', 'clear', undefined, undefined, 'Driver', grid, true);
+  const index = rules.racers.findIndex(driver => driver.isPlayer);
+  const racer = rules.racers[index];
+  const car = physicsCars[index];
+  rules.countdownLights = -1;
+  racer.stageReleased = true;
+  racer.pitStatus = 'requested';
+  racer.splineS = RALLY_SERVICE_S;
+  racer.totalProgress = RALLY_SERVICE_S;
+  racer.tyreWear = .7;
+  racer.pitTargetCompound = 'wet_tread';
+  const bay = getInterpolatedTrackPoint(track, RALLY_SERVICE_S);
+  car.lastProj = projectOntoTrack(track, bay.x, bay.z);
+  assert.equal(stepRaceRules(rules, track, physicsCars, 1 / 60, false).pitEvent, null);
+  car.lastProj = projectOntoTrack(track, bay.x - bay.rx * bay.width * .40, bay.z - bay.rz * bay.width * .40);
+  car.speed = 6;
+  assert.equal(stepRaceRules(rules, track, physicsCars, 1 / 60, false).pitEvent, null);
+  car.speed = 0;
+  assert.equal(stepRaceRules(rules, track, physicsCars, 1 / 60, false).pitEvent, 'servicing');
+  const before = rules.raceElapsedMs;
+  assert.equal(stepRaceRules(rules, track, physicsCars, RALLY_SERVICE_SECONDS, false).pitEvent, 'released');
+  assert.equal(rules.raceElapsedMs - before, RALLY_SERVICE_SECONDS * 1000);
+  assert.equal(racer.compound, 'wet_tread');
+  assert.equal(racer.tyreWear, 0);
+  assert.equal(rules.pitStopsByRacer[racer.id], 1);
+});
+
+test('Safety phases distinguish severe incidents and exempt legitimate pit lane passes', () => {
+  const {rules, physicsCars} = createInitialRaceRules(track, 'quick_race', 'vanguard', 'savanna_gold', 3, 'pro', 'clear');
+  const [leader, follower] = rules.racers;
+  const period = startNeutralization(.95, 2000, rules.racers, track.totalLength);
+  assert.equal(period.kind, 'physical');
+  assert.equal(startNeutralization(.75, 2000, rules.racers, track.totalLength).kind, 'virtual');
+  leader.totalProgress = .44;
+  follower.totalProgress = .46;
+  physicsCars[0].speed = 20;
+  assert.equal(illegalNeutralizationPass(period, follower, rules.racers, physicsCars, track.totalLength), true);
+  physicsCars[0].inPitCorridor = true;
+  assert.equal(illegalNeutralizationPass(period, follower, rules.racers, physicsCars, track.totalLength), false);
+});
+
+test('Rally transmission changes do not alter Formula and survive saved settings', () => {
+  const save = createDefaultSaveData();
+  const next = saveDisciplineSettings(save, 'terra_raid', { ...save.settings, transmission: 'manual' });
+  const restored = loadSaveData({ getItem: () => JSON.stringify(next) });
+  assert.equal(settingsForDiscipline(restored, 'terra_raid').transmission, 'manual');
+  assert.equal(settingsForDiscipline(restored, 'vanguard').transmission, 'automatic');
+  assert.ok(new Set(TRACKS.map(rallyFinishFraction)).size > 4);
+});
+
+test('Team service bays are clear of the pit fast lane', () => {
+  const p = .44;
+  const bay = getPitPointAtP(track, p);
+  const parked = projectOntoPit(track, bay.x + bay.rx * TEAM_SERVICE_LATERAL, bay.z + bay.rz * TEAM_SERVICE_LATERAL, p);
+  const passing = projectOntoPit(track, bay.x + bay.rx * PIT_FAST_LANE_LATERAL, bay.z + bay.rz * PIT_FAST_LANE_LATERAL, p);
+  assert.equal(parked.inPitBox, true);
+  assert.equal(passing.inPitLane, true);
+  assert.equal(passing.inPitBox, false);
 });

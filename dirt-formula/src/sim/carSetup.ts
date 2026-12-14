@@ -1,4 +1,4 @@
-import type { CarBaseStats, ChassisSetup } from '../types/game';
+import type { CarBaseStats, ChassisSetup, WeekendUpgrade } from '../types/game';
 
 export const CHASSIS_SETUPS: Record<ChassisSetup, { name: string; description: string; scales: Partial<CarBaseStats> }> = {
   balanced: { name: 'Balanced', description: 'Neutral ride height and damping. A baseline for mixed surfaces.', scales: {} },
@@ -12,4 +12,10 @@ export function applyChassisSetup(stats: CarBaseStats, setup: ChassisSetup = 'ba
     tuned[key] *= scale;
   }
   return tuned;
+}
+
+export function applyWeekendUpgrade(stats: CarBaseStats, upgrade: WeekendUpgrade | undefined): CarBaseStats {
+  if (upgrade === 'low_drag') return { ...stats, topSpeed: stats.topSpeed + 1.8, asphaltGrip: stats.asphaltGrip * .98 };
+  if (upgrade === 'rough_surface') return { ...stats, looseGrip: stats.looseGrip * 1.045, topSpeed: stats.topSpeed - 1 };
+  return stats;
 }

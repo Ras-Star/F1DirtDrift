@@ -6,6 +6,8 @@ import { getVenueRules } from '../data/venueRules';
 import { disposeResources } from './disposeResources';
 import { addVenuePaddock, addVenueHorizon } from './venueScenery';
 import { getVenueDesign } from '../data/venueDesign';
+import { TEAM_SERVICE_LATERAL } from '../sim/trackMath';
+import { RALLY_SERVICE_S } from '../sim/rallyRoute';
 import { getSponsorsForVenue } from '../data/sponsors';
 import { TEAM_PIT_BAYS } from '../sim/trackMath';
 import { loadImportedCharacter, loadImportedModel, type ImportedCharacter } from './importedModels';
@@ -37,6 +39,7 @@ export interface TrackSceneObjects {
   racingLineMesh: THREE.Mesh;
   floodlightPools: THREE.PointLight[];
   setAtmosphereMood: (wetness: number, raining: boolean, snowing: boolean, dusting: boolean, sunset: number, darkness: number, venueLight: boolean) => void;
+  updateScreens: (seconds: number, status: string) => void;
   dispose: () => void;
 }
 
@@ -580,7 +583,7 @@ export function buildTrackScene(
   };
 
   if (rallyFinishS !== undefined) {
-    for (const [fraction, label] of [[rallyFinishS - .045, 'FINISH AHEAD'], [rallyFinishS, 'STAGE FINISH']] as const) {
+    for (const [fraction, label] of [[RALLY_SERVICE_S - .045, 'SERVICE AHEAD'], [RALLY_SERVICE_S, 'SERVICE BAY'], [rallyFinishS - .045, 'FINISH AHEAD'], [rallyFinishS, 'STAGE FINISH']] as const) {
       const point = getInterpolatedTrackPoint(track, fraction);
       const sign = document.createElement('canvas');
       sign.width = 384; sign.height = 96;
@@ -591,12 +594,25 @@ export function buildTrackScene(
       context.fillStyle = '#ffffff'; context.font = 'bold 38px Arial'; context.fillText(label, 36, 61, 315);
       const texture = new THREE.CanvasTexture(sign);
       texture.colorSpace = THREE.SRGBColorSpace;
-      for (const side of [-1, 1]) {
+      for (const side of label.startsWith('SERVICE') ? [-1] : [-1, 1]) {
         const x = point.x + point.rx * side * (point.width / 2 + 1.4);
         const z = point.z + point.rz * side * (point.width / 2 + 1.4);
         placeSignBoard(x, groundAt(x, z), z, point.yaw + Math.PI, 3.8, .95, texture, 1.9);
       }
     }
+  }
+
+  if (rallyFinishS !== undefined) {
+    const bay = getInterpolatedTrackPoint(track, RALLY_SERVICE_S);
+    const offset = -bay.width * .4;
+    const stripe = new THREE.Mesh(
+      new THREE.PlaneGeometry(bay.width * .17, 15),
+      new THREE.MeshBasicMaterial({ color: 0xffc656, transparent: true, opacity: .65, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })
+    );
+    stripe.position.set(bay.x + bay.rx * offset, bay.y + .21, bay.z + bay.rz * offset);
+    stripe.rotation.order = 'YXZ';
+    stripe.rotation.set(-Math.PI / 2, bay.yaw, 0);
+    group.add(stripe);
   }
 
   // Pit Entry Advance Sign (on main track right side just upstream of pit entry taper)
@@ -704,14 +720,15 @@ export function buildTrackScene(
       const post = new THREE.Mesh(teamCrewPost, trimMat); post.position.set(x, 1.52, z); bay.add(post);
     }
     const stationMat = new THREE.MeshBasicMaterial({ color: livery.primary, transparent: true, opacity: .12, depthWrite: false });
-    const station = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 7.5), stationMat);
+    const station = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 7.5), stationMat);
     station.name = 'team-pit-pad'; station.rotation.x = -Math.PI / 2; station.position.y = .075;
     // The crew waits outside the lane; the painted service box sits on the simulation stop point.
-    station.position.x = 8.6;
+    const bayCenter = 8.6 - TEAM_SERVICE_LATERAL;
+    station.position.x = bayCenter;
     bay.add(station);
     const boxLines = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(6.2, .089, -3.7), new THREE.Vector3(11, .089, -3.7),
-      new THREE.Vector3(11, .089, 3.7), new THREE.Vector3(6.2, .089, 3.7),
+      new THREE.Vector3(bayCenter - 1.35, .089, -3.7), new THREE.Vector3(bayCenter + 1.35, .089, -3.7),
+      new THREE.Vector3(bayCenter + 1.35, .089, 3.7), new THREE.Vector3(bayCenter - 1.35, .089, 3.7),
     ]), new THREE.LineBasicMaterial({ color: livery.primary }));
     bay.add(boxLines);
     disposables.push(boxLines.geometry, boxLines.material);
@@ -979,6 +996,15 @@ export function buildTrackScene(
   addGroundedBarriers(group, track, startStyle === 'marshal', venue.trim);
 
   // 10. Official Cruze Games Storefront Sponsor Billboards (facing approaching drivers + double-sided!)
+  const digitalBoards: Array<{ material: THREE.MeshStandardMaterial; offset: number }> = [];
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 256; screenCanvas.height = 128;
+  const screenContext = screenCanvas.getContext('2d');
+  const screenTexture = new THREE.CanvasTexture(screenCanvas);
+  screenTexture.colorSpace = THREE.SRGBColorSpace;
+  disposables.push(screenTexture);
+  let screenSlot = -1;
+  let screenStatus = '';
   const billboardSpots = [0.06, 0.13, 0.22, 0.30, 0.38, 0.46, 0.54, 0.60, 0.68, 0.75, 0.82, 0.89, 0.94];
   billboardSpots.forEach((frac, idx) => {
     const s = getInterpolatedTrackPoint(track, frac);
@@ -1001,6 +1027,7 @@ export function buildTrackScene(
       emissiveMap: tex,
       emissiveIntensity: isNight ? 0.72 : 0.2,
     });
+    if (idx % 3 === 0) digitalBoards.push({ material: faceMat, offset: idx });
     const bbGroup = new THREE.Group();
     bbGroup.position.set(bx, groundAt(bx, bz), bz);
     // Aim +Z billboard face UPSTREAM toward oncoming drivers so artwork is clearly visible!
@@ -1048,7 +1075,7 @@ export function buildTrackScene(
   const palette = [0xc13c42, 0xf59e0b, 0x3086aa, 0x277658, 0xeeeeed, 0x503967, 0x263648];
   const skinTones = [0xddaa84, 0xab7854, 0x8a593e, 0x60402f, 0xe6bd9e];
   const seats: Array<{ position: THREE.Vector3; yaw: number; color: number; skin: number; size: number }> = [];
-  const standFractions = getVenueRules(track.spec.id).access === 'closed' && !reducedSceneDetail ? [0, .28, .63] : [0, .53];
+  const standFractions = rallyFinishS !== undefined ? [0, rallyFinishS] : getVenueRules(track.spec.id).access === 'closed' && !reducedSceneDetail ? [0, .28, .63] : [0, .53];
   const addStandPart = (stand: THREE.Group, width: number, height: number, length: number,
     x: number, y: number, z: number, material: THREE.Material) => {
     const part = new THREE.Mesh(new THREE.BoxGeometry(width, height, length), material);
@@ -1098,6 +1125,7 @@ export function buildTrackScene(
   for (const [geometry, lift, head] of [
     [new THREE.CapsuleGeometry(.22, .38, 2, 5), .34, false],
     [new THREE.SphereGeometry(.15, 6, 5), .83, true],
+    [new THREE.BoxGeometry(.34, .23, .38), .11, false],
   ] as const) {
     const crowd = new THREE.InstancedMesh(geometry, crowdMaterial, seats.length);
     seats.forEach(({ position, yaw, color, skin, size }, index) => {
@@ -1464,9 +1492,11 @@ export function buildTrackScene(
   }
 
   // A few CC0 Kenney nature props break up repeated procedural scenery without bloating mobile scenes.
-  const natureAssets = reducedSceneDetail
-    ? ['kenney-tree-pine', 'kenney-rock-large', 'kenney-tree-oak', 'kenney-rock-large']
-    : ['kenney-tree-oak', 'kenney-tree-pine', 'kenney-tree-palm', 'kenney-rock-large', 'kenney-tree-oak', 'kenney-rock-large', 'kenney-tree-pine', 'kenney-tree-palm'];
+  const treeAsset = venue.skyline === 'dunes' || venue.skyline === 'islands' || venue.skyline === 'breakwater'
+    ? 'kenney-tree-palm' : venue.skyline === 'summit' || venue.skyline === 'pines' ? 'kenney-tree-pine' : 'kenney-tree-oak';
+  const natureAssets = Array.from({ length: reducedSceneDetail ? 4 : 10 }, (_, index) =>
+    index % 3 === 1 || venue.skyline === 'mesas' ? 'kenney-rock-large' : treeAsset);
+
   natureAssets.forEach((assetName, index) => {
     const sample = samples[Math.floor(((index + 1) * n) / (natureAssets.length + 1)) % n];
     const side = index % 2 === 0 ? -1 : 1;
@@ -1497,6 +1527,24 @@ export function buildTrackScene(
     pitBoxHighlight,
     racingLineMesh,
     floodlightPools,
+    updateScreens: (seconds, status) => {
+      const slot = Math.floor(seconds / 5);
+      if (slot === screenSlot && screenStatus === status) return;
+      screenSlot = slot; screenStatus = status;
+      if (screenContext) {
+        screenContext.fillStyle = '#081426'; screenContext.fillRect(0, 0, 256, 128);
+        screenContext.fillStyle = '#ffc75e'; screenContext.font = 'bold 15px sans-serif';
+        screenContext.fillText('DIRT FORMULA  /  LIVE', 14, 32);
+        screenContext.fillStyle = '#effbff'; screenContext.font = 'bold 29px sans-serif';
+        screenContext.fillText(status, 14, 79, 228);
+        screenTexture.needsUpdate = true;
+      }
+      digitalBoards.forEach(({ material, offset }) => {
+        const image = screenContext && slot % 3 === 0 ? screenTexture : sponsorTexPool[(slot + offset) % sponsorTexPool.length];
+        material.map = image;
+        material.emissiveMap = image;
+      });
+    },
     setAtmosphereMood: (wetness, raining, snowing, dusting, sunset, darkness, venueLight) => {
       surfaceMaterials.asphalt.roughness = THREE.MathUtils.lerp(0.72, 0.26, wetness);
       surfaceMaterials.dirt.roughness = THREE.MathUtils.lerp(0.92, 0.68, wetness);

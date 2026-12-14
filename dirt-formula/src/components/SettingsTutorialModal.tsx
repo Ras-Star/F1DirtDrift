@@ -752,7 +752,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
               <section className="space-y-2 border-b border-slate-800 pb-2" aria-label="Radio voice profiles">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200">Radio voices · available voices on this device</p>
                 {([
-                  ['engineer', 'Engineer'], ['adviser', 'Race adviser'], ['teammate', 'Teammate'],
+                  ['engineer', 'Engineer'], ['adviser', 'Race adviser'], ['teammate', 'Teammate'], ['codriver', 'Rally co-driver'],
                 ] as const).map(([role, name]) => {
                   const defaultProfile = role === 'adviser'
                     ? { gender: 'masculine' as const, style: 'competitive' as const }

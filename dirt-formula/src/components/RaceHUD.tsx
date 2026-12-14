@@ -21,7 +21,7 @@ import { SignalControls } from './SignalControls';
 import { RADIO_PROMPTS, radioUnlocked, type RadioTopic } from '../sim/teamRadio';
 import { RaceTelemetry } from './RaceTelemetry';
 import { TouchShifterSelector } from './TouchShifterSelector';
-import { Headphones, Radio, ShieldAlert, UsersRound } from 'lucide-react';
+import { Headphones, Radio, ShieldAlert } from 'lucide-react';
 import type { RaceStrategyCall, StewardReview, TeamSession } from '../types/game';
 import { MobileShiftRail } from './MobileShiftRail';
 import { formatRaceTime as formatLapTime } from '../sim/raceTiming';
@@ -165,7 +165,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const [wheelSteer, setWheelSteer] = useState(0);
 
   const touchSettings = settings.touch;
-  const touchControls = useTouchDrivingLayout();
+  const touchLayout = useTouchDrivingLayout();
+  const touchControls = touchLayout || isTouchPrimaryDevice();
   const showDriveControls = !spectatorSession && hud.phase !== 'intro_cam' && hud.phase !== 'paused' && hud.phase !== 'finished';
   useLayoutEffect(() => {
     const toolbar = rightToolbarRef.current;
@@ -308,7 +309,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* Top-Left Telemetry Cluster */}
       {hud.phase !== 'intro_cam' && (
-        <div className="absolute top-2.5 left-2.5 md:top-4 md:left-4 flex flex-col items-start gap-1.5">
+        <div className="race-session-top absolute top-2.5 left-2.5 md:top-4 md:left-4 flex flex-col items-start gap-1.5">
           <div className="flex items-stretch gap-1.5 md:gap-2">
             {mode === 'free_run' ? (
               <div className="px-2.5 md:px-3 py-1.5 rounded bg-[#0B0F14]/88 border border-emerald-500/60 flex items-center gap-2 pointer-events-auto">
@@ -529,7 +530,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       </div>
 
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
-      <div className="absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
+      <div className="race-session-top absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
         {hud.phase === 'formation' && (
           <div role="status" className="formation-lap-banner">
             <span className="formation-lights" aria-hidden="true"><i /><i /><i /><i /></span>
@@ -539,7 +540,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
         )}
         {hud.phase === 'racing' && (hud.stageStartDelaySeconds ?? 0) > 0 && <div role="status" className="rally-stage-start-banner"><strong>ROAD ORDER</strong><span>Your stage start in {hud.stageStartDelaySeconds}s · hold position</span></div>}
-        {Boolean(hud.virtualSafetyCarSeconds) && hud.phase === 'racing' && <div role="status" className="virtual-safety-car-banner"><ShieldAlert size={15} /> VIRTUAL SAFETY CAR · SLOW DOWN · {hud.virtualSafetyCarSeconds}s</div>}
+        {hud.neutralization && hud.phase === 'racing' && <div role="status" className="virtual-safety-car-banner">
+          <ShieldAlert size={15} /> {hud.neutralization === 'restart' ? 'No passing until the line' : hud.neutralization === 'physical' ? 'Safety car / No passing' : 'Virtual safety car / No passing'}
+        </div>}
         {hud.localYellow && hud.phase === 'racing' && <div role="status" className="rounded bg-yellow-300 px-3 py-1 text-xs font-bold text-slate-950">Stewards · Slow down near the incident</div>}
         {hud.phase === 'countdown' && hud.countdownLights >= 0 && (
           <div className="px-5 py-3 rounded-lg bg-[#0B0F14]/95 border border-slate-700 flex flex-col items-center gap-2">
@@ -593,7 +596,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               onClick={onRepeatPractice}
               className="px-2.5 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-display font-bold uppercase text-[10px] cursor-pointer shrink-0"
             >
-              Repeat [R]
+              Repeat{!touchControls && ' [R]'}
             </button>
           </div>
         )}
@@ -616,7 +619,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             }`}
           >
             {hud.upcomingCue ??
-              `SWITCH TO ${hud.suggestedMode?.toUpperCase()} [${modeKeyLabel}]`}
+              `SWITCH TO ${hud.suggestedMode?.toUpperCase()}${touchControls ? '' : ' [' + modeKeyLabel + ']'}`}
           </button>
         )}
 
@@ -643,6 +646,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
+        {hud.rallyStage && hud.rallyServiceOpen && hud.pitRequested && hud.pitStatus !== 'servicing' &&
+          <div className="rally-stage-start-banner"><strong>Service requested</strong><span>Stop in the yellow bay. The clock keeps running.</span></div>}
         {hud.pitStatus === 'servicing' && (
           <div className="race-pit-service">
             <span>{COMPOUND_SPECS[hud.pitServiceCompound ?? hud.compound].name}{hud.pitServiceWing ? ' + front wing' : ''}{hud.pitServicePenaltySeconds > 0 ? ' + ' + hud.pitServicePenaltySeconds + 's penalty' : ''}</span>
@@ -691,10 +696,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         {hud.radio && (hud.phase === 'racing' || hud.phase === 'formation') && <section role="status" aria-label={'Team radio message'}
           className="race-radio-chat race-team-radio" data-touch={touchControls}>
           <span className="race-radio-avatar" aria-hidden="true">
-            {hud.radio.source === 'Teammate' ? <UsersRound size={18} /> : hud.radio.source === 'Commentary' ? <Radio size={18} /> : <Headphones size={18} />}
+            <img alt="" width="32" height="32" src={import.meta.env.BASE_URL + 'portraits/' +
+              (hud.radio.source === 'Co-driver' ? 'codriver' : hud.radio.source === 'Teammate' ? 'teammate' : 'engineer') + '.svg'} />
           </span>
           <div className="race-radio-copy">
-            <strong>{hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate radio' : 'Race engineer'}</strong>
+            <strong>{hud.radio.source === 'Co-driver' ? 'Co-driver' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate' : 'Engineer'}</strong>
             {hud.radio.driverText && <p className="race-radio-driver">You: {hud.radio.driverText}</p>}
             <p>{hud.radio.text}</p>
             {hud.radio.teammateText && <p className="race-radio-teammate">Teammate: {hud.radio.teammateText}</p>}
@@ -717,7 +723,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" onClick={onCyclePaceMode} data-testid="hud-pace-toggle"
                 className="race-deployment" data-pace={hud.paceMode} aria-label={'Cycle energy deployment: ' + hud.paceMode}
-                title="Cycle energy deployment [O]">
+                title={touchControls ? 'Change energy mode' : 'Change energy mode [O]'}>
                 Energy · {hud.paceMode === 'overtake' ? 'Boost' : hud.paceMode === 'eco' ? 'Save' : 'Balanced'}
               </button>
               {touchControls && <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive}
@@ -751,7 +757,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   </li>)}</ol></details> : null}
                 </div>
               </details>}
-              {mode !== 'time_trial' && !hud.rallyStage && hud.phase === 'racing' && (
+              {mode !== 'time_trial' && (!hud.rallyStage || hud.rallyServiceOpen) && hud.phase === 'racing' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -767,7 +773,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   }`}
                 >
                   <Wrench className="w-3 h-3" />
-                  {hud.pitRequested
+                  {hud.rallyStage ? (hud.pitRequested ? 'Cancel service' : 'Request service') : hud.pitRequested
                     ? 'Box'
                     : hud.partDamage.frontWing > 0.3
                       ? 'Box: Wing'
