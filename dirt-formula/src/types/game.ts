@@ -52,6 +52,7 @@ export type GameScreen =
 export type RacePhase = 'intro_cam' | 'grid' | 'countdown' | 'formation' | 'racing' | 'paused' | 'finished';
 
 export interface CarBaseStats {
+  looseTopSpeed?: number;
   topSpeed: number; // m/s (~64-73 m/s)
   acceleration: number; // engine force factor
   asphaltGrip: number;
@@ -724,7 +725,7 @@ export interface TeamWeekend {
   rallyCarCondition?: RallyCarCondition;
   rallyServiced?: boolean;
   reserveBestMs?: number | null;
-  practiceRuns?: { bestMs: number | null; telemetry?: DrivingTelemetry }[];
+  practiceRuns?: { bestMs: number | null; telemetry?: DrivingTelemetry; driver?: 'player' | 'reserve' }[];
   practiceTimesByDriver?: Record<string, number | null>;
   qualifyingTimesByDriver?: Record<string, number | null>;
   qualifyingComplete?: boolean;
@@ -737,6 +738,8 @@ export interface TeamWeekend {
   liveryId?: string;
   roundIndex: number;
   mediaFocus?: MediaFocus;
+  mediaPublished?: boolean;
+  practiceComplete?: boolean;
   practiceBestMs: number | null;
   qualifyingBestMs: number | null;
   startingCompound: TyreCompound;

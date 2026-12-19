@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { getLiveryById } from '../data/cars';
-import { groundInstance, makeRenderedGround } from './terrainGrounding';
+import { groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
 import { addGroundedBarriers, addPitDressing } from './safetyBarriers';
 import { getVenueRules } from '../data/venueRules';
 import { disposeResources } from './disposeResources';
 import { addVenuePaddock, addVenueHorizon } from './venueScenery';
+import { addVenueDistricts } from './venueDistricts';
 import { getVenueDesign } from '../data/venueDesign';
 import { TEAM_SERVICE_LATERAL } from '../sim/trackMath';
 import { RALLY_SERVICE_S } from '../sim/rallyRoute';
@@ -20,7 +21,7 @@ import {
   terrainHeightAt,
   projectOntoTrack,
 } from '../sim/trackMath';
-import { SessionLight, SurfaceType } from '../types/game';
+import { SessionLight, SurfaceType, TeamSession } from '../types/game';
 import {
   createBrakingBoardTexture,
   createPitSignTexture,
@@ -28,6 +29,16 @@ import {
   createSurfaceAdvanceSignTexture,
   ProceduralTextureSet,
 } from './proceduralTextures';
+
+let asphaltImage: Promise<HTMLImageElement> | undefined;
+
+function getVenueAsphalt() {
+  asphaltImage ??= new THREE.ImageLoader().loadAsync(import.meta.env.BASE_URL + 'textures/venue-asphalt.jpg').catch((error) => {
+    asphaltImage = undefined;
+    throw error;
+  });
+  return asphaltImage;
+}
 
 export interface TrackSceneObjects {
   group: THREE.Group;
@@ -41,6 +52,7 @@ export interface TrackSceneObjects {
   floodlightPools: THREE.PointLight[];
   setAtmosphereMood: (wetness: number, raining: boolean, snowing: boolean, dusting: boolean, sunset: number, darkness: number, venueLight: boolean) => void;
   updateScreens: (seconds: number, status: string) => void;
+  contactHeightAt: (x: number, z: number, roadIndex: number, pitProgress?: number) => number;
   dispose: () => void;
 }
 
@@ -54,7 +66,8 @@ export function buildTrackScene(
   lowDetail = false,
   pitTeams: Array<{ teamId: string; name: string; liveryId: string }> = [],
   sponsorTrackId?: string,
-  rallyFinishS?: number
+  rallyFinishS?: number,
+  teamSession?: TeamSession,
 ): TrackSceneObjects {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -242,6 +255,7 @@ export function buildTrackScene(
 
   // 2. Graded Road Shoulder Apron (contrasts road edge against surrounding terrain)
   const shoulderVerts: number[] = [];
+  const roadContactVerts: number[] = [];
   const shoulderIdx: number[] = [];
   for (let i = 0; i < n; i++) {
     const s0 = samples[i];
@@ -250,6 +264,14 @@ export function buildTrackScene(
     const shw1 = s1.width * 0.5 + 2.6;
     const b0 = shw0 * Math.sin(s0.banking);
     const b1 = shw1 * Math.sin(s1.banking);
+    for (const sample of [s0, s1]) {
+      const halfWidth = sample.width * .5;
+      const bank = halfWidth * Math.sin(sample.banking);
+      roadContactVerts.push(
+        sample.x - sample.rx * halfWidth, sample.y + bank + .04, sample.z - sample.rz * halfWidth,
+        sample.x + sample.rx * halfWidth, sample.y - bank + .04, sample.z + sample.rz * halfWidth,
+      );
+    }
     shoulderVerts.push(
       s0.x - s0.rx * shw0, s0.y + b0 - 0.02, s0.z - s0.rz * shw0,
       s0.x + s0.rx * shw0, s0.y - b0 - 0.02, s0.z + s0.rz * shw0,
@@ -313,6 +335,18 @@ export function buildTrackScene(
     }),
   };
   Object.values(surfaceMaterials).forEach((m) => disposables.push(m));
+  void getVenueAsphalt().then(image => {
+    if (group.userData.disposed) return;
+    const texture = new THREE.Texture(image);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(3, 3);
+    texture.anisotropy = reducedSceneDetail ? 2 : Math.min(8, textures.asphaltMap.anisotropy);
+    texture.needsUpdate = true;
+    surfaceMaterials.asphalt.map = texture;
+    surfaceMaterials.asphalt.needsUpdate = true;
+    disposables.push(texture);
+  }).catch(() => { /* Keep the procedural road if the optional texture is unavailable. */ });
 
   for (const sType of surfaceTypes) {
     const verts: number[] = [];
@@ -1551,6 +1585,7 @@ export function buildTrackScene(
   }
 
   const eventActors: TrackSceneObjects['eventActors'] = [];
+  addVenueDistricts(group, track, venue, groundAt, isClearOfPit, reducedSceneDetail, rallyFinishS, teamSession);
   const actorSpots = [{ s: .007, marshal: true }, { s: rallyFinishS ?? .016, marshal: false }];
   if (!reducedSceneDetail) actorSpots.push({ s: .008, marshal: false });
   actorSpots.forEach(({ s, marshal }, index) => {
@@ -1579,6 +1614,14 @@ export function buildTrackScene(
 
   return {
     group,
+    contactHeightAt: (x, z, roadIndex, pitProgress) => {
+      const road = sampleRibbon(roadContactVerts, roadIndex, x, z, true) ??
+        sampleRibbon(shoulderVerts, roadIndex, x, z, true);
+      const pit = pitProgress === undefined ? undefined
+        : sampleRibbon(pitVerts, Math.floor(pitProgress * (pSamples.length - 1)), x, z, false);
+      if (pit !== undefined) return Math.max(pit, road ?? pit);
+      return road ?? groundAt(x, z);
+    },
     startLights,
     cheeringSpectators,
     eventActors,

@@ -47,6 +47,7 @@ import { advanceSimulation, MAX_FRAME_TIME } from '../sim/simulationClock';
 import { rallyFinishFraction, RALLY_SERVICE_END_S, RALLY_SERVICE_START_S, weekendLayout } from '../sim/rallyRoute';
 import { RaceTiming } from '../sim/raceTiming';
 import { buildSafetyCar } from './safetyCar';
+import { fitWheelContact } from './terrainGrounding';
 import { sampleSessionConditions, type SessionConditions } from '../sim/sessionConditions';
 import {
   BARRIER_INNER_OFFSET,
@@ -1514,7 +1515,8 @@ export class RaceEngine {
     })).values()].slice(0, TEAM_PIT_BAYS.length);
     const reducedSceneDetail = this.isSoftwareGl || (this.isMobileHardware && this.settings.graphics !== 'high');
     this.trackScene = buildTrackScene(compiled, this.textures, this.isSoftwareGl, config.light, config.seasonYear,
-      config.venueSkinColor, reducedSceneDetail, pitTeams, config.sponsorTrackId, rules.rallyStage ? rallyFinishFraction(compiled.spec) : undefined);
+      config.venueSkinColor, reducedSceneDetail, pitTeams, config.sponsorTrackId,
+      rules.rallyStage ? rallyFinishFraction(compiled.spec) : undefined, config.teamSession);
     this.trackScene.racingLineMesh.visible = this.settings.assists.racingLine;
     this.scene.add(this.trackScene.group);
     this.applyTrackAtmosphere(compiled, this.resolvedWeather, this.conditions);
@@ -2071,7 +2073,7 @@ export class RaceEngine {
           applyWeekendUpgrade(getCarById(racer.carId).stats, racer.teamId === 'player_team' ? this.launchConfig.strategy?.upgrade : undefined);
         let input: ControlInput;
         if (racer.isPlayer && !racer.finished) {
-          phys.transmission = this.settings.transmission;
+          phys.transmission = this.launchConfig.teamSession === 'reserve_practice' ? 'automatic' : this.settings.transmission;
           phys.drivetrain = this.settings.drivetrain;
           input = { ...playerInput };
           if (this.settings.assists.pitSteerAssist && allowMovement) {
@@ -2633,9 +2635,30 @@ export class RaceEngine {
       if (!rig || !racer) continue;
 
       rig.rallyVisual?.setCockpitView(racer.isPlayer && inFirstPerson);
-      rig.root.position.set(phys.x, phys.y, phys.z);
-      rig.root.rotation.y = phys.yaw;
-      rig.root.rotation.z = -(phys.lastProj?.banking ?? 0);
+      const road = phys.lastProj ?? (this.compiledTrack && projectOntoTrack(this.compiledTrack, phys.x, phys.z));
+      if (road && this.trackScene) {
+        const sinYaw = Math.sin(phys.yaw);
+        const cosYaw = Math.cos(phys.yaw);
+        const contacts = rig.wheelMounts.map(({ position: { x, z } }) => ({
+          x, z, height: this.trackScene!.contactHeightAt(
+            phys.x + x * cosYaw + z * sinYaw, phys.z + z * cosYaw - x * sinYaw,
+            road.sampleIndex, phys.inPitCorridor ? phys.lastPitProj?.p : undefined,
+          ),
+        }));
+        const pose = fitWheelContact(contacts[0], contacts[1], contacts[2], contacts[3]);
+        rig.root.position.set(phys.x, pose.y, phys.z);
+        rig.root.rotation.set(pose.pitch, phys.yaw, pose.roll, 'YXZ');
+        rig.root.updateMatrix();
+        const [, riseX, , , , upY, , , , riseZ] = rig.root.matrix.elements;
+        for (const [index, mount] of rig.wheelMounts.entries()) {
+          const { x, z, height } = contacts[index];
+          const travel = (height - pose.y - x * riseX - z * riseZ) / Math.max(.8, upY);
+          mount.position.y = rig.baseWheelHeight + Math.max(-.23, Math.min(.23, travel));
+        }
+      } else {
+        rig.root.position.set(phys.x, phys.y, phys.z);
+        rig.root.rotation.set(0, phys.yaw, 0, 'YXZ');
+      }
 
       const indLeftOn =
         racer.isPlayer && this.indicatorBlinkOn && (activeInd === 'left' || activeInd === 'hazard');

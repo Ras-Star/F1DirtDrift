@@ -1,4 +1,4 @@
-import type { ChampionshipStanding, StrategyProfile } from '../types/game';
+import type { ChampionshipStanding, StrategyProfile, TeamSession } from '../types/game';
 import { CHAMPIONSHIP_AI } from './championship';
 import type { ChampionshipState, RaceResultSummary, RallyStageTime, SeasonDate, TeamWeekend, TyreCompound, WeatherMode } from '../types/game';
 import { compileTrack, type CompiledTrack } from './trackMath';
@@ -11,6 +11,38 @@ export const SEASON_YEARS = [2026, 2027, 2028, 2029, 2030];
 const WEEKS = [0, 3, 6, 10, 14, 18, 22, 26, 31, 35];
 export const RALLY_ROUNDS_PER_SEASON = 14;
 export const RALLY_STAGES_PER_EVENT = 3;
+
+export type WeekendDay = 'media' | 'practice' | 'qualifying' | 'race';
+
+export function getWeekendDay(weekend: TeamWeekend, rally: boolean): WeekendDay {
+  if (rally && (weekend.rallyStageIndex ?? 0) > 0) return 'race';
+  // Existing saves already through a session should not be sent back to Day 1.
+  if (!rally && (weekend.qualifyingComplete || weekend.qualifyingBestMs != null)) return 'race';
+  if (weekend.practiceComplete || weekend.practiceBestMs != null || weekend.reserveBestMs != null || weekend.practiceRuns?.length) {
+    return rally ? 'race' : 'qualifying';
+  }
+  return weekend.mediaPublished ? 'practice' : 'media';
+}
+
+export function recordWeekendSession(weekend: TeamWeekend, session: TeamSession, summary: RaceResultSummary): TeamWeekend {
+  const times = Object.fromEntries(summary.classification.map(driver => [driver.racerId, driver.bestLapMs]));
+  if (session === 'qualifying') {
+    const best = summary.penaltySeconds === 0 ? summary.bestLapMs : null;
+    return { ...weekend, qualifyingBestMs: best, qualifyingTimesByDriver: { ...times, player: best }, qualifyingComplete: true };
+  }
+  const reserve = session === 'reserve_practice';
+  // Merely entering and immediately leaving the session does not complete its mileage.
+  const best = summary.bestLapMs;
+  if (best === null) return weekend;
+  return {
+    ...weekend,
+    practiceComplete: true,
+    practiceBestMs: reserve ? weekend.practiceBestMs : best,
+    reserveBestMs: reserve ? best : weekend.reserveBestMs,
+    practiceRuns: [...(weekend.practiceRuns ?? []), { bestMs: best, telemetry: summary.telemetry, driver: reserve ? 'reserve' : 'player' }],
+    practiceTimesByDriver: { ...times, player: best },
+  };
+}
 
 export function seasonCalendar(year: number, enteredAt?: string): SeasonDate[] {
   const offset = ((year - SEASON_YEARS[0]) * 3 % TRACKS.length + TRACKS.length) % TRACKS.length;
@@ -274,7 +306,12 @@ export function simulatedTeamSessionOrder(
   const recorded = session === 'qualifying' ? season.weekend?.qualifyingTimesByDriver : season.weekend?.practiceTimesByDriver;
   if (recorded) {
     return season.standings.map(driver => ({
-      driver: { ...driver, liveryId: weekendPaint(season, driver) },
+      driver: {
+        ...driver,
+        name: session === 'practice' && driver.isPlayer && season.weekend?.practiceRuns?.at(-1)?.driver === 'reserve'
+          ? season.contract?.reserve ?? driver.name : driver.name,
+        liveryId: weekendPaint(season, driver),
+      },
       bestMs: recorded[driver.racerId] ?? null,
     })).sort((a, b) => (a.bestMs ?? Infinity) - (b.bestMs ?? Infinity));
   }

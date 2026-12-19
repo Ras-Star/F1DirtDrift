@@ -13,10 +13,11 @@ const FACTORY_CARS: CarSpec[] = [
     defaultLiveryId: 'savanna_gold',
     massKg: 760,
     enginePitchBase: 62,
-    gearThresholds: [0, 14, 24, 35, 47, 58, 80],
+    gearThresholds: [0, 15, 27, 40, 54, 69, 95],
     stats: {
-      topSpeed: 64, // ~230 km/h
-      acceleration: 25,
+      topSpeed: 89,
+      looseTopSpeed: 66,
+      acceleration: 30,
       asphaltGrip: 1.02,
       looseGrip: 0.94,
       aeroDownforce: 0.85,
@@ -53,10 +54,11 @@ const FACTORY_CARS: CarSpec[] = [
     defaultLiveryId: 'cobalt_factory',
     massKg: 720,
     enginePitchBase: 76,
-    gearThresholds: [0, 16, 27, 39, 51, 63, 86],
+    gearThresholds: [0, 16, 29, 43, 58, 74, 103],
     stats: {
-      topSpeed: 70.5, // ~254 km/h
-      acceleration: 28,
+      topSpeed: 96,
+      looseTopSpeed: 68,
+      acceleration: 33,
       asphaltGrip: 1.2,
       looseGrip: 0.8,
       aeroDownforce: 1.22,
@@ -437,7 +439,7 @@ export function computeEffectiveCarStats(carId: string, equipped?: EquippedSetup
     for (const [k, v] of Object.entries(up.deltas)) {
       const key = k as keyof CarBaseStats;
       if (typeof v === 'number') {
-        base[key] = Math.max(0.35, base[key] + v);
+        base[key] = Math.max(0.35, (base[key] ?? base.topSpeed) + v);
       }
     }
   }

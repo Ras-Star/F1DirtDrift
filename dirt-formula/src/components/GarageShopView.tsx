@@ -193,8 +193,8 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
     );
   }
 
-  const statRows: Array<{ label: string; key: keyof CarBaseStats; max: number }> = [
-    { label: 'Top Speed', key: 'topSpeed', max: 76 },
+  const statRows: Array<{ label: string; key: keyof Omit<CarBaseStats, 'looseTopSpeed'>; max: number }> = [
+    { label: 'Top Speed', key: 'topSpeed', max: 108 },
     { label: 'Asphalt Grip', key: 'asphaltGrip', max: 1.4 },
     { label: 'Loose Grip', key: 'looseGrip', max: 1.45 },
     { label: 'Aero Downforce', key: 'aeroDownforce', max: 1.45 },

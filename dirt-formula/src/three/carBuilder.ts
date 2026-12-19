@@ -47,6 +47,8 @@ export interface CarMeshRig {
   frontWingGroup: THREE.Group;
   driverHeadGroup: THREE.Group;
   wheelPivots: [THREE.Group, THREE.Group]; // FL, FR steering pivots
+  wheelMounts: [THREE.Group, THREE.Group, THREE.Group, THREE.Group];
+  baseWheelHeight: number;
   wheelMeshes: [THREE.Group, THREE.Group, THREE.Group, THREE.Group]; // FL, FR, RL, RR spin groups
   wishboneArms: THREE.Mesh[];
   compoundRings: THREE.Mesh[];
@@ -946,6 +948,8 @@ export function buildDirtFormulaCar(
   ];
 
   const wheelPivots: THREE.Group[] = [];
+  const wheelMounts: THREE.Group[] = [];
+  const baseWheelHeight = wheelRadius - Math.min(.025, wheelRadius * .07);
   const wheelMeshes: THREE.Group[] = [];
   const wishboneArms: THREE.Mesh[] = [];
   const compoundRings: THREE.Mesh[] = [];
@@ -1009,8 +1013,9 @@ export function buildDirtFormulaCar(
 
     const pivot = new THREE.Group();
     // A small static tyre squash removes the visible contact shadow gap on uneven terrain.
-    pivot.position.set(wx, wheelRadius - Math.min(0.025, wheelRadius * 0.07), wz);
+    pivot.position.set(wx, baseWheelHeight, wz);
     root.add(pivot);
+    wheelMounts.push(pivot);
     if (isFront) wheelPivots.push(pivot);
 
     if (!isGhost) {
@@ -1082,6 +1087,8 @@ export function buildDirtFormulaCar(
     frontWingGroup,
     driverHeadGroup,
     wheelPivots: [wheelPivots[0], wheelPivots[1]],
+    wheelMounts: [wheelMounts[0], wheelMounts[1], wheelMounts[2], wheelMounts[3]],
+    baseWheelHeight,
     wheelMeshes: [wheelMeshes[0], wheelMeshes[1], wheelMeshes[2], wheelMeshes[3]],
     wishboneArms,
     compoundRings,

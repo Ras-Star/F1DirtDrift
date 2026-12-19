@@ -683,7 +683,8 @@ export function aerodynamicWake(car: CarPhysicsState, others: readonly CarPhysic
 function carSpeedLimit(stats: CarBaseStats, asphalt: boolean, rallyBlend: number, car: CarPhysicsState): number {
   const surfaceTrim = asphalt ? 1.08 - rallyBlend * .025 : 1.04;
   const pace = car.paceMode === 'overtake' && car.ersEnergy > .01 ? 1.04 : car.paceMode === 'eco' ? .985 : 1;
-  return stats.topSpeed * surfaceTrim * pace * (car.drivetrain === '4wd' ? 1 : 1.015);
+  const gearing = asphalt ? stats.topSpeed : stats.looseTopSpeed ?? stats.topSpeed;
+  return gearing * surfaceTrim * pace * (car.drivetrain === '4wd' ? 1 : 1.015);
 }
 
 export function stepCarPhysics(
@@ -845,7 +846,8 @@ export function stepCarPhysics(
       const slipExcess = Math.max(0, Math.abs(lateralSpeed) - (4.8 + rallyWeight * 2.4));
       effThrottle *= Math.max(0.84, 1 - slipExcess * (0.02 - rallyWeight * 0.008));
     }
-    const speedRatio = Math.max(0, forwardSpeed / (stats.topSpeed * damagePowerMult));
+    const powerSpeed = isAsphalt ? stats.topSpeed : stats.looseTopSpeed ?? stats.topSpeed;
+    const speedRatio = Math.max(0, forwardSpeed / (powerSpeed * damagePowerMult));
     const torqueCurve = Math.max(0.25, 1.15 - speedRatio * 0.85);
     const asphaltPowerTradeoff = isAsphalt ? 1 - rallyWeight * 0.035 : 1 + rallyWeight * 0.05;
     const cutWindow = car.transmission === 'automatic' ? .145 : 0;
@@ -930,7 +932,7 @@ export function stepCarPhysics(
     (Math.abs(effSteerInput) > 0.52 || (input.throttle > 0.72 && Math.abs(lateralSpeed) > 2.2));
   const formulaLooseSnap = abruptLooseFormula ? 1 + formulaWeight * (0.28 + proj.rutDepth * 0.25) : 1.0;
 
-  const desiredYawRate =
+  const unboundedYawRate =
     car.steerAngle *
     4.4 *
     speedSteerAuthority *
@@ -939,6 +941,11 @@ export function stepCarPhysics(
     drivetrainTurnMult *
     formulaLooseSnap *
     (0.75 + grip * 0.28);
+  // At high speed steering is limited by lateral grip, not just by wheel lock.
+  const yawLimit = (isAsphalt ? 29 : 21) * Math.max(.45, Math.min(1.45, grip)) / Math.max(18, totalSpeed);
+  const highSpeedAssist = input.handbrake ? 0 : Math.max(0, Math.min(1, (totalSpeed - 43) / 22));
+  const limitedYawRate = Math.max(-yawLimit, Math.min(yawLimit, unboundedYawRate));
+  const desiredYawRate = unboundedYawRate + (limitedYawRate - unboundedYawRate) * highSpeedAssist;
 
   let yawDamp = 5.5 + stats.driftControl * 2.5 + (!isAsphalt ? rallyWeight * 2.4 : formulaWeight * 1.6);
   // Countersteer assist damps excessive uncontrolled spin without fighting active driver countersteer!
@@ -992,7 +999,8 @@ export function stepCarPhysics(
   car.offTrack = !finalPit.inPitCorridor && finalProj.offTrack;
   car.surface = finalPit.inPitCorridor ? 'asphalt' : finalProj.surface;
 
-  car.y = finalPit.inPitCorridor ? finalPit.y : finalProj.y;
+  car.y = finalPit.inPitCorridor ? finalPit.y
+    : finalProj.absLateral <= finalProj.halfWidth + 2.6 ? finalProj.y : terrainHeightAt(track, car.x, car.z, finalProj) - .16;
 
   // Recompute forwardSpeed after collision response so HUD & audio reflect real momentum loss!
   const finalForward = car.vx * nfx + car.vz * nfz;
@@ -1015,7 +1023,8 @@ export function stepCarPhysics(
     bumpMult *
     speedNorm *
     Math.max(0.35, 1.3 - stats.suspensionTravel * 0.45);
-  car.suspensionBounce = Math.sin(timeElapsed * 28 + car.x * 0.5) * bumpAmp + kerbBump;
+  const bounce = Math.sin(timeElapsed * 28 + car.x * 0.5) * bumpAmp + kerbBump;
+  car.suspensionBounce += (bounce - car.suspensionBounce) * (1 - Math.exp(-dt * 18));
 
   if (car.surface === 'mud' && totalSpeed > 5) {
     car.grime = Math.min(1, car.grime + dt * 0.09);
@@ -1269,6 +1278,11 @@ export function resolveCarCollisions(
 
 type AiCarSetup = Pick<RacerRaceState, 'compound' | 'tyreWear' | 'partDamage'> & { stats: CarBaseStats };
 const AI_BRAKING_LOOKAHEAD = [5, 14, 26, 42, 61, 83, 108, 136, 167, 201];
+const AI_DIFFICULTY = {
+  rookie: { cornering: .70, straight: .80, throttle: .80, braking: .81, gap: 9 },
+  pro: { cornering: .93, straight: .95, throttle: .96, braking: .94, gap: 6.8 },
+  legend: { cornering: 1.04, straight: 1, throttle: 1, braking: 1, gap: 5.5 },
+};
 
 export function computeAiInput(
   car: CarPhysicsState,
@@ -1287,7 +1301,8 @@ export function computeAiInput(
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
   const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z, car.pitBayP);
   const myPitStatus = pitStatuses[car.id] ?? 'on_track';
-  const cornerCommitment = (difficulty === 'rookie' ? .83 : difficulty === 'pro' ? .98 : 1.04) * paceFactor;
+  const skill = AI_DIFFICULTY[difficulty];
+  const cornerCommitment = skill.cornering * paceFactor;
 
   // 1. Full AI pit-lane execution: leave racing line -> speed limit -> queue if box busy -> stop in box -> service -> rejoin!
   const approachingPit =
@@ -1406,8 +1421,8 @@ export function computeAiInput(
   const stats = setup?.stats ?? getCarById('vanguard').stats;
   const compound = setup?.compound ?? (weather === 'rain' ? 'wet_tread' : 'hybrid_medium');
   const sampleSpacing = track.totalLength / track.samples.length;
-  const brakingAccel = Math.min(13, stats.brakingPower * .53) * (1 - wetness * .24);
-  const speedLimit = carSpeedLimit(stats, proj.surface === 'asphalt', car.modeBlend, car);
+  const brakingAccel = Math.min(14, stats.brakingPower * .53) * (1 - wetness * .24) * skill.braking;
+  const speedLimit = carSpeedLimit(stats, proj.surface === 'asphalt', car.modeBlend, car) * skill.straight;
   // Driver skill changes corner commitment and how early the driver brakes, not the engine's output.
   let targetSpeed = speedLimit;
   // Back-propagate safe corner and surface speeds through the available braking distance.
@@ -1456,7 +1471,7 @@ export function computeAiInput(
       offset = proj.lateralOffset;
     }
     if (!allowPassing || Math.abs(obstacle.lateral - proj.lateralOffset) <= 2.2) {
-      const clearDistance = Math.max(0, obstacle.ahead - 5.5 - speed * 0.22);
+      const clearDistance = Math.max(0, obstacle.ahead - skill.gap - speed * 0.22);
       targetSpeed = Math.min(targetSpeed, Math.sqrt(obstacle.speed ** 2 + 2 * brakingAccel * clearDistance));
     }
   } else if (traffic.some(rival => Math.abs(rival.ahead) < 9 && Math.abs(rival.lateral - proj.lateralOffset) < 4)) {
@@ -1472,7 +1487,7 @@ export function computeAiInput(
   const facingForward = Math.sin(car.yaw) * proj.tx + Math.cos(car.yaw) * proj.tz;
   const throttle = targetSpeed >= speedLimit - .25 ? 1 : Math.min(1, .2 + Math.max(0, error) * .23);
   return {
-    throttle: error >= -.6 ? Math.min(facingForward < .35 ? .35 : 1, throttle) : 0,
+    throttle: error >= -.6 ? Math.min(facingForward < .35 ? .35 : skill.throttle, throttle) : 0,
     brake: Math.min(0.98, Math.max(0, (-error - 0.6) * 0.11)),
     steer,
     handbrake: false,

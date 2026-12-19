@@ -4,7 +4,7 @@ import { canEnterTrack, unlockedBonusTracks } from './data/trackRewards';
 import { activeSeasons, isCarCommitted, createChampionshipGrid, nextChampionshipEvent, scoreChampionshipRound, worldRaceLaps } from './sim/championship';
 import { getTrackById, TRACKS } from './data/tracks';
 import { TeamWeekendView } from './components/TeamWeekendView';
-import { aggregateRallyWeekendResult, getTeamWeekend, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, RALLY_STAGES_PER_EVENT, recordRallyStageTimes, recommendedStrategy, seasonCalendar } from './sim/weekend';
+import { aggregateRallyWeekendResult, getTeamWeekend, getWeekendDay, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, RALLY_STAGES_PER_EVENT, recordRallyStageTimes, recordWeekendSession, recommendedStrategy, seasonCalendar } from './sim/weekend';
 import { weekendLayout } from './sim/rallyRoute';
 import { evaluateTeamGoal, makeChampionshipCertificate } from './sim/teamProgress';
 import { careerRewardProgress, CAREER_REWARDS, equippedAppearance } from './data/careerRewards';
@@ -324,22 +324,7 @@ export default function App() {
       const champ = championshipRef.current;
       const session = lastConfigRef.current?.teamSession;
       if (session && champ?.weekend) {
-        const recorded = session === 'reserve_practice' ? 'reserveBestMs' : session === 'practice' ? 'practiceBestMs' : 'qualifyingBestMs';
-        const best = summary.bestLapMs !== null && (session !== 'qualifying' || summary.penaltySeconds === 0)
-          ? Math.min(champ.weekend[recorded] ?? Infinity, summary.bestLapMs) : champ.weekend[recorded] ?? null;
-        const practiceRuns = session === 'practice'
-          ? [...(champ.weekend.practiceRuns ?? (champ.weekend.practiceBestMs !== null ? [{ bestMs: champ.weekend.practiceBestMs }] : [])),
-            { bestMs: summary.bestLapMs, telemetry: summary.telemetry }].slice(0, 3)
-          : champ.weekend.practiceRuns;
-        const measured = Object.fromEntries(summary.classification.map(driver => [driver.racerId, driver.bestLapMs]));
-        measured.player = session === 'qualifying' ? best : summary.bestLapMs;
-        const practiceTimesByDriver = session === 'practice' ? { ...champ.weekend.practiceTimesByDriver } : champ.weekend.practiceTimesByDriver;
-        if (session === 'practice' && practiceTimesByDriver) for (const [id, time] of Object.entries(measured)) {
-          if (time !== null) practiceTimesByDriver[id] = Math.min(practiceTimesByDriver[id] ?? Infinity, time);
-        }
-        const next = { ...champ, weekend: { ...champ.weekend, [recorded]: best, practiceRuns,
-          practiceTimesByDriver, qualifyingTimesByDriver: session === 'qualifying' ? measured : champ.weekend.qualifyingTimesByDriver,
-          qualifyingComplete: session === 'qualifying' ? true : champ.weekend.qualifyingComplete } };
+        const next = { ...champ, weekend: recordWeekendSession(champ.weekend, session, summary) };
         championshipRef.current = next;
         setChampionship(next);
         updateSave((prev) => saveActiveChampionship(prev, next));
@@ -776,7 +761,9 @@ export default function App() {
     const season = championshipRef.current;
     const previous = season?.weekend;
     if (!season || !previous) return;
-    const setupLocked = season.format === 'club' ? (previous.rallyStageIndex ?? 0) > 0 : previous.qualifyingComplete || previous.qualifyingBestMs !== null;
+    const day = getWeekendDay(previous, season.format === 'club');
+    const setupLocked = season.format === 'club' ? (previous.rallyStageIndex ?? 0) > 0 : day === 'race';
+    const mediaClosed = day !== 'media';
     const service = !previous.rallyServiced && weekend.rallyServiced && previous.rallyCarCondition;
     const rallyCarCondition = service
       ? { compound: weekend.startingCompound, tyreWear: 0, damage: {
@@ -785,8 +772,10 @@ export default function App() {
       : previous.rallyCarCondition;
     const next = { ...season, weekend: {
       ...weekend,
-      mediaFocus: previous.mediaFocus ?? weekend.mediaFocus,
-      announceUpgrade: previous.announceUpgrade || weekend.announceUpgrade,
+      mediaFocus: mediaClosed ? previous.mediaFocus : weekend.mediaFocus,
+      mediaPublished: previous.mediaPublished || (!mediaClosed && weekend.mediaPublished && Boolean(weekend.mediaFocus)),
+      liveryId: mediaClosed ? previous.liveryId : weekend.liveryId,
+      announceUpgrade: mediaClosed ? previous.announceUpgrade : weekend.announceUpgrade,
       upgrade: setupLocked || previous.announceUpgrade ? previous.upgrade : weekend.upgrade,
       chassisSetup: setupLocked ? previous.chassisSetup : weekend.chassisSetup,
       rallyCarCondition,
@@ -834,19 +823,17 @@ export default function App() {
   const handleWeekendDrive = useCallback((teamSession?: TeamSession) => {
     const season = championshipRef.current;
     if (!season?.weekend) return;
-    const runs = season.weekend.practiceRuns?.length ?? (season.weekend.practiceBestMs !== null ? 1 : 0);
-    if (teamSession === 'qualifying' && (season.weekend.qualifyingComplete || season.weekend.qualifyingBestMs !== null)) return;
-    if (teamSession === 'practice' && (runs >= (season.format === 'club' ? 1 : 3) ||
-      (season.weekend.rallyStageIndex ?? 0) > 0 || season.weekend.qualifyingComplete)) return;
+    const stage = getWeekendDay(season.weekend, season.format === 'club');
+    const requested = teamSession === 'qualifying' ? 'qualifying' : teamSession ? 'practice' : 'race';
+    if (stage !== requested || (teamSession === 'reserve_practice' && !season.contract)) return;
     const { track, length, laps, weather, light } = weekendDetails(season);
     const grid = (season.format === 'club' ? rallyRoadOrder(season) : qualifyingOrder(season, length, weather)).map(({ driver }) => driver);
     const liveryId = grid.find((driver) => driver.isPlayer)?.liveryId;
     launchRace({
       mode: teamSession ? 'time_trial' : 'championship',
-      trackId: track.id, carId: season.carId, difficulty: season.difficulty, weather, light,
-      laps: teamSession === 'reserve_practice' ? 3
-        : teamSession === 'practice' ? season.format === 'club' ? 1 : [1, 3, 2][runs]
-        : teamSession ? 99 : laps,
+      trackId: track.id, carId: season.carId, difficulty: season.difficulty, weather,
+      light: teamSession === 'qualifying' ? 'dusk' : teamSession ? 'day' : light,
+      laps: teamSession === 'qualifying' ? 99 : teamSession ? season.format === 'club' ? 1 : 2 : laps,
       teamSession, keepChamp: true,
       sessionDriverName: teamSession === 'reserve_practice' ? season.contract?.reserve : undefined,
       startingCompound: season.weekend.startingCompound,

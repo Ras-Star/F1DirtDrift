@@ -564,6 +564,8 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number, assig
     }
   }
   const pt = pts[bestIdx];
+  const along = (x - pt.x) * pt.tx + (z - pt.z) * pt.tz;
+  const slopeSample = getPitPointAtP(track, pt.p + along / track.pitLength);
   const distance = Math.sqrt(bestDistSq);
   const lateralOffset = (x - pt.x) * pt.rx + (z - pt.z) * pt.rz;
   // In the walled pit straight (p in [0.18..0.82]), the concrete pit wall sits centered at lateralOffset = -4.35m.
@@ -590,7 +592,7 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number, assig
     distance,
     lateralOffset,
     x: pt.x,
-    y: pt.y,
+    y: slopeSample.y,
     z: pt.z,
     tx: pt.tx,
     tz: pt.tz,
@@ -613,8 +615,7 @@ export function computeTrackForwardDelta(fromS: number, toS: number): number {
   return d;
 }
 
-export function terrainHeightAt(track: CompiledTrack, x: number, z: number): number {
-  const proj = projectOntoTrack(track, x, z);
+export function terrainHeightAt(track: CompiledTrack, x: number, z: number, proj = projectOntoTrack(track, x, z)): number {
   const edgeDist = Math.max(0, proj.absLateral - proj.halfWidth - 2.5);
   const isDune = track.spec.id === 'dune_basin';
   const hill = isDune

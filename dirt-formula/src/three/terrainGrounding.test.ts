@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { BoxGeometry, Object3D, PlaneGeometry, Vector3 } from 'three';
-import { groundInstance, makeRenderedGround } from './terrainGrounding';
+import { fitWheelContact, groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
 
 test('The grounding sampler agrees with the actual two triangles; a rotated instance sits against the mesh', () => {
   const plane = new PlaneGeometry(10, 10, 1, 1);
@@ -31,4 +31,15 @@ test('Optional Kenney nature props are valid compact glTF binary assets', () => 
     assert.equal(bytes.readUInt32LE(4), 2, name + ' uses glTF 2');
     assert.equal(bytes.readUInt32LE(8), bytes.length, name + ' declares its exact payload size');
   }
+});
+
+test('Wheel contact follows the road triangles, pitches uphill and rolls toward the high side', () => {
+  const road = [-2, 0, 0, 2, 1, 0, -2, 1, 4, 2, 2, 4];
+  assert.equal(sampleRibbon(road, 0, 0, 2, false), 1);
+  assert.equal(sampleRibbon(road, 0, 3, 2, false), undefined);
+  const contacts = [[-1, 3], [1, 3], [-1, 1], [1, 1]].map(([x, z]) => ({ x, z, height: sampleRibbon(road, 0, x, z, false)! }));
+  const pose = fitWheelContact(...contacts as [typeof contacts[number], typeof contacts[number], typeof contacts[number], typeof contacts[number]]);
+  assert.ok(pose.pitch < 0, 'The nose rises as the front wheels climb');
+  assert.ok(pose.roll > 0, 'The right tyres rise on the high side');
+  assert.ok(Math.abs(pose.y - .5) < 1e-8);
 });

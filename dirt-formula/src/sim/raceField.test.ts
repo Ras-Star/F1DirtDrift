@@ -3,11 +3,61 @@ import test from 'node:test';
 import { AI_RIVAL_PROFILES, getCarById } from '../data/cars';
 import { TRACKS } from '../data/tracks';
 import { DEFAULT_SETTINGS } from '../storage/saveSystem';
-import { computeAiInput, resolveCarCollisions, stepCarPhysics } from './physics';
+import { computeAiInput, createInitialCarPhysics, resolveCarCollisions, stepCarPhysics } from './physics';
 import { buildRaceSummary, createInitialRaceRules, pendingClassification, stepRaceRules } from './raceRules';
 import { rallyFinishFraction, weekendLayout } from './rallyRoute';
 import { compileTrack, getInterpolatedTrackPoint, projectOntoTrack } from './trackMath';
-import { rivalPitCompound } from './weekend';
+import { getWeekendDay, recordWeekendSession, rivalPitCompound } from './weekend';
+import type { Difficulty, TeamWeekend } from '../types/game';
+
+test('Media, team practice and qualifying unlock in order; the reserve can complete all of practice', () => {
+  const timing: TeamWeekend = {
+    roundIndex: 0, practiceBestMs: null, qualifyingBestMs: null, stops: [], startingCompound: 'hybrid_medium', pace: 'balanced',
+  };
+  const track = compileTrack(TRACKS[0]);
+  const { rules } = createInitialRaceRules(track, 'quick_race', 'vanguard', 'savanna_gold', 1, 'pro', 'clear');
+  const summary = buildRaceSummary('reserve-weekend', rules, track, null);
+  assert.equal(getWeekendDay(timing, false), 'media');
+  const published = { ...timing, mediaFocus: 'team' as const, mediaPublished: true };
+  assert.equal(getWeekendDay(published, false), 'practice');
+  assert.equal(getWeekendDay(recordWeekendSession(published, 'reserve_practice', summary), false), 'practice');
+  const completed = recordWeekendSession(published, 'reserve_practice', { ...summary, bestLapMs: 94_000 });
+  assert.equal(completed.reserveBestMs, 94_000);
+  assert.equal(completed.practiceBestMs, null);
+  assert.equal(completed.practiceRuns?.[0].driver, 'reserve');
+  assert.equal(getWeekendDay(completed, false), 'qualifying');
+  assert.equal(getWeekendDay(recordWeekendSession(completed, 'qualifying', summary), false), 'race');
+  assert.equal(getWeekendDay({ ...timing, reserveBestMs: 99_000 }, false), 'qualifying', 'prior reserve sessions carry forward');
+  assert.equal(getWeekendDay(completed, true), 'race', 'Rally has no circuit qualifying day');
+});
+
+test('Formula performance exceeds 300 km/h and rival pace separates across difficulty levels', () => {
+  const track = compileTrack(weekendLayout(TRACKS[0], 'world'));
+  const stats = getCarById('apex_aero').stats;
+  const point = getInterpolatedTrackPoint(track, .009);
+  function simulate(difficulty: Difficulty) {
+    const car = createInitialCarPhysics(difficulty, false, point.x, point.y, point.z, point.yaw);
+    let peak = 0;
+    const dt = 1 / 60;
+    const compound = 'hybrid_medium';
+    let partDamage = { frontWing: 0, suspension: 0, steering: 0 };
+    for (let tick = 0; tick < 1200; tick++) {
+      const input = computeAiInput(car, [car], {}, track, difficulty, 1, 'clear', false, 0, dt, true,
+        { stats, compound, tyreWear: 0, partDamage });
+      const result = stepCarPhysics(car, input, 'apex_aero', stats, compound, 0, partDamage, 'clear',
+        DEFAULT_SETTINGS.assists, track, dt, track.spec.pitSpeedLimitKmh, true, tick * dt);
+      partDamage = result.newDamage;
+      peak = Math.max(peak, car.speed * 3.6);
+    }
+    return { peak, progress: car.lastProj?.s ?? 0 };
+  }
+  const rookie = simulate('rookie');
+  const pro = simulate('pro');
+  const legend = simulate('legend');
+  assert.ok(legend.peak > 330 && legend.peak < 400, `Legend peak: ${legend.peak.toFixed(1)} km/h`);
+  assert.ok(pro.peak > rookie.peak + 25 && legend.peak > pro.peak, `peaks Rookie/Pro/Legend: ${[rookie, pro, legend].map(run => run.peak.toFixed(1)).join('/')}`);
+  assert.ok(legend.progress > pro.progress && pro.progress > rookie.progress, 'Difficulty separates sustained on-track pace, not just top speeds');
+});
 
 test('A whole field drives a real two-lap race, using each car’s performance and recording every finish', () => {
   const track = compileTrack(TRACKS[0]);

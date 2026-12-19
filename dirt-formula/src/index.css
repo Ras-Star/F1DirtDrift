@@ -169,6 +169,24 @@ html, body {
 .weekend-flow li[data-current="true"] > span { border-color: #e4af4f; background: #59431f; color: #ffe2a0; box-shadow: 0 0 10px #f2bb4a33; }
 .weekend-flow li > i { width: clamp(10px,2vw,28px); height: 1px; background: #53677a; }
 .weekend-flow > span { color: #91a6b9; font: 600 9px var(--font-sans); text-align: right; }
+.weekend-day-brief {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: .9rem;
+  padding: clamp(1rem, 3vw, 1.8rem);
+  border-radius: .8rem;
+  border: 1px solid var(--day-accent);
+  background: radial-gradient(ellipse at right top, var(--day-glow), transparent 72%), #101b28;
+  box-shadow: inset 0 1px #ffffff18, 0 10px 30px #0004;
+}
+.weekend-day-brief[data-day="media"] { --day-accent: #d8a367; --day-glow: #764a423f; }
+.weekend-day-brief[data-day="practice"] { --day-accent: #6cbfaf; --day-glow: #246b5f40; }
+.weekend-day-brief[data-day="qualifying"] { --day-accent: #a89add; --day-glow: #5e46aa45; }
+.weekend-day-brief[data-day="race"] { --day-accent: #e1af58; --day-glow: #a16b2745; }
+.weekend-day-art {
+  position: absolute; z-index: -1; right: -1rem; top: 50%; width: clamp(9rem, 25vw, 17rem);
+  transform: translateY(-50%); opacity: .64; pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 32%);
+}
 section[aria-label="Rally reconnaissance and start order"] > details { display: none; }
 @media (max-width: 760px) {
   .weekend-flow { grid-template-columns: 1fr auto; gap: 6px 9px; }

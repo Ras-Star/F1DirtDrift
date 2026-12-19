@@ -9,13 +9,14 @@ export const CHASSIS_SETUPS: Record<ChassisSetup, { name: string; description: s
 export function applyChassisSetup(stats: CarBaseStats, setup: ChassisSetup = 'balanced'): CarBaseStats {
   const tuned = { ...stats };
   for (const [key, scale] of Object.entries(CHASSIS_SETUPS[setup].scales) as [keyof CarBaseStats, number][]) {
-    tuned[key] *= scale;
+    const current = tuned[key];
+    if (current !== undefined) tuned[key] = current * scale;
   }
   return tuned;
 }
 
 export function applyWeekendUpgrade(stats: CarBaseStats, upgrade: WeekendUpgrade | undefined): CarBaseStats {
-  if (upgrade === 'low_drag') return { ...stats, topSpeed: stats.topSpeed + 1.8, asphaltGrip: stats.asphaltGrip * .98 };
+  if (upgrade === 'low_drag') return { ...stats, topSpeed: stats.topSpeed + 3.2, aeroDownforce: stats.aeroDownforce * .94, asphaltGrip: stats.asphaltGrip * .98 };
   if (upgrade === 'rough_surface') return { ...stats, looseGrip: stats.looseGrip * 1.045, topSpeed: stats.topSpeed - 1 };
   return stats;
 }

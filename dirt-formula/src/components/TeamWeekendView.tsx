@@ -5,7 +5,7 @@ import { getTrackById } from '../data/tracks';
 import { getWeekendSponsor } from '../data/sponsors';
 import { getVenueRules } from '../data/venueRules';
 import { formatRaceTime } from '../sim/raceTiming';
-import { formatSeasonDate, recommendedStrategy, savedSeasonCalendar, simulatedTeamSessionOrder, TEAM_STRATEGIES } from '../sim/weekend';
+import { formatSeasonDate, getWeekendDay, recommendedStrategy, savedSeasonCalendar, simulatedTeamSessionOrder, TEAM_STRATEGIES } from '../sim/weekend';
 import { getConstructorStandings } from '../sim/championship';
 import type { ChampionshipState, MediaFocus, PaceMode, TeamSession, TeamWeekend, TyreCompound, WeatherMode } from '../types/game';
 import { TEAM_GOALS } from '../sim/teamProgress';
@@ -61,21 +61,24 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
   const playerLivery = grid.find(({ driver }) => driver.isPlayer)?.driver.liveryId;
   const goal = weekend.goal ?? 'clean';
   const gridPosition = grid.findIndex(({ driver }) => driver.isPlayer) + 1;
-  const practiceRuns = weekend.practiceRuns?.length ?? (weekend.practiceBestMs === null ? 0 : 1);
-  const qualifyingComplete = Boolean(weekend.qualifyingComplete || weekend.qualifyingBestMs !== null);
-  const practiceTargets = ['Systems check', 'Tyre test', 'Qualifying rehearsal'];
-  const setupLocked = rallyWeekend ? rallyStageIndex > 0 : qualifyingComplete;
-  const nextSession: TeamSession | 'race' = rallyWeekend
-    ? practiceRuns === 0 && rallyStageIndex === 0 ? 'practice' : 'race'
-    : qualifyingComplete ? 'race' : practiceRuns < 3 ? 'practice' : 'qualifying';
-  const nextSessionLabel = rallyWeekend
-    ? nextSession === 'practice' ? 'Run shakedown' : 'Start SS' + (rallyStageIndex + 1) + (weekend.powerStage ? ' · Power Stage' : '')
-    : nextSession === 'practice' ? 'FP' + (practiceRuns + 1) + ' · ' + practiceTargets[practiceRuns]
-      : nextSession === 'qualifying' ? 'Start qualifying' : 'Start Grand Prix';
+  const day = getWeekendDay(weekend, rallyWeekend);
+  const days = rallyWeekend ? ['media', 'practice', 'race'] as const : ['media', 'practice', 'qualifying', 'race'] as const;
+  const activeDay = days.findIndex((value) => value === day);
+  const titles = { media: 'Media day', practice: rallyWeekend ? 'Shakedown' : 'Practice',
+    qualifying: 'Qualifying', race: rallyWeekend ? 'Special stages' : 'Race day' };
+  const brief = { media: 'Meet the team, choose your press message and publish the weekend’s announcements.',
+    practice: rallyWeekend ? 'Drive a timed shakedown before the rally opens.' :
+      'Run the car yourself or hand the session to your reserve. Either driver’s timed run completes practice for the team.',
+    qualifying: 'Review the practice data and set a clean time. The recorded order sets the starting grid.',
+    race: rallyWeekend ? 'Check the road order, service the car between stages and race against the clock.' :
+      'Review your grid position and pit plan. The Grand Prix opens with the formation lap.' };
+  const setupLocked = rallyWeekend ? rallyStageIndex > 0 : day === 'race';
+  const actionLabel = { media: 'Publish and open practice', practice: rallyWeekend ? 'Drive shakedown' : 'Drive practice',
+    qualifying: 'Start qualifying', race: rallyWeekend ? 'Start SS' + (rallyStageIndex + 1) + (weekend.powerStage ? ' · Power Stage' : '')
+      : 'Start Grand Prix · P' + gridPosition };
   const stopsValid = rallyWeekend || weekend.stops.every((stop, index) => stop.lap >= 2 && stop.lap < laps &&
     (index === 0 || stop.lap > weekend.stops[index - 1].lap));
   const selectClass = 'rounded border border-slate-600 bg-slate-950 px-2 py-2 text-xs text-slate-100';
-  const actionClass = 'rounded bg-sky-300 px-3 py-2 text-xs font-bold text-slate-950';
   const nextStopLap = Math.max(2, (weekend.stops.at(-1)?.lap ?? Math.floor(laps / 3) - 1) + Math.max(1, weekend.stops.length ? 4 : 1));
   const constructors = getConstructorStandings(season.standings);
 
@@ -91,32 +94,36 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               ? (layout.totalLength * rallyFinishFraction(track) / 1000).toFixed(1) + ' km timed'
               : laps + ' laps · ' + recommended.lapKm.toFixed(1) + ' km/lap'} · {getVenueRules(track.id).cue}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {rallyWeekend && nextSession === 'practice' && <button type="button" onClick={onRace} className="career-button">
-              Start stage without recce
-            </button>}
-            <button type="button" disabled={nextSession === 'race' && !stopsValid} onClick={() => nextSession === 'race' ? onRace() : onDrive(nextSession)}
-              className="inline-flex items-center gap-2 rounded bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-45">
-              <Flag size={16} /> {nextSessionLabel}{nextSession === 'race' ? ' · P' + gridPosition : ''}
-            </button>
-          </div>
         </header>
 
         <nav className="weekend-flow" aria-label="Race weekend flow">
           <strong>{rallyWeekend ? 'Rally weekend' : 'Grand Prix weekend'}</strong>
-          <ol>{(rallyWeekend
-            ? ['Shakedown', 'Road order', 'SS1', 'Service park', 'SS2', 'Service park', 'Power Stage']
-            : ['Media day', 'FP1', 'FP2', 'FP3', 'Qualifying', 'Formation lap', 'Grand Prix']).map((step, index, steps) => {
-              const current = rallyWeekend
-                ? index === (practiceRuns === 0 && rallyStageIndex === 0 ? 0 : 2 + rallyStageIndex * 2)
-                : index === (qualifyingComplete ? 6 : !weekend.mediaFocus && practiceRuns === 0 ? 0 : Math.min(4, practiceRuns + 1));
-              const complete = rallyWeekend
-                ? index === 0 && practiceRuns > 0 || index === 1 || index >= 2 && index < 2 + rallyStageIndex * 2
-                : index === 0 && Boolean(weekend.mediaFocus) || index > 0 && index <= practiceRuns || index === 4 && qualifyingComplete;
-              return <li key={step} data-current={current} data-complete={complete}><span>{complete ? '✓' : String(index + 1).padStart(2, '0')}</span>{step}{index < steps.length - 1 && <i aria-hidden="true" />}</li>;
-            })}</ol>
-          <span>{rallyWeekend ? '14 rallies · three special stages per event' : 'Practice informs the set-up · qualifying decides the grid'}</span>
+          <ol>{days.map((step, index) => <li key={step} aria-current={step === day ? 'step' : undefined}
+            data-current={step === day} data-complete={index < activeDay}>
+            <span>{index < activeDay ? '✓' : index + 1}</span>{titles[step]}{index < days.length - 1 && <i aria-hidden="true" />}
+          </li>)}</ol>
         </nav>
+
+        <section className="weekend-day-brief" data-day={day} aria-labelledby="day-title" key={day}>
+          <img className="weekend-day-art" src={import.meta.env.BASE_URL + 'textures/weekend-' + day + '.png'} alt="" />
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[.18em] text-amber-200">Day {activeDay + 1} of {days.length}</p>
+            <h2 id="day-title" className="font-display text-2xl font-bold sm:text-3xl">{titles[day]}</h2>
+            <p className="mt-1 max-w-xl text-sm text-slate-200">{brief[day]}</p>
+            {day === 'qualifying' && <p className="mt-2 text-xs text-emerald-200">Practice signed off by {weekend.practiceRuns?.at(-1)?.driver === 'reserve' ||
+              (weekend.reserveBestMs != null && weekend.practiceBestMs == null) ? season.contract?.reserve ?? 'the reserve' : 'your driver'}.</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={(day === 'media' && !weekend.mediaFocus) || (day === 'race' && !stopsValid)}
+              onClick={() => day === 'media' ? onChange({ ...weekend, mediaPublished: true }) : day === 'race' ? onRace() : onDrive(day)}
+              className="inline-flex items-center gap-2 rounded bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-45">
+              <Flag size={16} /> {actionLabel[day]}
+            </button>
+            {day === 'practice' && season.contract && <button type="button" className="career-button" onClick={() => onDrive('reserve_practice')}>
+              Watch {season.contract.reserve} drive
+            </button>}
+          </div>
+        </section>
 
         <details className="career-card">
           <summary className="cursor-pointer font-bold text-sky-200">Season schedule · {season.trackIds.length} rounds</summary>
@@ -135,12 +142,12 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               <li key={team.id} className="flex justify-between gap-2"><span className="truncate">{index + 1}. {team.name}{team.isPlayer ? ' (your team)' : ''}</span><b>{team.points} pts</b></li>)}</ol>
           </div>
         </details>
-        <details className="career-card">
+        {day !== 'media' && <details className="career-card">
           <summary className="cursor-pointer font-bold text-sky-200">3D track analysis and strategy meeting</summary>
           <TrackBriefing track={inspectTrackId && inspectTrackId !== track.id ? getTrackById(inspectTrackId) : track}
             season={season} weekend={weekend} weather={weather} laps={laps} onInspect={setInspectTrackId} onAgree={onMeeting} />
-        </details>
-        {season.contract && <section className="career-card" aria-label="Season driver announcement">
+        </details>}
+        {day === 'media' && season.contract && <section className="career-card" aria-label="Season driver announcement">
           <div className="mb-2 flex gap-2">
             <img className="size-10 rounded bg-slate-800" alt="Driver" src={import.meta.env.BASE_URL + 'portraits/driver.svg'} />
             <img className="size-10 rounded bg-slate-800" alt="Teammate" src={import.meta.env.BASE_URL + 'portraits/teammate.svg'} />
@@ -171,15 +178,15 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
         {season.lastDebrief && <TeamDebriefPanel debrief={season.lastDebrief} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-3">
-            <section className="career-card" aria-label="Pre-race team talk">
+            {day === 'race' && <section className="career-card" aria-label="Pre-race team talk">
               <h2 className="font-display font-bold">Pre-race team talk</h2>
               <div className="mt-2 flex flex-wrap gap-2">{(Object.keys(TEAM_GOALS) as TeamGoal[])
                 .filter((id) => id !== 'team' || season.format === 'world').map((id) =>
                 <button key={id} type="button" aria-pressed={goal === id} onClick={() => onChange({ ...weekend, goal: id })}
                   className="career-button">{TEAM_GOALS[id].label}</button>)}</div>
               <p className="mt-2 text-xs text-sky-200">Engineer: {TEAM_GOALS[goal].briefing}</p>
-            </section>
-            <details className="career-card" open>
+            </section>}
+            {day === 'media' && <details className="career-card">
               <summary className="cursor-pointer font-bold text-sky-200">Weekend livery showcase</summary>
               <label className="mt-2 flex flex-wrap items-center gap-2">Weekend team livery
                 <select aria-label="Choose this weekend's team livery" className={selectClass} value={playerLivery ?? ''} onChange={(event) => onChange({ ...weekend, liveryId: event.target.value })}>
@@ -197,13 +204,13 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                   <span className="mt-1 block text-slate-300">{livery.name}</span>
                 </li>;
               })}</ul>
-            </details>
-            <section aria-label="Media day" className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
+            </details>}
+            {day === 'media' && <section aria-label="Media interviews" className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
               <a href={'https://www.' + sponsor.storeUrl} target="_blank" rel="noopener noreferrer" className="mb-2 block rounded border-l-2 bg-slate-950 px-2 py-1 text-xs font-bold" style={{ borderColor: sponsor.accentColor, color: sponsor.accentColor }}>Weekend sponsor · {sponsor.title}</a>
-              <h2 className="flex items-center gap-2 font-display font-bold"><Headphones size={16} className="text-amber-300" /> Media day</h2>
+              <h2 className="flex items-center gap-2 font-display font-bold"><Headphones size={16} className="text-amber-300" /> Press conference</h2>
               <p className="mt-1 text-xs text-slate-300">What’s the focus for this weekend?</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {(Object.keys(MEDIA) as MediaFocus[]).map((focus) => <button key={focus} type="button" disabled={Boolean(weekend.mediaFocus)} aria-pressed={weekend.mediaFocus === focus}
+                {(Object.keys(MEDIA) as MediaFocus[]).map((focus) => <button key={focus} type="button" aria-pressed={weekend.mediaFocus === focus}
                   onClick={() => onChange({ ...weekend, mediaFocus: focus })} className={weekend.mediaFocus === focus
                     ? 'rounded bg-amber-300 px-2 py-1.5 text-xs font-bold text-slate-950'
                     : 'rounded border border-slate-600 px-2 py-1.5 text-xs'}>
@@ -211,35 +218,26 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                   </button>)}
               </div>
               {weekend.mediaFocus && <p role="status" className="mt-2 text-xs text-sky-100">Engineer: {MEDIA[weekend.mediaFocus].response}</p>}
-            </section>
+            </section>}
 
-            <section aria-label={rallyWeekend ? 'Rally reconnaissance and start order' : 'Team sessions'} className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
+            {day !== 'media' && <section aria-label={rallyWeekend ? 'Rally sessions and start order' : 'Team timing'} className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
               <div className="flex items-center justify-between gap-2">
-                <div><h2 className="font-display font-bold">{rallyWeekend ? 'Recce · learn the route' : 'Practice · check the set-up'}</h2><p className="text-xs text-slate-300">{rallyWeekend ? 'Best recce run: ' + formatRaceTime(weekend.practiceBestMs) : 'Best lap: ' + formatRaceTime(weekend.practiceBestMs)}</p></div>
-                {nextSession === 'practice'
-                  ? <button type="button" className={actionClass} onClick={() => onDrive('practice')}>{rallyWeekend ? 'Drive shakedown' : 'Drive FP' + (practiceRuns + 1)}</button>
-                  : <span className="text-xs text-emerald-200">{practiceRuns ? 'Practice closed' : 'Practice skipped'}</span>}
+                <div><h2 className="font-display font-bold">{rallyWeekend ? 'Shakedown report' : 'Practice report'}</h2>
+                  <p className="text-xs text-slate-300">Best lap: {formatRaceTime(weekend.practiceBestMs ?? weekend.reserveBestMs)}</p></div>
               </div>
               {Boolean(weekend.practiceRuns?.length) && <ol className="mt-2 space-y-1 text-xs text-slate-300">
-                {weekend.practiceRuns?.map(({ bestMs, telemetry }, index) => <li key={index}>
-                  <strong>{rallyWeekend ? 'Shakedown' : practiceTargets[index]}</strong> · {formatRaceTime(bestMs)}
+                {weekend.practiceRuns?.map(({ bestMs, telemetry, driver }, index) => <li key={index}>
+                  <strong>{driver === 'reserve' ? season.contract?.reserve ?? 'Reserve' : rallyWeekend ? 'Shakedown' : 'Driver run'}</strong> · {formatRaceTime(bestMs)}
                   {telemetry && <span> · {telemetry.peakSpeedKmh.toFixed(0)} km/h · {telemetry.peakTyreTempC.toFixed(0)}°C peak · {(telemetry.tyreWearUsed * 100).toFixed(1)}% tyre wear · {Math.round(telemetry.peakRpmRatio * 100)}% rev range</span>}
                 </li>)}
               </ol>}
-              {season.contract && !rallyWeekend && <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-700 pt-2">
-                <div><h3 className="font-bold">Practice · reserve driver</h3><p>{season.contract.reserve} · Best lap: {formatRaceTime(weekend.reserveBestMs ?? null)}</p></div>
-                <button type="button" className={actionClass} onClick={() => onDrive('reserve_practice')}>Watch reserve practice</button>
-              </div>}
-              {!rallyWeekend && <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-700 pt-3">
+              {day === 'qualifying' && <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-700 pt-3">
                 <div><h2 className="font-display font-bold">Qualifying</h2>
                   <p className="text-xs text-slate-300">6 minutes · your fastest clean lap sets your starting place</p>
                   <p className="font-mono-num text-xs text-sky-200">Best lap: {formatRaceTime(weekend.qualifyingBestMs)}</p>
                 </div>
-                {!qualifyingComplete && <button type="button" className={actionClass} onClick={() => onDrive('qualifying')}>
-                  {practiceRuns < 3 ? 'Skip to qualifying' : 'Drive qualifying'}
-                </button>}
               </div>}
-              {rallyWeekend && <div className="mt-3 border-t border-slate-700 pt-3">
+              {day === 'race' && rallyWeekend && <div className="mt-3 border-t border-slate-700 pt-3">
                 {weekend.rallyCarCondition && <section className="mb-3 rounded border border-slate-700 bg-slate-950/80 p-2 text-xs">
                   <h3 className="font-bold">Service park</h3>
                   <p>{weekend.rallyServiced ? 'Service signed off. Fresh tyres fitted and the car repaired.'
@@ -277,19 +275,19 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                   </li>)}
                 </ol>
               </details>}
-              <details className="mt-2 rounded bg-slate-950/70 px-2 py-1.5 text-xs">
-                <summary className="cursor-pointer font-bold text-sky-200">Qualifying results · fastest clean lap sets the grid</summary>
+              {day === 'race' && !rallyWeekend && <details open className="mt-2 rounded bg-slate-950/70 px-2 py-1.5 text-xs">
+                <summary className="cursor-pointer font-bold text-sky-200">Starting grid · qualifying results</summary>
                 <ol className="mt-1 max-h-32 overflow-y-auto" aria-label="Team qualifying order">
                   {grid.map(({ driver, bestMs }, index) => <li key={driver.racerId} className={'flex items-center justify-between gap-2 py-1 ' + (driver.isPlayer ? 'text-amber-300' : 'text-slate-300')}>
                     <span className="flex items-center gap-1.5"><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} /> P{index + 1} · {driver.name}{driver.isPlayer ? ' · You' : driver.teamId === 'player_team' ? ' · Teammate' : ''}</span><time className="font-mono-num">{formatRaceTime(bestMs)}</time>
                   </li>)}
                 </ol>
-              </details>
-            </section>
+              </details>}
+            </section>}
           </div>
 
           <section className="space-y-3">
-            {season.contract && <details className="career-card">
+            {season.contract && (day === 'media' || day === 'practice') && <details className="career-card">
               <summary className="font-bold">Weekend upgrade</summary>
               <label className="my-2 flex items-center gap-2 text-xs">Fit package
                 <select className={selectClass} disabled={setupLocked || weekend.announceUpgrade} value={weekend.upgrade ?? 'standard'} onChange={(event) =>
@@ -299,12 +297,14 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                   <option value="rough_surface">Loose grip / lower top speed</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={setupLocked || weekend.announceUpgrade} checked={Boolean(weekend.announceUpgrade)}
+              {day === 'media' && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(weekend.announceUpgrade)}
                 onChange={event => onChange({ ...weekend, announceUpgrade: event.target.checked })} /> Announce in the paddock</label>
+              }
             </details>}
-            {setupLocked ? <p className="mt-2 text-xs text-amber-200">Parc fermé · chassis and upgrades are locked.</p>
-              : <ChassisSetupSelector value={weekend.chassisSetup ?? 'balanced'} onChange={(chassisSetup) => onChange({ ...weekend, chassisSetup })} />}
-            <div className="rounded-lg border border-slate-700 bg-[#121b2a] p-3" data-weekend-kind={rallyWeekend ? 'rally' : 'grand-prix'}>
+            {day === 'race' && setupLocked && <p className="mt-2 text-xs text-amber-200">Parc fermé · chassis and upgrades are locked.</p>}
+            {(day === 'practice' || day === 'qualifying') &&
+              <ChassisSetupSelector value={weekend.chassisSetup ?? 'balanced'} onChange={(chassisSetup) => onChange({ ...weekend, chassisSetup })} />}
+            {day !== 'media' && <div className="rounded-lg border border-slate-700 bg-[#121b2a] p-3" data-weekend-kind={rallyWeekend ? 'rally' : 'grand-prix'}>
               <h2 className="flex items-center gap-2 font-display font-bold"><Wrench size={16} className="text-amber-300" /> {rallyWeekend ? 'Service park ' + '·' + ' prepare the car' : 'Race strategy'}</h2>
               <p className="mt-1 text-xs text-slate-300">{recommended.lapKm.toFixed(2)} km per lap · {Math.round(recommended.looseShare * 100)}% loose surface · {weather === 'auto' ? 'Changeable forecast' : weather}</p>
               <p className="mt-1 text-xs text-slate-300">Tyre guide: hybrid for mixed or paved laps · gravel for loose ground · wet for a rain-soaked track.</p>
@@ -362,7 +362,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               </button>}
               <p className="mt-2 text-xs text-slate-300">{stopsValid ? 'The engineer calls your windows. You decide when to box.' : 'Choose pit laps before the finish.'}</p>
               {season.format === 'world' && <p className="mt-1 text-xs text-slate-300">Each works team has its own pit bay and crew. Your teammate aims to pit one lap later, unless tyre wear or rain changes the plan.</p>}
-            </div>
+            </div>}
           </section>
         </div>
       </div>
