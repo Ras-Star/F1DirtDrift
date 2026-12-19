@@ -399,7 +399,7 @@ export function stepRaceRules(
   const cpFractions = rules.rallyStage
     ? track.spec.checkpointFractions.filter((fraction) => fraction < stageFinish)
     : track.spec.checkpointFractions;
-  const worldRace = rules.mode === 'championship' && rules.racers.length > 6;
+  const circuitRace = !rules.rallyStage && (rules.mode === 'quick_race' || rules.mode === 'championship');
   const lapCrossings: Array<{ racer: RacerRaceState; time: number }> = [];
 
   for (let i = 0; i < rules.racers.length; i++) {
@@ -566,7 +566,7 @@ export function stepRaceRules(
           racer.bestLapMs = lapMs;
         }
         racer.completedLaps += 1;
-        if (worldRace) lapCrossings.push({ racer, time: crossingMs });
+        if (circuitRace) lapCrossings.push({ racer, time: crossingMs });
         racer.currentLapStartMs = crossingMs;
         racer.nextCheckpoint = 0;
         racer.currentSector = 0;
@@ -574,8 +574,8 @@ export function stepRaceRules(
 
         if (racer.completedLaps >= rules.totalLaps && rules.mode !== 'time_trial' && rules.mode !== 'free_run') {
           racer.finished = true;
-          racer.rawFinishTimeMs = Math.max(0, crossingMs - (rules.rallyStage ? racer.stageStartOffsetMs ?? 0 : 0));
-          if (worldRace) rules.checkeredFlagMs = Math.min(rules.checkeredFlagMs ?? crossingMs, crossingMs);
+          racer.rawFinishTimeMs = Math.max(0, crossingMs);
+          if (circuitRace) rules.checkeredFlagMs = Math.min(rules.checkeredFlagMs ?? crossingMs, crossingMs);
           if (racer.isPlayer) playerFinishedJustNow = true;
         } else {
           racer.lap = racer.completedLaps + 1;
@@ -777,7 +777,7 @@ export function stepRaceRules(
     }
   }
 
-  if (worldRace && rules.checkeredFlagMs !== null) {
+  if (rules.checkeredFlagMs !== null) {
     for (const { racer, time } of lapCrossings) {
       if (racer.finished || racer.retirement || time < rules.checkeredFlagMs) continue;
       racer.finished = true;
@@ -822,29 +822,39 @@ export function getSortedStandings(racers: RacerRaceState[]): RacerRaceState[] {
       const tb = (b.rawFinishTimeMs ?? 0) + Math.max(0, b.penaltySeconds - b.pitServedPenaltySeconds) * 1000;
       return b.completedLaps - a.completedLaps || ta - tb;
     }
-    if (a.finished) return -1;
-    if (b.finished) return 1;
-    return b.totalProgress - a.totalProgress;
+    return b.totalProgress - a.totalProgress || Number(b.finished) - Number(a.finished);
   });
+}
+
+export function pendingClassification(rules: RaceSessionRules, trackLength: number, playerFinishMs: number): number {
+  const elapsed = rules.raceElapsedMs - playerFinishMs;
+  const lastReleaseMs = rules.rallyStage
+    ? Math.max(0, ...rules.racers.map(racer => racer.stageStartOffsetMs ?? 0))
+    : 0;
+  // Allow an entire lap or stage at a conservative average speed, plus time for
+  // service or caution periods. A stranded car must not hold results indefinitely.
+  const graceMs = Math.max(45_000, trackLength / 14 * 1000 + 25_000) + Math.max(0, lastReleaseMs - playerFinishMs);
+  return elapsed >= graceMs ? 0 : rules.racers.filter(racer => !racer.finished && !racer.retirement).length;
 }
 
 export function buildRaceSummary(
   raceId: string,
   rules: RaceSessionRules,
   track: CompiledTrack,
-  previousBestLapMs: number | null
+  previousBestLapMs: number | null,
+  playerEndMs = rules.raceElapsedMs,
 ): RaceResultSummary {
   const player = rules.racers.find((r) => r.isPlayer) ?? rules.racers[0];
-  const playerRaw = player.rawFinishTimeMs ?? rules.raceElapsedMs;
+  const playerRaw = player.rawFinishTimeMs ?? Math.max(0, playerEndMs - (player.stageStartOffsetMs ?? 0));
   const competitive = rules.mode === 'quick_race' || rules.mode === 'championship';
 
   const sorted = getSortedStandings(rules.racers);
   const worldRace = rules.mode === 'championship' && rules.racers.length > 6;
   const minimumLaps = worldRace ? Math.floor(sorted[0].completedLaps * 0.9) : 0;
   const rows: ClassificationRow[] = sorted.map((r) => {
-    const raw = r.rawFinishTimeMs ?? rules.raceElapsedMs;
+    const raw = r.rawFinishTimeMs;
     const unservedPenaltySeconds = Math.max(0, r.penaltySeconds - r.pitServedPenaltySeconds);
-    const classified = raw + unservedPenaltySeconds * 1000;
+    const classified = raw === null ? null : raw + unservedPenaltySeconds * 1000;
     return {
       racerId: r.id,
       name: r.name,
@@ -855,11 +865,11 @@ export function buildRaceSummary(
       position: 1,
       finished: r.finished,
       retirement: r.retirement,
-      classified: r.finished && !r.retirement && r.completedLaps >= minimumLaps,
+      classified: r.finished && raw !== null && !r.retirement && r.completedLaps >= minimumLaps,
       lapsCompleted: r.completedLaps,
-      rawTimeMs: Math.round(raw),
+      rawTimeMs: raw === null ? null : Math.round(raw),
       penaltySeconds: unservedPenaltySeconds,
-      classifiedTimeMs: Math.round(classified),
+      classifiedTimeMs: classified === null ? null : Math.round(classified),
       bestLapMs: r.bestLapMs ? Math.round(r.bestLapMs) : null,
       pitStops: rules.pitStopsByRacer[r.id] ?? 0,
       points: 0,
@@ -920,7 +930,7 @@ export function buildRaceSummary(
     weather: rules.weather,
     difficulty: rules.difficulty,
     playerPosition: pos,
-    classifiedTimeMs: playerRow.classifiedTimeMs,
+    classifiedTimeMs: playerRow.classifiedTimeMs ?? Math.round(playerRaw),
     rawTimeMs: Math.round(playerRaw),
     penaltySeconds: Math.max(0, player.penaltySeconds - player.pitServedPenaltySeconds),
     bestLapMs: player.bestLapMs ? Math.round(player.bestLapMs) : null,

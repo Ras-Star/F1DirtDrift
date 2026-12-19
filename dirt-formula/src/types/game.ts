@@ -459,7 +459,7 @@ export interface RaceHudSnapshot {
   transmission: TransmissionMode;
   drivetrain: DrivetrainMode;
   elapsedMs: number;
-  classificationSeconds?: number;
+  classificationRemaining?: number;
   pitServablePenaltySeconds?: number;
   currentLapMs: number;
   lastLapMs?: number | null;
@@ -539,12 +539,26 @@ export interface ClassificationRow {
   finished: boolean;
   lapsCompleted?: number;
   classified?: boolean;
-  rawTimeMs: number;
+  rawTimeMs: number | null;
   penaltySeconds: number;
-  classifiedTimeMs: number;
+  classifiedTimeMs: number | null;
   bestLapMs: number | null;
   pitStops: number;
   points: number;
+}
+
+export interface DrivingTelemetry {
+  distanceKm: number;
+  peakSpeedKmh: number;
+  peakTyreTempC: number;
+  peakRpmRatio: number;
+  tyreWearUsed: number;
+}
+
+export interface RallyCarCondition {
+  tyreWear: number;
+  compound: TyreCompound;
+  damage: PartDamage;
 }
 
 export interface RaceResultSummary {
@@ -571,6 +585,8 @@ export interface RaceResultSummary {
   incidents?: RaceIncident[];
   stewardReviews?: StewardReview[];
   strategyLog?: RaceRadioMessage[];
+  telemetry?: DrivingTelemetry;
+  rallyCarCondition?: RallyCarCondition;
   penalties: PenaltyRecord[];
 }
 
@@ -705,7 +721,13 @@ export interface TeamWeekend {
   rallyStageIndex?: number;
   rallyStageTrackIds?: [string, string, string];
   rallyStageTimesByRacer?: Record<string, RallyStageTime[]>;
+  rallyCarCondition?: RallyCarCondition;
+  rallyServiced?: boolean;
   reserveBestMs?: number | null;
+  practiceRuns?: { bestMs: number | null; telemetry?: DrivingTelemetry }[];
+  practiceTimesByDriver?: Record<string, number | null>;
+  qualifyingTimesByDriver?: Record<string, number | null>;
+  qualifyingComplete?: boolean;
   meeting?: { driverChoice: StrategyProfile; agreed: StrategyProfile };
   profile?: StrategyProfile;
   goal?: TeamGoal;

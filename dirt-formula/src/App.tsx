@@ -5,6 +5,7 @@ import { activeSeasons, isCarCommitted, createChampionshipGrid, nextChampionship
 import { getTrackById, TRACKS } from './data/tracks';
 import { TeamWeekendView } from './components/TeamWeekendView';
 import { aggregateRallyWeekendResult, getTeamWeekend, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, RALLY_STAGES_PER_EVENT, recordRallyStageTimes, recommendedStrategy, seasonCalendar } from './sim/weekend';
+import { weekendLayout } from './sim/rallyRoute';
 import { evaluateTeamGoal, makeChampionshipCertificate } from './sim/teamProgress';
 import { careerRewardProgress, CAREER_REWARDS, equippedAppearance } from './data/careerRewards';
 import { getVenueRules } from './data/venueRules';
@@ -76,13 +77,15 @@ const GoogleDriveSyncModal = lazy(() =>
 function weekendDetails(season: ChampionshipState) {
   const stageIndex = season.weekend?.rallyStageIndex ?? 0;
   const rallyTrackId = season.weekend?.rallyStageTrackIds?.[stageIndex];
-  const track = getTrackById(season.format === 'club' ? rallyTrackId ?? season.trackIds[season.roundIndex] : season.trackIds[season.roundIndex]);
+  const venue = getTrackById(season.format === 'club' ? rallyTrackId ?? season.trackIds[season.roundIndex] : season.trackIds[season.roundIndex]);
+  const track = weekendLayout(venue, season.format === 'club' ? 'rally' : season.format, stageIndex);
   const length = compileTrack(track).totalLength;
   const laps = season.format === 'club' ? 1 : season.format === 'world' && season.distance ? worldRaceLaps(length, season.distance) : season.laps ?? 2;
   const round = season.roundIndex;
   const weather = season.format === 'club' ? round === 0 ? season.opener?.weather ?? 'auto' : 'auto'
     : round === 0 ? season.opener?.weather ?? 'clear' : round === 1 ? 'rain' : round >= 3 ? 'auto' : 'clear';
-  const light: SessionLight = round === 0 ? season.opener?.light ?? 'venue' : round % 3 === 2 ? 'cycle' : 'venue';
+  const light: SessionLight = season.format === 'club' && stageIndex > 0 ? stageIndex === 2 ? 'dusk' : 'day'
+    : round === 0 ? season.opener?.light ?? 'venue' : round % 3 === 2 ? 'cycle' : 'venue';
   return { track, length, laps, weather, light };
 }
 
@@ -139,7 +142,8 @@ export default function App() {
     update();
     return () => { viewport.removeEventListener('resize', update); viewport.removeEventListener('scroll', update); };
   }, [ipad]);
-  const needsFullscreen = screen === 'race' && !webglError && mobileDevice && !ipad &&
+  const [fullscreenUnavailable, setFullscreenUnavailable] = useState(false);
+  const needsFullscreen = screen === 'race' && !webglError && mobileDevice && !fullscreenUnavailable &&
     !installedDisplay && !fullscreenActive && canRequestFullscreen();
   const displayBlocked = isPortrait || needsFullscreen;
   const displayBlockedRef = useRef(displayBlocked);
@@ -159,9 +163,13 @@ export default function App() {
       if (status === 'fullscreen' && window.matchMedia('(orientation: portrait)').matches) {
         setFullscreenNotice('Fullscreen is on. Rotate your device to landscape.');
       }
-      if (status === 'unavailable') setFullscreenNotice('Fullscreen isn’t available here. Install the game or add it to your Home Screen to remove browser controls.');
+      if (status === 'unavailable') {
+        setFullscreenUnavailable(true);
+        setFullscreenNotice('Browser controls are visible. Add Dirt Formula to your Home Screen to play without them.');
+      }
     } catch {
-      setFullscreenNotice('The browser did not switch fullscreen modes.');
+      setFullscreenUnavailable(true);
+      setFullscreenNotice('This browser refused fullscreen. You can still race in landscape.');
     } finally {
       fullscreenPending.current = false;
     }
@@ -319,7 +327,19 @@ export default function App() {
         const recorded = session === 'reserve_practice' ? 'reserveBestMs' : session === 'practice' ? 'practiceBestMs' : 'qualifyingBestMs';
         const best = summary.bestLapMs !== null && (session !== 'qualifying' || summary.penaltySeconds === 0)
           ? Math.min(champ.weekend[recorded] ?? Infinity, summary.bestLapMs) : champ.weekend[recorded] ?? null;
-        const next = { ...champ, weekend: { ...champ.weekend, [recorded]: best } };
+        const practiceRuns = session === 'practice'
+          ? [...(champ.weekend.practiceRuns ?? (champ.weekend.practiceBestMs !== null ? [{ bestMs: champ.weekend.practiceBestMs }] : [])),
+            { bestMs: summary.bestLapMs, telemetry: summary.telemetry }].slice(0, 3)
+          : champ.weekend.practiceRuns;
+        const measured = Object.fromEntries(summary.classification.map(driver => [driver.racerId, driver.bestLapMs]));
+        measured.player = session === 'qualifying' ? best : summary.bestLapMs;
+        const practiceTimesByDriver = session === 'practice' ? { ...champ.weekend.practiceTimesByDriver } : champ.weekend.practiceTimesByDriver;
+        if (session === 'practice' && practiceTimesByDriver) for (const [id, time] of Object.entries(measured)) {
+          if (time !== null) practiceTimesByDriver[id] = Math.min(practiceTimesByDriver[id] ?? Infinity, time);
+        }
+        const next = { ...champ, weekend: { ...champ.weekend, [recorded]: best, practiceRuns,
+          practiceTimesByDriver, qualifyingTimesByDriver: session === 'qualifying' ? measured : champ.weekend.qualifyingTimesByDriver,
+          qualifyingComplete: session === 'qualifying' ? true : champ.weekend.qualifyingComplete } };
         championshipRef.current = next;
         setChampionship(next);
         updateSave((prev) => saveActiveChampionship(prev, next));
@@ -332,11 +352,14 @@ export default function App() {
         const stageTimes = recordRallyStageTimes(champ.weekend.rallyStageTimesByRacer, summary);
         if (stageIndex < RALLY_STAGES_PER_EVENT - 1) {
           const nextStageTrackId = champ.weekend.rallyStageTrackIds?.[stageIndex + 1] ?? champ.trackIds[champ.roundIndex];
-          const nextStagePlan = recommendedStrategy(nextStageTrackId, 1, 'auto', champ.weekend.profile ?? champ.teamStrategy);
+          const nextRoute = weekendLayout(getTrackById(nextStageTrackId), 'rally', stageIndex + 1);
+          const nextStagePlan = recommendedStrategy(nextStageTrackId, 1, 'auto', champ.weekend.profile ?? champ.teamStrategy, compileTrack(nextRoute));
           const next = { ...champ, weekend: {
             ...champ.weekend,
             rallyStageIndex: stageIndex + 1,
             rallyStageTimesByRacer: stageTimes,
+            rallyCarCondition: summary.rallyCarCondition,
+            rallyServiced: false,
             startingCompound: nextStagePlan.startingCompound,
             pace: nextStagePlan.pace,
             stops: [],
@@ -532,6 +555,7 @@ export default function App() {
       unlockAudioOnce();
       soundEngine.stopIntroMusic();
       setFullscreenNotice('');
+      setFullscreenUnavailable(false);
 
 
       const currentSave = saveRef.current;
@@ -661,7 +685,9 @@ export default function App() {
         championshipGrid: opts.teamGrid ?? (opts.mode === 'championship' && championshipRef.current?.format === 'world'
           ? championshipRef.current.standings : undefined),
         teamSession: opts.teamSession,
-        rallyStage: opts.mode === 'championship' && championshipRef.current?.format === 'club',
+        rallyStage: Boolean(opts.keepChamp && championshipRef.current?.format === 'club' &&
+          (opts.mode === 'championship' || opts.teamSession === 'practice')),
+        weekendLayout: opts.keepChamp ? championshipRef.current?.format === 'club' ? 'rally' : championshipRef.current?.format : undefined,
         strategy: opts.strategy,
         chassisSetup: opts.chassisSetup,
         mediaFocus: opts.strategy?.mediaFocus,
@@ -748,8 +774,24 @@ export default function App() {
 
   const handleWeekendChange = useCallback((weekend: TeamWeekend) => {
     const season = championshipRef.current;
-    if (!season) return;
-    const next = { ...season, weekend };
+    const previous = season?.weekend;
+    if (!season || !previous) return;
+    const setupLocked = season.format === 'club' ? (previous.rallyStageIndex ?? 0) > 0 : previous.qualifyingComplete || previous.qualifyingBestMs !== null;
+    const service = !previous.rallyServiced && weekend.rallyServiced && previous.rallyCarCondition;
+    const rallyCarCondition = service
+      ? { compound: weekend.startingCompound, tyreWear: 0, damage: {
+        frontWing: 0, suspension: service.damage.suspension * .25, steering: service.damage.steering * .25,
+      } }
+      : previous.rallyCarCondition;
+    const next = { ...season, weekend: {
+      ...weekend,
+      mediaFocus: previous.mediaFocus ?? weekend.mediaFocus,
+      announceUpgrade: previous.announceUpgrade || weekend.announceUpgrade,
+      upgrade: setupLocked || previous.announceUpgrade ? previous.upgrade : weekend.upgrade,
+      chassisSetup: setupLocked ? previous.chassisSetup : weekend.chassisSetup,
+      rallyCarCondition,
+      rallyServiced: previous.rallyServiced || weekend.rallyServiced,
+    } };
     championshipRef.current = next;
     setChampionship(next);
     updateSave((prev) => saveActiveChampionship(prev, next));
@@ -770,7 +812,7 @@ export default function App() {
 
   const handleDriverReview = useCallback((review: DriverReview) => {
     const season = championshipRef.current;
-    if (!season?.lastDebrief) return;
+    if (!season?.lastDebrief || season.lastDebrief.review) return;
     const next = { ...season, lastDebrief: { ...season.lastDebrief, review } };
     championshipRef.current = next;
     setChampionship(next);
@@ -779,9 +821,9 @@ export default function App() {
 
   const handleMeetingDecision = useCallback((driverChoice: StrategyProfile, agreed: StrategyProfile, wholeSeason: boolean) => {
     const season = championshipRef.current;
-    if (!season?.weekend) return;
+    if (!season?.weekend || season.weekend.meeting) return;
     const { track, laps, weather } = weekendDetails(season);
-    const { startingCompound, pace, stops } = recommendedStrategy(track.id, laps, weather, agreed);
+    const { startingCompound, pace, stops } = recommendedStrategy(track.id, laps, weather, agreed, compileTrack(track));
     const next = { ...season, teamStrategy: wholeSeason ? agreed : season.teamStrategy,
       weekend: { ...season.weekend, startingCompound, pace, stops, profile: wholeSeason ? undefined : agreed, meeting: { driverChoice, agreed } } };
     championshipRef.current = next;
@@ -792,13 +834,20 @@ export default function App() {
   const handleWeekendDrive = useCallback((teamSession?: TeamSession) => {
     const season = championshipRef.current;
     if (!season?.weekend) return;
+    const runs = season.weekend.practiceRuns?.length ?? (season.weekend.practiceBestMs !== null ? 1 : 0);
+    if (teamSession === 'qualifying' && (season.weekend.qualifyingComplete || season.weekend.qualifyingBestMs !== null)) return;
+    if (teamSession === 'practice' && (runs >= (season.format === 'club' ? 1 : 3) ||
+      (season.weekend.rallyStageIndex ?? 0) > 0 || season.weekend.qualifyingComplete)) return;
     const { track, length, laps, weather, light } = weekendDetails(season);
     const grid = (season.format === 'club' ? rallyRoadOrder(season) : qualifyingOrder(season, length, weather)).map(({ driver }) => driver);
     const liveryId = grid.find((driver) => driver.isPlayer)?.liveryId;
     launchRace({
       mode: teamSession ? 'time_trial' : 'championship',
       trackId: track.id, carId: season.carId, difficulty: season.difficulty, weather, light,
-      laps: teamSession === 'reserve_practice' ? 3 : teamSession === 'practice' && season.format === 'club' ? 1 : teamSession ? 99 : laps, teamSession, keepChamp: true,
+      laps: teamSession === 'reserve_practice' ? 3
+        : teamSession === 'practice' ? season.format === 'club' ? 1 : [1, 3, 2][runs]
+        : teamSession ? 99 : laps,
+      teamSession, keepChamp: true,
       sessionDriverName: teamSession === 'reserve_practice' ? season.contract?.reserve : undefined,
       startingCompound: season.weekend.startingCompound,
       strategy: {
@@ -924,7 +973,7 @@ export default function App() {
   }, [isPortrait, returnToHome, screen]);
 
   return (
-    <main ref={viewportRef} data-ipad={ipad} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
+    <main ref={viewportRef} data-ipad={ipad} data-fullscreen={fullscreenActive} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
       <div inert={displayBlocked} className="absolute inset-0">
       {/* Dedicated WebGL Mount Container */}
       <div

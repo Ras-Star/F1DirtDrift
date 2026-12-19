@@ -54,6 +54,9 @@ class SoundEngine {
   private lastImpactTime = 0;
   private lastCallByRole = new Map<RadioVoiceRole, { text: string; time: number }>();
   private speakingCoDriver = false;
+  private radioClip: AudioBufferSourceNode | null = null;
+  private radioLoading = false;
+  private readonly radioBuffers = new Map<string, Promise<AudioBuffer>>();
   private speechSequence = 0;
   private hasPlayedOpeningChime = false;
   private stateListeners = new Set<(running: boolean) => void>();
@@ -740,7 +743,64 @@ class SoundEngine {
       chirp.stop(now + 0.1);
     }
 
-    // Spoken audio coach instruction via offline browser Web Speech API when supported
+    const clips: Record<string, string> = {
+      'Easy left.': 'easy-left', 'Easy right.': 'easy-right', 'Tight left.': 'tight-left', 'Tight right.': 'tight-right',
+      'Gravel ahead.': 'gravel', 'Dirt ahead.': 'dirt', 'Mud ahead.': 'mud', 'Asphalt ahead.': 'asphalt',
+      'I will lift on the next straight. Pass when clear.': 'swap-clear',
+      'No safe swap right now. I will hold position.': 'swap-hold',
+      'Safety car deployed. Hold position.': 'safety',
+      'Virtual safety car. Slow down. No passing.': 'virtual',
+      'Safety car in. No passing until the line.': 'restart',
+      'Stage start. Your clock is running.': 'stage-start',
+      'Final lap. The chequered flag is next time around.': 'final-lap',
+    };
+    const clip = clips[message];
+    if (clip && this.ctx && this.effectsGain) {
+      const voice = this.settings.radioVoices?.[role];
+      if (priority === 'normal' && !coDriver && (this.radioLoading || this.radioClip || window.speechSynthesis?.speaking)) return;
+      const token = ++this.speechSequence;
+      this.radioClip?.stop();
+      this.radioClip = null;
+      window.speechSynthesis?.cancel();
+      const gender = voice?.gender ?? (role === 'adviser' ? 'masculine' : 'feminine');
+      const path = import.meta.env.BASE_URL + 'sfx/radio/' + clip + (gender === 'masculine' ? '-m.wav' : '-f.wav');
+      const ctx = this.ctx;
+      const destination = this.effectsGain;
+      this.radioLoading = true;
+      this.speakingCoDriver = coDriver;
+      let buffer = this.radioBuffers.get(path);
+      if (!buffer) {
+        buffer = fetch(path).then(response => {
+          if (!response.ok) throw new Error('Radio clip unavailable');
+          return response.arrayBuffer();
+        }).then(bytes => ctx.decodeAudioData(bytes)).catch(error => {
+          this.radioBuffers.delete(path);
+          throw error;
+        });
+        this.radioBuffers.set(path, buffer);
+      }
+      const finish = () => {
+        if (token !== this.speechSequence) return;
+        this.radioClip = null;
+        this.radioLoading = false;
+        this.speakingCoDriver = false;
+      };
+      void buffer.then(data => {
+        if (token !== this.speechSequence) return;
+        const audio = ctx.createBufferSource();
+        audio.buffer = data;
+        audio.playbackRate.value = voice?.style === 'competitive' ? 1.1 : voice?.style === 'relaxed' ? .96 : 1;
+        audio.connect(destination);
+        audio.onended = finish;
+        this.radioLoading = false;
+        this.radioClip = audio;
+        audio.start();
+      }).catch(finish);
+      return;
+    }
+
+    if (this.radioLoading || this.radioClip) return;
+    // Dynamic strategist messages cannot be recorded in advance.
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         const synth = window.speechSynthesis;
@@ -764,9 +824,8 @@ class SoundEngine {
           ?? voices.find((item) => item.lang.toLowerCase().startsWith(language));
         if (voice) utter.voice = voice;
         const style = profile.style;
-        utter.rate = style === 'calm' ? .9 : style === 'relaxed' ? .96 : style === 'competitive' ? 1.16 : style === 'funny' ? 1.04 : .99;
-        utter.pitch = (profile.gender === 'feminine' ? 1.08 : .94) +
-          (style === 'funny' ? .17 : style === 'team_builder' ? .06 : style === 'competitive' ? -.04 : 0);
+        utter.rate = style === 'calm' || style === 'relaxed' ? .96 : style === 'competitive' ? 1.08 : 1;
+        utter.pitch = style === 'funny' ? 1.05 : 1;
         utter.volume = Math.max(0.05, Math.min(1, this.settings.master * this.settings.effects * 1.1));
         const token = ++this.speechSequence;
         this.speakingCoDriver = coDriver;
@@ -790,9 +849,13 @@ class SoundEngine {
   }
 
   public cancelCoachSpeech(): void {
+    ++this.speechSequence;
+    this.radioClip?.stop();
+    this.radioClip = null;
+    this.radioLoading = false;
+    this.speakingCoDriver = false;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        ++this.speechSequence;
         this.speakingCoDriver = false;
         this.lastCallByRole.clear();
         window.speechSynthesis.cancel();

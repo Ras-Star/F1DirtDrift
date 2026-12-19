@@ -12,6 +12,7 @@ import { isTouchPrimaryDevice } from '../pwa/usePWA';
 import { applyChassisSetup } from '../sim/carSetup';
 import { ChassisSetupSelector } from './ChassisSetupSelector';
 import { compileTrack, getInterpolatedTrackPoint } from '../sim/trackMath';
+import { weekendLayout } from '../sim/rallyRoute';
 import { getEquippedForCar, settingsForDiscipline } from '../storage/saveSystem';
 import {
   ChampionshipFormat,
@@ -145,7 +146,8 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   const selectedTrack = getTrackById(activeTrackId);
   const worldSeason = worldSeries;
   const seasonLengths = useMemo(() => mode === 'championship'
-    ? new Map(entryTracks.map((track) => [track.id, compileTrack(track).totalLength])) : new Map<string, number>(), [entryTracks, mode]);
+    ? new Map(entryTracks.map((track) => [track.id, compileTrack(weekendLayout(track, worldSeason ? 'world' : 'rally')).totalLength]))
+    : new Map<string, number>(), [entryTracks, mode, worldSeason]);
   const worldLaps = worldSeason ? worldRaceLaps(seasonLengths.get(activeTrackId)!, championshipDistance) : null;
   const effectiveStats = useMemo(
     () => applyChassisSetup(computeEffectiveCarStats(carId, getEquippedForCar(save, carId)), chassisSetup),

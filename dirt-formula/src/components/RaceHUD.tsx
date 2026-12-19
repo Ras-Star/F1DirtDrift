@@ -659,7 +659,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
         {hud.phase === 'racing' && (hud.wake ?? 0) > .33 && !hud.localYellow && <div className="rounded border border-sky-400/60 bg-slate-950/90 px-2 py-1 text-[10px] font-bold uppercase text-sky-200">Slipstream <span className="font-normal normal-case">· less downforce in corners</span></div>}
         {hud.phase === 'finished' && (
-          <div className="race-finish-banner" role="status"><Flag className="w-4 h-4" /> {hud.retirement ? 'DNF · ' + hud.retirement : 'Chequered flag · Finalizing results'}{hud.classificationSeconds ? ' · ' + hud.classificationSeconds + 's' : ''}</div>
+          <div className="race-finish-banner" role="status"><Flag className="w-4 h-4" /> {hud.retirement ? 'DNF · ' + hud.retirement : hud.rallyStage ? 'Stage complete' : 'Chequered flag'} · {hud.classificationRemaining ? hud.classificationRemaining + ' still racing' : 'Finalizing results'}</div>
         )}
 
         {hud.activeNotice && hud.pitStatus !== 'servicing' && (

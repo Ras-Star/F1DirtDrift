@@ -52,7 +52,7 @@ export async function loadImportedCharacter(name: string): Promise<ImportedChara
   });
   const mixer = new THREE.AnimationMixer(root);
   const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name));
-  const workClip = clips.find((clip) => /interact-right|interact-left|holding-both/i.test(clip.name));
+  const workClip = clips.find((clip) => /interact-right|interact-left|holding-both|\|wave$|clapping/i.test(clip.name));
   const idle = idleClip ? mixer.clipAction(idleClip).play() : null;
   const work = workClip ? mixer.clipAction(workClip) : null;
   if (work) work.setLoop(THREE.LoopRepeat, Infinity);

@@ -113,7 +113,7 @@ export function TrackBriefing({ track, season, weekend, weather, laps, onAgree, 
     <div className="mt-3 border-t border-slate-600 pt-3">
       <h3 className="font-display text-base font-bold">Strategy board meeting</h3>
       <label className="mt-1 flex items-center gap-2">Driver recommendation
-        <select className="career-button" value={vote} onChange={(event) => setVote(event.target.value as StrategyProfile)}>
+        <select className="career-button" value={vote} disabled={Boolean(weekend.meeting)} onChange={(event) => setVote(event.target.value as StrategyProfile)}>
           {PROFILES.map((profile) => <option key={profile} value={profile}>{TEAM_STRATEGIES[profile].label}</option>)}
         </select>
       </label>
@@ -125,8 +125,8 @@ export function TrackBriefing({ track, season, weekend, weather, laps, onAgree, 
         {consensus === 'weather' && weather === 'rain' ? ' · Wet-weather safety takes priority on a split vote.' :
           consensus === vote && vote !== engineer && vote !== partner ? ' · No majority; the board backs the driver’s call.' : ' · Agreed by the meeting.'}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="career-button" disabled={track.id !== season.trackIds[season.roundIndex]} onClick={() => onAgree(vote, consensus, false)}>Adopt for this weekend</button>
-        <button type="button" className="career-button" onClick={() => onAgree(vote, consensus, true)}>Use as season default</button>
+        <button type="button" className="career-button" disabled={track.id !== season.trackIds[season.roundIndex] || Boolean(weekend.meeting)} onClick={() => onAgree(vote, consensus, false)}>Adopt for this weekend</button>
+        <button type="button" className="career-button" disabled={Boolean(weekend.meeting)} onClick={() => onAgree(vote, consensus, true)}>Use as season default</button>
       </div>
       {weekend.meeting && <p className="mt-2 text-sky-200">Recorded decision: {TEAM_STRATEGIES[weekend.meeting.agreed].label}</p>}
     </div>

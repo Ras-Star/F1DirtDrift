@@ -453,16 +453,18 @@ export function projectOntoTrack(
   track: CompiledTrack,
   x: number,
   z: number,
-  hintS?: number
+  hintSampleIndex?: number
 ): TrackProjection {
   const samples = track.samples;
   const n = samples.length;
   let bestIdx = 0;
   let bestDistSq = Infinity;
 
-  if (hintS !== undefined) {
-    const center = Math.floor((((hintS % 1) + 1) % 1) * n);
-    const windowRadius = 48;
+  if (hintSampleIndex !== undefined) {
+    const center = hintSampleIndex;
+    // Consecutive physics samples usually remain on the same or adjacent segment.
+    // Keep this search local so nearby return legs cannot hijack race progress.
+    const windowRadius = Math.min(12, Math.floor((n - 1) / 2));
     for (let offset = -windowRadius; offset <= windowRadius; offset++) {
       const i = (center + offset + n) % n;
       const dx = x - samples[i].x;
@@ -476,7 +478,7 @@ export function projectOntoTrack(
   }
 
   // Only fall back to global scan when truly unhinted or >50m from local track segment
-  if (hintS === undefined || bestDistSq > 2500) {
+  if (hintSampleIndex === undefined || bestDistSq > 2500) {
     bestDistSq = Infinity;
     for (let i = 0; i < n; i++) {
       const dx = x - samples[i].x;

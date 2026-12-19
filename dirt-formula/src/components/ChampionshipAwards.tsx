@@ -79,7 +79,7 @@ export function TeamDebriefPanel({ debrief, onReview }: { debrief: TeamDebrief; 
       {' '}P{debrief.position}, {debrief.points} pts{debrief.teammatePoints !== null && ', teammate ' + debrief.teammatePoints + ' pts'}.
       {' '}{debrief.cleanRace ? 'Clean finish.' : 'Not recorded as a clean finish.'}</p>
     {onReview && <div className="mt-2 flex flex-wrap gap-2">{(Object.keys(DRIVER_REVIEWS) as DriverReview[]).map((id) =>
-      <button key={id} type="button" aria-pressed={debrief.review === id} onClick={() => onReview(id)} className="career-button">{DRIVER_REVIEWS[id].label}</button>)}</div>}
+      <button key={id} type="button" disabled={Boolean(debrief.review)} aria-pressed={debrief.review === id} onClick={() => onReview(id)} className="career-button">{DRIVER_REVIEWS[id].label}</button>)}</div>}
     {debrief.review && <p className="mt-2 text-xs text-sky-200">Engineer: {DRIVER_REVIEWS[debrief.review].answer}</p>}
   </section>;
 }

@@ -4,6 +4,8 @@ import type { ChampionshipState, RaceResultSummary, RallyStageTime, SeasonDate, 
 import { compileTrack, type CompiledTrack } from './trackMath';
 import { sampleSessionConditions } from './sessionConditions';
 import { getTrackById, TRACKS } from '../data/tracks';
+import { COMPOUND_SPECS } from '../data/cars';
+import { weekendLayout } from './rallyRoute';
 
 export const SEASON_YEARS = [2026, 2027, 2028, 2029, 2030];
 const WEEKS = [0, 3, 6, 10, 14, 18, 22, 26, 31, 35];
@@ -108,14 +110,14 @@ export function aggregateRallyWeekendResult(
   const accumulated = finalStage.classification.map((row) => {
     const times = stageTimes[row.racerId] ?? [];
     const completed = times.length === RALLY_STAGES_PER_EVENT && times.every((time) => time.finished && time.rawTimeMs !== null);
-    const rawTimeMs = completed ? times.reduce((total, time) => total + (time.rawTimeMs ?? 0), 0) : row.rawTimeMs;
+    const rawTimeMs = completed ? times.reduce((total, time) => total + (time.rawTimeMs ?? 0), 0) : null;
     const penaltySeconds = times.reduce((total, time) => total + time.penaltySeconds, 0);
     return { ...row, finished: row.finished && completed, classified: row.classified && completed,
-      rawTimeMs, penaltySeconds, classifiedTimeMs: rawTimeMs + penaltySeconds * 1000 };
-  }).sort((a, b) => Number(b.finished) - Number(a.finished) || a.classifiedTimeMs - b.classifiedTimeMs);
+      rawTimeMs, penaltySeconds, classifiedTimeMs: rawTimeMs === null ? null : rawTimeMs + penaltySeconds * 1000 };
+  }).sort((a, b) => Number(b.finished) - Number(a.finished) || (a.classifiedTimeMs ?? 0) - (b.classifiedTimeMs ?? 0));
   const mainPoints = [25, 17, 15, 12, 10, 8];
   const powerOrder = [...finalStage.classification].filter((row) => row.finished && row.classified)
-    .sort((a, b) => a.classifiedTimeMs - b.classifiedTimeMs);
+    .sort((a, b) => (a.classifiedTimeMs ?? 0) - (b.classifiedTimeMs ?? 0));
   accumulated.forEach((row, index) => {
     row.position = index + 1;
     row.points = row.finished && row.classified ? mainPoints[index] ?? 0 : 0;
@@ -123,14 +125,16 @@ export function aggregateRallyWeekendResult(
     if (row.finished && row.classified && powerPosition >= 0 && powerPosition < 5) row.points += 5 - powerPosition;
   });
   const player = accumulated.find((row) => row.isPlayer) ?? accumulated[0];
+  const medalEarned = player.classified ? (['gold', 'silver', 'bronze'] as const)[player.position - 1] ?? null : null;
   return {
     ...finalStage,
     rallyStage: true,
     powerStage: true,
     classification: accumulated,
     playerPosition: player.position,
-    rawTimeMs: player.rawTimeMs,
-    classifiedTimeMs: player.classifiedTimeMs,
+    medalEarned,
+    rawTimeMs: player.rawTimeMs ?? finalStage.rawTimeMs,
+    classifiedTimeMs: player.classifiedTimeMs ?? finalStage.classifiedTimeMs,
     penaltySeconds: player.penaltySeconds,
     cleanRace: finalStage.cleanRace && player.penaltySeconds === 0,
   };
@@ -160,10 +164,10 @@ export const TEAM_STRATEGIES: Record<StrategyProfile, { label: string; briefing:
   weather: { label: 'Plan for rain', briefing: 'Keep the pit call open and change to rain tyres when the wet track starts to cost grip.', stint: .93, wetAt: .47 },
 };
 
-export function recommendedStrategy(trackId: string, laps: number, weather: WeatherMode, profile: StrategyProfile = 'adaptive') {
+export function recommendedStrategy(trackId: string, laps: number, weather: WeatherMode, profile: StrategyProfile = 'adaptive',
+  track = compileTrack(getTrackById(trackId))) {
   const plan = TEAM_STRATEGIES[profile];
-  const venue = getTrackById(trackId);
-  const track = compileTrack(venue);
+  const venue = track.spec;
   const looseShare = track.samples.filter((sample) => sample.surface !== 'asphalt').length / track.samples.length;
   const roughness = surfaceRoughness(track);
   const lapKm = track.totalLength / 1000;
@@ -181,7 +185,7 @@ export function recommendedStrategy(trackId: string, laps: number, weather: Weat
   for (let lap = 2; lap < laps && stops.length < 3; lap++) {
     const preferred = compoundAt(lap);
     const wetSwitch = preferred !== fitted && preferred === compoundAt(lap + 1);
-    const sustainableKm = (fitted === 'wet_tread' ? 43 : fitted === 'gravel_knobby' ? 55 : 59) * plan.stint / (1 + roughness * .42);
+    const sustainableKm = .63 * plan.stint / (COMPOUND_SPECS[fitted].wearRate * (1.18 + roughness * .63));
     const canFinish = (laps - lap) * lapKm < Math.min(4, sustainableKm * .18);
     if (wetSwitch || (!canFinish && (lap - stintStart) * lapKm >= sustainableKm)) {
       fitted = preferred;
@@ -194,6 +198,44 @@ export function recommendedStrategy(trackId: string, laps: number, weather: Weat
   return { startingCompound, pace: pace as TeamWeekend['pace'], stops, lapKm, looseShare };
 }
 
+/** Decide near pit entry, using a team-specific crossover band and stint target. */
+export function rivalPitCompound(input: {
+  profile: StrategyProfile;
+  wetness: number;
+  weather: WeatherMode;
+  driverOrder: number;
+  teams: number;
+  current: TyreCompound;
+  dry: TyreCompound;
+  wear: number;
+  lap: number;
+  totalLaps: number;
+  lastStopLap: number;
+  teamBoxBusy: boolean;
+  damage: number;
+  scheduled?: { lap: number; compound: TyreCompound };
+}): TyreCompound | null {
+  const { profile, wetness, weather, driverOrder, teams, current, dry, wear, lap, totalLaps, lastStopLap, teamBoxBusy, damage, scheduled } = input;
+  const plan = TEAM_STRATEGIES[profile];
+  const stagger = (driverOrder / Math.max(1, teams - 1) - .5) * .18;
+  const wetAt = plan.wetAt + stagger;
+  const dryAt = .34 + stagger * .75;
+  const preferred = weather === 'snow' ? 'snow_studded'
+    : current === 'wet_tread' ? (wetness > dryAt ? 'wet_tread' : dry)
+      : wetness >= wetAt ? 'wet_tread' : dry;
+  const urgent = damage > .55 || wear > .87;
+  if (urgent) return preferred;
+  if (lap >= totalLaps || lap <= lastStopLap + 1 || teamBoxBusy) return null;
+  // Hysteresis lets different crews split the crossover rather than reacting to
+  // the weather label. Skip stale forecast stops for the wrong surface.
+  if (preferred !== current && (preferred === 'wet_tread' || preferred === 'snow_studded' || current === 'wet_tread')) return preferred;
+  const stintLimit = Math.min(.76, .62 * plan.stint + stagger * .25);
+  if (wear >= stintLimit) return preferred;
+  if (scheduled && lap >= scheduled.lap && scheduled.lap > lastStopLap &&
+      scheduled.compound === preferred && wear >= stintLimit * .68) return preferred;
+  return null;
+}
+
 export function getTeamWeekend(season: ChampionshipState, laps: number, weather: WeatherMode): TeamWeekend {
   const rally = season.format === 'club';
   const rallyStageIndex = rally ? season.weekend?.rallyStageIndex ?? 0 : undefined;
@@ -203,7 +245,10 @@ export function getTeamWeekend(season: ChampionshipState, laps: number, weather:
     rallyStageIndex,
     rallyStageTrackIds: rally ? season.weekend.rallyStageTrackIds ?? rallyStageTrackIds(season) : undefined,
   };
-  const { startingCompound, pace, stops } = recommendedStrategy(season.trackIds[season.roundIndex], laps, weather, season.teamStrategy);
+  const venue = getTrackById(season.trackIds[season.roundIndex]);
+  const layout = rally ? 'rally' : season.format === 'world' ? 'world' : undefined;
+  const { startingCompound, pace, stops } = recommendedStrategy(venue.id, laps, weather, season.teamStrategy,
+    compileTrack(weekendLayout(venue, layout)));
   return { roundIndex: season.roundIndex, goal: season.contract?.goal, practiceBestMs: null, qualifyingBestMs: null, startingCompound, pace, stops, powerStage,
     rallyStageIndex: rally ? 0 : undefined, rallyStageTrackIds: rally ? rallyStageTrackIds(season) : undefined,
     rallyStageTimesByRacer: rally ? {} : undefined };
@@ -226,6 +271,13 @@ export function simulatedTeamSessionOrder(
   session: SimulatedSessionKind,
   knownLooseShare?: number,
 ) {
+  const recorded = session === 'qualifying' ? season.weekend?.qualifyingTimesByDriver : season.weekend?.practiceTimesByDriver;
+  if (recorded) {
+    return season.standings.map(driver => ({
+      driver: { ...driver, liveryId: weekendPaint(season, driver) },
+      bestMs: recorded[driver.racerId] ?? null,
+    })).sort((a, b) => (a.bestMs ?? Infinity) - (b.bestMs ?? Infinity));
+  }
   const looseShare = knownLooseShare ?? (() => {
     const track = compileTrack(getTrackById(season.trackIds[season.roundIndex]));
     return track.samples.filter(({ surface }) => surface !== 'asphalt').length / track.samples.length;

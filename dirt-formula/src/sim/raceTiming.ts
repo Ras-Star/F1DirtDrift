@@ -59,7 +59,9 @@ export class RaceTiming {
     const leaderCrossings = leader && this.crossings.get(leader.id);
     return sorted.map((racer, index) => {
       let gapMs: number | null = null;
-      const lapsBehind = Math.max(0, Math.floor(leader.totalProgress - racer.totalProgress));
+      const lapsBehind = leader.finished && racer.finished
+        ? Math.max(0, leader.completedLaps - racer.completedLaps)
+        : Math.max(0, Math.floor(leader.totalProgress - racer.totalProgress));
       if (index && lapsBehind === 0) {
         if (leader.rawFinishTimeMs !== null && racer.rawFinishTimeMs !== null) {
           const racerPenalty = Math.max(0, racer.penaltySeconds - racer.pitServedPenaltySeconds);

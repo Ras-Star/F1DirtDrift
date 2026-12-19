@@ -10,3 +10,7 @@ The following models are distributed under [CC0 1.0](https://creativecommons.org
 Nature GLBs were delivered from the community mirror at `cdn.jsdelivr.net/gh/syuhei176/ai-game-assets@v1/models/environment/`; model creator and license remain Kenney / CC0.
 
 The tevy assets were converted to standard glTF geometry and PNG textures so the game can load them without a runtime texture transcoder.
+
+- **Safety sedan**: Kenney [Car Kit](https://kenney.nl/assets/car-kit), sports sedan, CC0. Self-contained GLB from [the pinned converter mirror](https://github.com/Papyszoo/CC0-Public-Domain-Models/tree/6eff5b79357bff6bf9b578f7a50b29d8cb42ed74/packs/kenney-car-kit). The race-control light bar is original.
+- **Route landmarks**: Kenney [City Kit (Suburban)](https://kenney.nl/assets/city-kit-suburban), [City Kit (Industrial)](https://kenney.nl/assets/city-kit-industrial), [Racing Kit](https://kenney.nl/assets/racing-kit), and [Tower Defense Kit](https://kenney.nl/assets/tower-defense-kit), CC0. House A, tank, timing radar and round tower are self-contained GLBs from the same converter mirror. The medium rock is from the Nature Kit mirror listed above.
+- **Starter marshal and trackside spectator**: Quaternius [Worker](https://poly.pizza/m/Yg2bQZO6Hj) and [Man](https://poly.pizza/m/HMnuH5geEG), CC0. Embedded idle, wave and clap animations are retained; unused animation data is stripped.

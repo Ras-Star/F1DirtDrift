@@ -33,6 +33,7 @@ export interface TrackSceneObjects {
   group: THREE.Group;
   startLights: THREE.Mesh[];
   cheeringSpectators: THREE.Group[];
+  eventActors: Array<{ character: ImportedCharacter; marshal: boolean }>;
   pitCrew: Array<{ p: number; teamId: string; group: THREE.Group; members: ImportedCharacter[]; releaseLamp: THREE.Mesh }>;
   pitReleaseLamp: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
   pitBoxHighlight: THREE.Mesh;
@@ -1494,8 +1495,8 @@ export function buildTrackScene(
   // A few CC0 Kenney nature props break up repeated procedural scenery without bloating mobile scenes.
   const treeAsset = venue.skyline === 'dunes' || venue.skyline === 'islands' || venue.skyline === 'breakwater'
     ? 'kenney-tree-palm' : venue.skyline === 'summit' || venue.skyline === 'pines' ? 'kenney-tree-pine' : 'kenney-tree-oak';
-  const natureAssets = Array.from({ length: reducedSceneDetail ? 4 : 10 }, (_, index) =>
-    index % 3 === 1 || venue.skyline === 'mesas' ? 'kenney-rock-large' : treeAsset);
+  const natureAssets = Array.from({ length: reducedSceneDetail ? 6 : 15 }, (_, index) =>
+    index % 3 === 1 || venue.skyline === 'mesas' ? index % 2 ? 'kenney-rock-large' : 'kenney-rock-medium' : treeAsset);
 
   natureAssets.forEach((assetName, index) => {
     const sample = samples[Math.floor(((index + 1) * n) / (natureAssets.length + 1)) % n];
@@ -1518,10 +1519,69 @@ export function buildTrackScene(
     }).catch(() => { /* Procedural scenery remains the fallback if optional CC0 art is unavailable. */ });
   });
 
+  // Small, distinct trackside destinations replace evenly repeated scenery along the route.
+  const landmarks = [
+    { s: .11, asset: 'kenney-timing-radar', side: 1, offset: 19, height: 3.6 },
+    { s: .34, asset: venue.skyline === 'breakwater' || venue.skyline === 'dunes' ? 'kenney-industrial-tank' : 'kenney-building-house',
+      side: -1, offset: 31, height: 6 },
+    { s: .61, asset: venue.skyline === 'pines' || venue.skyline === 'summit' ? 'kenney-building-tower' : 'kenney-building-house',
+      side: 1, offset: 42, height: 7.5 },
+    { s: .67, asset: 'kenney-building-house', side: 1, offset: 46, height: 4.5 },
+  ];
+  for (const landmark of (reducedSceneDetail ? landmarks.slice(0, 3) : landmarks)) {
+    if (rallyFinishS !== undefined && landmark.s >= rallyFinishS) continue;
+    const point = getInterpolatedTrackPoint(track, landmark.s);
+    const distance = point.width / 2 + landmark.offset;
+    const x = point.x + point.rx * landmark.side * distance;
+    const z = point.z + point.rz * landmark.side * distance;
+    const road = projectOntoTrack(track, x, z);
+    if (!isClearOfPit(x, z, 14) || road.absLateral < road.halfWidth + 13) continue;
+    void loadImportedModel(landmark.asset).then((model) => {
+      if (group.userData.disposed) {
+        disposeResources(model);
+        return;
+      }
+      const bounds = new THREE.Box3().setFromObject(model);
+      const scale = landmark.height / Math.max(.1, bounds.max.y - bounds.min.y);
+      model.scale.setScalar(scale);
+      model.position.set(x, groundAt(x, z) - bounds.min.y * scale - .35, z);
+      model.rotation.y = point.yaw + landmark.side * Math.PI / 2;
+      group.add(model);
+    }).catch(() => { /* Scenery remains usable while optional art is unavailable. */ });
+  }
+
+  const eventActors: TrackSceneObjects['eventActors'] = [];
+  const actorSpots = [{ s: .007, marshal: true }, { s: rallyFinishS ?? .016, marshal: false }];
+  if (!reducedSceneDetail) actorSpots.push({ s: .008, marshal: false });
+  actorSpots.forEach(({ s, marshal }, index) => {
+    const point = getInterpolatedTrackPoint(track, s);
+    const side = index === 0 ? -1 : 1;
+    const distance = point.width * .5 + 7 + index * .6;
+    const x = point.x + point.rx * side * distance;
+    const z = point.z + point.rz * side * distance;
+    if (!isClearOfPit(x, z, 4)) return;
+    void loadImportedCharacter(marshal ? 'quaternius-marshal' : 'quaternius-spectator').then((character) => {
+      if (group.userData.disposed) {
+        character.mixer.stopAllAction();
+        disposeResources(character.root);
+        return;
+      }
+      const bounds = new THREE.Box3().setFromObject(character.root);
+      const height = Math.max(.1, bounds.max.y - bounds.min.y);
+      const scale = (marshal ? 1.82 : 1.71 + index * .035) / height;
+      character.root.position.set(x, groundAt(x, z) - bounds.min.y * scale, z);
+      character.root.rotation.y = point.yaw + side * Math.PI / 2;
+      character.root.scale.setScalar(scale);
+      group.add(character.root);
+      eventActors.push({ character, marshal });
+    }).catch(() => { /* The existing grandstand crowd remains visible. */ });
+  });
+
   return {
     group,
     startLights,
     cheeringSpectators,
+    eventActors,
     pitCrew,
     pitReleaseLamp,
     pitBoxHighlight,

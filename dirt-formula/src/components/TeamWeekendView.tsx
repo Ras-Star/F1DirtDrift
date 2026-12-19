@@ -16,6 +16,7 @@ import { departureImpact } from '../sim/careerContracts';
 import { TrackBriefing } from './TrackBriefing';
 import { ChassisSetupSelector } from './ChassisSetupSelector';
 import { compileTrack } from '../sim/trackMath';
+import { rallyFinishFraction, weekendLayout } from '../sim/rallyRoute';
 
 const MEDIA: Record<MediaFocus, { label: string; response: string }> = {
   pace: { label: 'Find one clean lap', response: 'Get one clear lap in qualifying. We’ll use that time to choose your starting place.' },
@@ -42,7 +43,9 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
   const rallyWeekend = season.format === 'club';
   const rallyStageIndex = weekend.rallyStageIndex ?? 0;
   const currentTrackId = rallyWeekend ? weekend.rallyStageTrackIds?.[rallyStageIndex] ?? season.trackIds[season.roundIndex] : season.trackIds[season.roundIndex];
-  const track = getTrackById(currentTrackId);
+  const track = useMemo(() => weekendLayout(getTrackById(currentTrackId), season.format === 'club' ? 'rally' : season.format, rallyStageIndex),
+    [currentTrackId, rallyWeekend, season.format, rallyStageIndex]);
+  const layout = useMemo(() => compileTrack(track), [track]);
   const [inspectTrackId, setInspectTrackId] = useState<string>();
   const [confirmLeave, setConfirmLeave] = useState(false);
   const impact = departureImpact(season);
@@ -51,19 +54,24 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
   const eventDate = calendar[season.roundIndex];
   const sponsor = getWeekendSponsor(season.trackIds[season.roundIndex], year);
   const profile = weekend.profile ?? season.teamStrategy ?? 'adaptive';
-  const recommended = useMemo(() => recommendedStrategy(track.id, laps, weather, profile), [track.id, laps, weather, profile]);
+  const recommended = useMemo(() => recommendedStrategy(track.id, laps, weather, profile, layout), [track.id, laps, weather, profile, layout]);
   const practiceOrder = useMemo(() => simulatedTeamSessionOrder(season, recommended.lapKm * 1000, weather, 'practice', recommended.looseShare),
-    [season.standings, season.weekend?.practiceBestMs, season.roundIndex, season.seasonYear, track.id, weather, recommended.lapKm, recommended.looseShare]);
+    [season, weather, recommended.lapKm, recommended.looseShare]);
   const teamLiveries = [...new Map(grid.map(({ driver }) => [driver.teamId ?? driver.liveryId, driver])).values()];
   const playerLivery = grid.find(({ driver }) => driver.isPlayer)?.driver.liveryId;
   const goal = weekend.goal ?? 'clean';
   const gridPosition = grid.findIndex(({ driver }) => driver.isPlayer) + 1;
+  const practiceRuns = weekend.practiceRuns?.length ?? (weekend.practiceBestMs === null ? 0 : 1);
+  const qualifyingComplete = Boolean(weekend.qualifyingComplete || weekend.qualifyingBestMs !== null);
+  const practiceTargets = ['Systems check', 'Tyre test', 'Qualifying rehearsal'];
+  const setupLocked = rallyWeekend ? rallyStageIndex > 0 : qualifyingComplete;
   const nextSession: TeamSession | 'race' = rallyWeekend
-    ? weekend.practiceBestMs === null ? 'practice' : 'race'
-    : weekend.practiceBestMs === null ? 'practice' : weekend.qualifyingBestMs === null ? 'qualifying' : 'race';
+    ? practiceRuns === 0 && rallyStageIndex === 0 ? 'practice' : 'race'
+    : qualifyingComplete ? 'race' : practiceRuns < 3 ? 'practice' : 'qualifying';
   const nextSessionLabel = rallyWeekend
-    ? nextSession === 'practice' ? 'Run reconnaissance' : 'Start SS' + (rallyStageIndex + 1) + (weekend.powerStage ? ' · Power Stage' : '')
-    : nextSession === 'practice' ? 'Start practice' : nextSession === 'qualifying' ? 'Start qualifying' : 'Start Grand Prix';
+    ? nextSession === 'practice' ? 'Run shakedown' : 'Start SS' + (rallyStageIndex + 1) + (weekend.powerStage ? ' · Power Stage' : '')
+    : nextSession === 'practice' ? 'FP' + (practiceRuns + 1) + ' · ' + practiceTargets[practiceRuns]
+      : nextSession === 'qualifying' ? 'Start qualifying' : 'Start Grand Prix';
   const stopsValid = rallyWeekend || weekend.stops.every((stop, index) => stop.lap >= 2 && stop.lap < laps &&
     (index === 0 || stop.lap > weekend.stops[index - 1].lap));
   const selectClass = 'rounded border border-slate-600 bg-slate-950 px-2 py-2 text-xs text-slate-100';
@@ -79,7 +87,9 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs font-bold text-slate-300"><ArrowLeft size={14} /> Paddock</button>
             <div className="mt-1 text-xs font-bold uppercase tracking-widest text-sky-300">{year} season · Round {season.roundIndex + 1}/{season.trackIds.length}{eventDate && ' · ' + formatSeasonDate(eventDate.date)}</div>
             <h1 id="weekend-title" className="font-display text-2xl font-bold sm:text-3xl">{track.name}</h1>
-            <p className="text-xs text-slate-300">{getCarById(season.carId).name} · {laps} laps · {getVenueRules(track.id).cue}</p>
+            <p className="text-xs text-slate-300">{getCarById(season.carId).name} · {rallyWeekend
+              ? (layout.totalLength * rallyFinishFraction(track) / 1000).toFixed(1) + ' km timed'
+              : laps + ' laps · ' + recommended.lapKm.toFixed(1) + ' km/lap'} · {getVenueRules(track.id).cue}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {rallyWeekend && nextSession === 'practice' && <button type="button" onClick={onRace} className="career-button">
@@ -95,14 +105,14 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
         <nav className="weekend-flow" aria-label="Race weekend flow">
           <strong>{rallyWeekend ? 'Rally weekend' : 'Grand Prix weekend'}</strong>
           <ol>{(rallyWeekend
-            ? ['Recce / shakedown', 'Road order', 'SS1', 'Service park', 'SS2', 'Service park', 'Power Stage']
-            : ['Media day', 'Practice', 'Qualifying', 'Formation lap', 'Grand Prix']).map((step, index, steps) => {
+            ? ['Shakedown', 'Road order', 'SS1', 'Service park', 'SS2', 'Service park', 'Power Stage']
+            : ['Media day', 'FP1', 'FP2', 'FP3', 'Qualifying', 'Formation lap', 'Grand Prix']).map((step, index, steps) => {
               const current = rallyWeekend
-                ? index === (weekend.practiceBestMs === null ? 0 : 2 + rallyStageIndex * 2)
-                : index === (weekend.mediaFocus ? weekend.practiceBestMs === null ? 1 : weekend.qualifyingBestMs === null ? 2 : 4 : 0);
+                ? index === (practiceRuns === 0 && rallyStageIndex === 0 ? 0 : 2 + rallyStageIndex * 2)
+                : index === (qualifyingComplete ? 6 : !weekend.mediaFocus && practiceRuns === 0 ? 0 : Math.min(4, practiceRuns + 1));
               const complete = rallyWeekend
-                ? (index === 0 && weekend.practiceBestMs !== null) || index === 1 || index === 3 && rallyStageIndex > 0 || index === 5 && rallyStageIndex > 1
-                : (index === 0 && Boolean(weekend.mediaFocus)) || (index === 1 && weekend.practiceBestMs !== null) || (index === 2 && weekend.qualifyingBestMs !== null);
+                ? index === 0 && practiceRuns > 0 || index === 1 || index >= 2 && index < 2 + rallyStageIndex * 2
+                : index === 0 && Boolean(weekend.mediaFocus) || index > 0 && index <= practiceRuns || index === 4 && qualifyingComplete;
               return <li key={step} data-current={current} data-complete={complete}><span>{complete ? '✓' : String(index + 1).padStart(2, '0')}</span>{step}{index < steps.length - 1 && <i aria-hidden="true" />}</li>;
             })}</ol>
           <span>{rallyWeekend ? '14 rallies · three special stages per event' : 'Practice informs the set-up · qualifying decides the grid'}</span>
@@ -127,7 +137,8 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
         </details>
         <details className="career-card">
           <summary className="cursor-pointer font-bold text-sky-200">3D track analysis and strategy meeting</summary>
-          <TrackBriefing track={getTrackById(inspectTrackId ?? track.id)} season={season} weekend={weekend} weather={weather} laps={laps} onInspect={setInspectTrackId} onAgree={onMeeting} />
+          <TrackBriefing track={inspectTrackId && inspectTrackId !== track.id ? getTrackById(inspectTrackId) : track}
+            season={season} weekend={weekend} weather={weather} laps={laps} onInspect={setInspectTrackId} onAgree={onMeeting} />
         </details>
         {season.contract && <section className="career-card" aria-label="Season driver announcement">
           <div className="mb-2 flex gap-2">
@@ -192,7 +203,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               <h2 className="flex items-center gap-2 font-display font-bold"><Headphones size={16} className="text-amber-300" /> Media day</h2>
               <p className="mt-1 text-xs text-slate-300">What’s the focus for this weekend?</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {(Object.keys(MEDIA) as MediaFocus[]).map((focus) => <button key={focus} type="button" aria-pressed={weekend.mediaFocus === focus}
+                {(Object.keys(MEDIA) as MediaFocus[]).map((focus) => <button key={focus} type="button" disabled={Boolean(weekend.mediaFocus)} aria-pressed={weekend.mediaFocus === focus}
                   onClick={() => onChange({ ...weekend, mediaFocus: focus })} className={weekend.mediaFocus === focus
                     ? 'rounded bg-amber-300 px-2 py-1.5 text-xs font-bold text-slate-950'
                     : 'rounded border border-slate-600 px-2 py-1.5 text-xs'}>
@@ -205,10 +216,16 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             <section aria-label={rallyWeekend ? 'Rally reconnaissance and start order' : 'Team sessions'} className="rounded-lg border border-slate-700 bg-[#121b2a] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div><h2 className="font-display font-bold">{rallyWeekend ? 'Recce · learn the route' : 'Practice · check the set-up'}</h2><p className="text-xs text-slate-300">{rallyWeekend ? 'Best recce run: ' + formatRaceTime(weekend.practiceBestMs) : 'Best lap: ' + formatRaceTime(weekend.practiceBestMs)}</p></div>
-                {rallyWeekend && rallyStageIndex > 0
-                  ? <span className="rounded border border-emerald-500/40 px-2 py-1.5 text-xs font-bold text-emerald-200">✓ Recce complete</span>
-                  : <button type="button" className={actionClass} onClick={() => onDrive('practice')}>{rallyWeekend ? 'Run recce' : 'Drive practice'}</button>}
+                {nextSession === 'practice'
+                  ? <button type="button" className={actionClass} onClick={() => onDrive('practice')}>{rallyWeekend ? 'Drive shakedown' : 'Drive FP' + (practiceRuns + 1)}</button>
+                  : <span className="text-xs text-emerald-200">{practiceRuns ? 'Practice closed' : 'Practice skipped'}</span>}
               </div>
+              {Boolean(weekend.practiceRuns?.length) && <ol className="mt-2 space-y-1 text-xs text-slate-300">
+                {weekend.practiceRuns?.map(({ bestMs, telemetry }, index) => <li key={index}>
+                  <strong>{rallyWeekend ? 'Shakedown' : practiceTargets[index]}</strong> · {formatRaceTime(bestMs)}
+                  {telemetry && <span> · {telemetry.peakSpeedKmh.toFixed(0)} km/h · {telemetry.peakTyreTempC.toFixed(0)}°C peak · {(telemetry.tyreWearUsed * 100).toFixed(1)}% tyre wear · {Math.round(telemetry.peakRpmRatio * 100)}% rev range</span>}
+                </li>)}
+              </ol>}
               {season.contract && !rallyWeekend && <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-700 pt-2">
                 <div><h3 className="font-bold">Practice · reserve driver</h3><p>{season.contract.reserve} · Best lap: {formatRaceTime(weekend.reserveBestMs ?? null)}</p></div>
                 <button type="button" className={actionClass} onClick={() => onDrive('reserve_practice')}>Watch reserve practice</button>
@@ -218,9 +235,20 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                   <p className="text-xs text-slate-300">6 minutes · your fastest clean lap sets your starting place</p>
                   <p className="font-mono-num text-xs text-sky-200">Best lap: {formatRaceTime(weekend.qualifyingBestMs)}</p>
                 </div>
-                <button type="button" className={actionClass} onClick={() => onDrive('qualifying')}>Drive qualifying</button>
+                {!qualifyingComplete && <button type="button" className={actionClass} onClick={() => onDrive('qualifying')}>
+                  {practiceRuns < 3 ? 'Skip to qualifying' : 'Drive qualifying'}
+                </button>}
               </div>}
               {rallyWeekend && <div className="mt-3 border-t border-slate-700 pt-3">
+                {weekend.rallyCarCondition && <section className="mb-3 rounded border border-slate-700 bg-slate-950/80 p-2 text-xs">
+                  <h3 className="font-bold">Service park</h3>
+                  <p>{weekend.rallyServiced ? 'Service signed off. Fresh tyres fitted and the car repaired.'
+                    : 'Tyres at ' + Math.round((1 - weekend.rallyCarCondition.tyreWear) * 100) + '%. The car keeps its wear and damage if you skip service.'}</p>
+                  {!weekend.rallyServiced && <button type="button" className="career-button mt-1"
+                    onClick={() => onChange({ ...weekend, rallyServiced: true })}>
+                    Service and fit {COMPOUND_SPECS[weekend.startingCompound].name}
+                  </button>}
+                </section>}
                 <h2 className="font-display font-bold">SS{rallyStageIndex + 1} road order · 2-second starts</h2>
                 <p className="text-xs text-slate-300">The provisional rally leader starts first. Stage times carry forward, and your clock begins at release.</p>
                 <ol className="mt-2 grid gap-1 sm:grid-cols-2" aria-label="Rally stage start order">
@@ -242,7 +270,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
                 {weekend.powerStage && <p className="mt-2 rounded border border-amber-400/40 bg-amber-400/10 p-2 text-xs text-amber-100">Power Stage finale · bonus points for the five fastest crews.</p>}
               </div>}
               {!rallyWeekend && <details className="mt-2 rounded bg-slate-950/70 px-2 py-1.5 text-xs">
-                <summary className="cursor-pointer font-bold text-sky-200">Practice pace · estimates until each driver runs</summary>
+                <summary className="cursor-pointer font-bold text-sky-200">{weekend.practiceTimesByDriver ? 'Practice timing' : 'Practice pace estimate'}</summary>
                 <ol className="mt-1 max-h-32 overflow-y-auto" aria-label="Practice timing order">
                   {practiceOrder.map(({ driver, bestMs }, index) => <li key={driver.racerId} className="flex items-center justify-between gap-2 py-1">
                     <span className="flex min-w-0 items-center gap-1.5"><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} />P{index + 1} · {driver.name}</span><time className="font-mono-num">{formatRaceTime(bestMs)}</time>
@@ -264,17 +292,18 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
             {season.contract && <details className="career-card">
               <summary className="font-bold">Weekend upgrade</summary>
               <label className="my-2 flex items-center gap-2 text-xs">Fit package
-                <select className={selectClass} value={weekend.upgrade ?? 'standard'} onChange={(event) =>
+                <select className={selectClass} disabled={setupLocked || weekend.announceUpgrade} value={weekend.upgrade ?? 'standard'} onChange={(event) =>
                   onChange({ ...weekend, upgrade: event.target.value as TeamWeekend['upgrade'] })}>
                   <option value="standard">Standard</option>
                   <option value="low_drag">Low drag / faster straights</option>
                   <option value="rough_surface">Loose grip / lower top speed</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={Boolean(weekend.announceUpgrade)}
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={setupLocked || weekend.announceUpgrade} checked={Boolean(weekend.announceUpgrade)}
                 onChange={event => onChange({ ...weekend, announceUpgrade: event.target.checked })} /> Announce in the paddock</label>
             </details>}
-            <ChassisSetupSelector value={weekend.chassisSetup ?? 'balanced'} onChange={(chassisSetup) => onChange({ ...weekend, chassisSetup })} />
+            {setupLocked ? <p className="mt-2 text-xs text-amber-200">Parc fermé · chassis and upgrades are locked.</p>
+              : <ChassisSetupSelector value={weekend.chassisSetup ?? 'balanced'} onChange={(chassisSetup) => onChange({ ...weekend, chassisSetup })} />}
             <div className="rounded-lg border border-slate-700 bg-[#121b2a] p-3" data-weekend-kind={rallyWeekend ? 'rally' : 'grand-prix'}>
               <h2 className="flex items-center gap-2 font-display font-bold"><Wrench size={16} className="text-amber-300" /> {rallyWeekend ? 'Service park ' + '·' + ' prepare the car' : 'Race strategy'}</h2>
               <p className="mt-1 text-xs text-slate-300">{recommended.lapKm.toFixed(2)} km per lap · {Math.round(recommended.looseShare * 100)}% loose surface · {weather === 'auto' ? 'Changeable forecast' : weather}</p>
@@ -291,7 +320,7 @@ export function TeamWeekendView({ season, weekend, laps, weather, grid, ownedLiv
               <label hidden={rallyWeekend} className="mt-2 flex flex-wrap items-center gap-2 text-xs">Weekend tactics
                 <select className={selectClass} value={weekend.profile ?? ''} onChange={(event) => {
                   const profile = (event.target.value || undefined) as StrategyProfile | undefined;
-                  const { startingCompound, pace, stops } = recommendedStrategy(track.id, laps, weather, profile ?? season.teamStrategy);
+                  const { startingCompound, pace, stops } = recommendedStrategy(track.id, laps, weather, profile ?? season.teamStrategy, layout);
                   onChange({ ...weekend, profile, startingCompound, pace, stops });
                 }}>
                   <option value="">Season default · {TEAM_STRATEGIES[season.teamStrategy ?? 'adaptive'].label}</option>

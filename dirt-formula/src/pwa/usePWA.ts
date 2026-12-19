@@ -174,8 +174,8 @@ export function useFullscreenActive() {
 
 export function canRequestFullscreen(): boolean {
   const root = document.documentElement as FullscreenRoot;
-  if (typeof root.requestFullscreen === 'function') return document.fullscreenEnabled;
-  return Boolean((document as FullscreenDocument).webkitFullscreenEnabled && root.webkitRequestFullscreen);
+  return Boolean((typeof root.requestFullscreen === 'function' && document.fullscreenEnabled) ||
+    ((document as FullscreenDocument).webkitFullscreenEnabled && root.webkitRequestFullscreen));
 }
 
 export type FullscreenStatus = 'landscape' | 'fullscreen' | 'installed' | 'unavailable';

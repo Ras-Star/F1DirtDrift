@@ -28,7 +28,7 @@
 }
 :root:is(:fullscreen, :-webkit-full-screen) { width: 100%; height: 100%; background: #0b0f14; }
 :root:is(:fullscreen, :-webkit-full-screen) .game-viewport { height: 100%; }
-.game-viewport[data-ipad="true"] {
+.game-viewport[data-ipad="true"]:not([data-fullscreen="true"]) {
   height: var(--available-height, 100dvh);
   margin-top: var(--visible-top, 0px);
   contain: layout;

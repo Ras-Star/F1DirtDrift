@@ -39,7 +39,7 @@ export function stepTyreStint(input: {
   const temperatureC = input.temperatureC + (target - input.temperatureC) * (1 - Math.exp(-dt / timeConstant));
   const overheating = Math.max(0, temperatureC - operating - 8);
   const pace = input.paceMode === 'eco' ? 0.85 : input.paceMode === 'overtake' ? 1.15 : 1;
-  const wearPerKm = COMPOUND_SPECS[compound].wearRate * 0.72 * input.abrasiveness * pace;
-  const workload = 1 + slide * 0.85 + brakeDemand * 0.12 + overheating * 0.024 + incompatibleDry * 0.65 + incorrectSurface;
+  const wearPerKm = COMPOUND_SPECS[compound].wearRate * input.abrasiveness * pace;
+  const workload = 1 + slide * .95 + brakeDemand * .19 + overheating * .028 + incompatibleDry * .85 + incorrectSurface;
   return { temperatureC, wearDelta: wearPerKm * workload * speedMs * dt / 1000 };
 }

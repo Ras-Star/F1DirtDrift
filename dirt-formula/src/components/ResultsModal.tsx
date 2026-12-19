@@ -44,6 +44,8 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   const award = isChampActive && !hasMoreRounds ? save.championshipCertificates?.find((item) => item.id === (championship?.enteredAt ? championship.enteredAt + ':' + championship.carId : summary.raceId)) : undefined;
   const fastest = fastestTimedLap(summary.classification);
   const winningLaps = summary.classification[0]?.lapsCompleted ?? 0;
+  const playerResult = summary.classification.find(row => row.isPlayer);
+  const teammate = summary.classification.find(row => row.teamId === 'player_team' && !row.isPlayer);
   const constructors = championship ? getConstructorStandings(championship.standings) : [];
   const nextTrack = championship && hasMoreRounds ? getTrackById(championship.trackIds[championship.roundIndex + 1]) : null;
 
@@ -139,7 +141,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           <div className="p-3 rounded bg-[#161E29] border border-slate-800">
             <div className="text-[11px] uppercase text-slate-400">Raw Time</div>
             <div className="font-mono-num text-base font-bold text-white mt-0.5">
-              {fmt(summary.rawTimeMs)}
+              {fmt(playerResult?.rawTimeMs)}
             </div>
           </div>
           <div className="p-3 rounded bg-[#161E29] border border-slate-800">
@@ -155,7 +157,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           <div className="p-3 rounded bg-[#161E29] border border-slate-800">
             <div className="text-[11px] uppercase text-slate-400">Classified</div>
             <div className="font-mono-num text-base font-bold text-amber-400 mt-0.5">
-              {fmt(summary.classifiedTimeMs)}
+              {fmt(playerResult?.classifiedTimeMs)}
             </div>
           </div>
           <div className="p-3 rounded bg-[#161E29] border border-slate-800">
@@ -190,9 +192,27 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
 
         {!openSession && fastest && (
           <div className="mt-4 flex flex-wrap gap-2 rounded border border-violet-400/45 bg-violet-950/45 px-3 py-2 text-sm text-violet-200">
-            <strong>Fastest lap</strong><span>{fastest.name}</span><time className="ml-auto font-mono-num">{fmt(fastest.bestLapMs)}</time>
+            <strong>{summary.rallyStage ? summary.powerStage ? 'Fastest Power Stage time' : 'Fastest stage time' : 'Fastest lap'}</strong>
+            <span>{fastest.name}</span><time className="ml-auto font-mono-num">{fmt(fastest.bestLapMs)}</time>
           </div>
         )}
+
+        {summary.telemetry && <details className="career-card mt-3">
+          <summary className="cursor-pointer font-bold">{summary.rallyStage ? 'Stage telemetry' : 'Run telemetry'}</summary>
+          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            <div><dt>Distance driven</dt><dd>{summary.telemetry.distanceKm.toFixed(2)} km</dd></div>
+            <div><dt>Top speed</dt><dd>{summary.telemetry.peakSpeedKmh.toFixed(0)} km/h</dd></div>
+            <div><dt>Peak tyre temperature</dt><dd>{summary.telemetry.peakTyreTempC.toFixed(0)}°C</dd></div>
+            <div><dt>Tyre wear across sets</dt><dd>{(summary.telemetry.tyreWearUsed * 100).toFixed(1)}%</dd></div>
+            <div><dt>Peak engine rev range</dt><dd>{(summary.telemetry.peakRpmRatio * 100).toFixed(0)}%</dd></div>
+          </dl>
+        </details>}
+        {!openSession && championship?.lastDebrief && <section className="career-card mt-3" aria-label="Post-race press conference">
+          <h3 className="font-bold">Post-race press conference</h3>
+          <p className="mt-1 text-xs text-slate-300">{playerResult?.classified
+            ? 'You finished P' + playerResult.position + (teammate?.classified ? ' and ' + teammate.name + ' finished P' + teammate.position + '.' : '.')
+            : 'Your car was not classified.'} {summary.rallyStage ? 'How did the crew manage the stages?' : 'What should the team take into the next round?'}</p>
+        </section>}
 
         {Boolean(summary.stewardReviews?.length) && <section className="career-card mt-3" aria-label="Steward decisions"><h3 className="font-bold">Stewards’ decisions</h3>
           <ul>{summary.stewardReviews?.map((entry) => <li key={entry.driverId + entry.filedAtMs}>{entry.driverName} · {entry.reason.replace('_', ' ')} · {entry.explanation}</li>)}</ul>
