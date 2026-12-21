@@ -115,6 +115,10 @@
 .formation-lap-banner, .virtual-safety-car-banner { display: flex; align-items: center; justify-content: center; gap: .55rem; padding: .45rem .7rem; border: 1px solid #6d88a1; border-radius: 10px; background: linear-gradient(120deg,#14253aeF,#08111def); box-shadow: inset 0 1px #ffffff19,0 7px 18px #0007; color: #edf7ff; font-size: 10px; text-align: center; }
 .formation-lap-banner { flex-wrap: wrap; }
 .formation-lap-banner strong { color: #ffd275; text-transform: uppercase; letter-spacing: .08em; }
+.formation-skip { pointer-events: auto; min-height: 35px; padding: .25rem .65rem; border: 1px solid #a98b56; border-radius: 6px; background: #452f16; color: #ffe4b0; font-weight: 750; white-space: nowrap; }
+.formation-skip:is(:hover,:focus-visible) { background: #725023; color: #fff; }
+.race-minimap { width: clamp(74px, 11vh, 105px); aspect-ratio: 1; flex: none; border: 1px solid #577189; border-radius: 9px; background: #091522ec; }
+.race-minimap svg { display: block; width: 100%; height: 100%; }
 .formation-lights { display: flex; gap: 3px; }
 .formation-lights i { width: 8px; height: 8px; border-radius: 100%; background: #67d7a1; box-shadow: 0 0 7px #67d7a177; }
 .virtual-safety-car-banner { border-color: #e2c668; color: #ffeb9c; font-weight: 800; letter-spacing: .06em; }
@@ -158,42 +162,6 @@ html, body {
 .race-dash-indicators { display: flex; align-items: center; gap: 4px; color: #506173; }
 .race-dash-indicators svg { width: 14px; height: 14px; stroke-width: 3; transition: color .08s ease; }
 .race-dash-indicators svg[data-lit="true"] { color: #6ef0a0; filter: drop-shadow(0 0 5px #3de17c); }
-.weekend-flow { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #42627b; border-left: 3px solid #6bd4ef; border-radius: 12px; background: linear-gradient(115deg,#142b3e,#0a1422 72%); box-shadow: inset 0 1px #ffffff16,0 8px 22px #0005; }
-.weekend-flow > strong { color: #a9e8fb; font: 800 10px var(--font-display); text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
-.weekend-flow ol { display: flex; align-items: center; min-width: 0; gap: 5px; overflow-x: auto; scrollbar-width: none; }
-.weekend-flow li { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; color: #a8b8c8; font: 700 9px var(--font-sans); white-space: nowrap; }
-.weekend-flow li > span { display: grid; place-items: center; width: 19px; height: 19px; border: 1px solid #53687c; border-radius: 50%; background: #101d2b; font: 700 8px var(--font-mono); }
-.weekend-flow li[data-complete="true"] { color: #b6f0cf; }
-.weekend-flow li[data-complete="true"] > span { border-color: #4eaa76; background: #143a2a; color: #a9f0c2; }
-.weekend-flow li[data-current="true"] { color: #ffe2a0; }
-.weekend-flow li[data-current="true"] > span { border-color: #e4af4f; background: #59431f; color: #ffe2a0; box-shadow: 0 0 10px #f2bb4a33; }
-.weekend-flow li > i { width: clamp(10px,2vw,28px); height: 1px; background: #53677a; }
-.weekend-flow > span { color: #91a6b9; font: 600 9px var(--font-sans); text-align: right; }
-.weekend-day-brief {
-  position: relative; isolation: isolate; overflow: hidden;
-  display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: .9rem;
-  padding: clamp(1rem, 3vw, 1.8rem);
-  border-radius: .8rem;
-  border: 1px solid var(--day-accent);
-  background: radial-gradient(ellipse at right top, var(--day-glow), transparent 72%), #101b28;
-  box-shadow: inset 0 1px #ffffff18, 0 10px 30px #0004;
-}
-.weekend-day-brief[data-day="media"] { --day-accent: #d8a367; --day-glow: #764a423f; }
-.weekend-day-brief[data-day="practice"] { --day-accent: #6cbfaf; --day-glow: #246b5f40; }
-.weekend-day-brief[data-day="qualifying"] { --day-accent: #a89add; --day-glow: #5e46aa45; }
-.weekend-day-brief[data-day="race"] { --day-accent: #e1af58; --day-glow: #a16b2745; }
-.weekend-day-art {
-  position: absolute; z-index: -1; right: -1rem; top: 50%; width: clamp(9rem, 25vw, 17rem);
-  transform: translateY(-50%); opacity: .64; pointer-events: none;
-  mask-image: linear-gradient(90deg, transparent, #000 32%);
-}
-section[aria-label="Rally reconnaissance and start order"] > details { display: none; }
-@media (max-width: 760px) {
-  .weekend-flow { grid-template-columns: 1fr auto; gap: 6px 9px; }
-  .weekend-flow ol { grid-row: 2; grid-column: 1 / -1; }
-  .weekend-flow > span { grid-column: 2; grid-row: 1; }
-}
-
 .podium-confetti {
   position: absolute;
   top: -16px;
@@ -621,7 +589,7 @@ select:focus-visible,
 .race-control-message strong { text-transform: uppercase; font-size: 9px; letter-spacing: .08em; }
 .race-control-message svg { margin-top: 2px; flex: none; }
 @media (max-height: 520px) {
-  .race-right-toolbar .race-minimap { width: 54px; height: 54px; }
+  .race-right-toolbar .race-minimap { width: clamp(65px, 19vh, 83px); }
   .race-right-toolbar > .race-surface-chip { display: none; }
   .classification-toggle { min-height: 29px; }
   .race-team-radio { bottom: max(108px, 28dvh); width: min(16rem, 34vw); font-size: 10px; padding: 5px 6px; }

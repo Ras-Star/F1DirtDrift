@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -31,7 +31,7 @@ import { useTouchDrivingLayout } from '../pwa/useTouchDrivingLayout';
 import { isTouchPrimaryDevice } from '../pwa/usePWA';
 import { getTrackById } from '../data/tracks';
 import { mapTouchWheelOffsetToSteer } from '../sim/controls';
-import { compileTrack } from '../sim/trackMath';
+import { RaceMap } from './RaceMap';
 import { resetInCarCameraSettings } from '../storage/saveSystem';
 import {
   CameraMode,
@@ -55,6 +55,7 @@ interface RaceHUDProps {
   driveMs: number;
   onStrategyCall: (call: RaceStrategyCall) => void;
   onReportDriver: (id: string, reason: StewardReview['reason']) => void;
+  onSkipFormation: () => void;
   onTeamRadio: (topic: RadioTopic) => void;
   trackId: string;
   settings: GameSettings;
@@ -132,6 +133,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   driveMs,
   onStrategyCall,
   onReportDriver,
+  onSkipFormation,
   teamSession,
   spectatorSession = false,
   completedRaces,
@@ -192,27 +194,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   }, [touchControls, onTouchInput]);
   const cameraMode = settings.cameraMode;
   const modeKeyLabel = formatKeyCodeShort(settings.modeToggleKey || 'KeyM');
-
-  const minimapData = useMemo(() => {
-    const compiled = compileTrack(getTrackById(trackId), 120);
-    const { minX, maxX, minZ, maxZ } = compiled.bounds;
-    const span = Math.max(maxX - minX, maxZ - minZ, 1);
-    const pad = 12;
-    const size = 100;
-    const scale = (size - pad * 2) / span;
-    const toSvg = (x: number, z: number) => ({
-      sx: pad + (x - minX) * scale,
-      sy: pad + (z - minZ) * scale,
-    });
-    const pts = compiled.samples.map((s) => {
-      const { sx, sy } = toSvg(s.x, s.z);
-      return `${sx.toFixed(1)},${sy.toFixed(1)}`;
-    });
-    return {
-      pathD: `M ${pts.join(' L ')} Z`,
-      toSvg,
-    };
-  }, [trackId]);
 
   const sizeScale =
     touchSettings.size === 'compact'
@@ -445,40 +426,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            {/* Live Minimap with F/R Rival Indicators */}
-            <div className="race-minimap w-18 h-18 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded bg-[#0B0F14]/88 border border-slate-700/80 p-1 relative">
-              <svg viewBox="0 0 100 100" className="w-full h-full">
-                <path
-                  d={minimapData.pathD}
-                  fill="none"
-                  stroke="#475569"
-                  strokeWidth="5"
-                  strokeLinejoin="round"
-                />
-                {hud.minimapCars.map((c) => {
-                  const { sx, sy } = minimapData.toSvg(c.x, c.z);
-                  const dotFill = c.isPlayer
-                    ? '#FFFFFF'
-                    : c.drivingMode === 'rally'
-                      ? '#FB923C'
-                      : '#38BDF8';
-                  return (
-                    <circle
-                      key={c.id}
-                      cx={sx}
-                      cy={sy}
-                      r={c.isPlayer ? 4.4 : 2.9}
-                      fill={dotFill}
-                      stroke="#0B0F14"
-                      strokeWidth="1"
-                    />
-                  );
-                })}
-              </svg>
-              <div className="absolute bottom-0.5 inset-x-1 flex justify-between text-[8px] font-bold">
-                <span className="text-sky-400">F</span>
-                <span className="text-orange-400">R</span>
-              </div>
+            <div className="race-minimap">
+              <RaceMap layout={hud.raceMap} cars={hud.minimapCars} />
             </div>
           </>
         )}
@@ -532,11 +481,12 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       {/* Top-Center Start Lights / Upcoming Cue / Practice Splits / Pit Servicing */}
       <div className="race-session-top absolute top-3 lg:top-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 max-w-[260px] sm:max-w-[330px] lg:max-w-md w-full px-2">
         {hud.phase === 'formation' && (
-          <div role="status" className="formation-lap-banner">
+          <div className="formation-lap-banner">
             <span className="formation-lights" aria-hidden="true"><i /><i /><i /><i /></span>
             <strong>Formation lap</strong>
-            <span>Assisted warm-up. Take control at lights out.</span>
+            <span>Take control at lights out.</span>
             <progress aria-label="Formation lap progress" value={hud.formationProgress ?? 0} max={1} />
+            <button type="button" className="formation-skip" onClick={onSkipFormation}>Skip formation lap</button>
           </div>
         )}
         {hud.phase === 'racing' && (hud.stageStartDelaySeconds ?? 0) > 0 && <div role="status" className="rally-stage-start-banner"><strong>ROAD ORDER</strong><span>Your stage start in {hud.stageStartDelaySeconds}s · hold position</span></div>}

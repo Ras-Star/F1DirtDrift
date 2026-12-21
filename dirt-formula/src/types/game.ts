@@ -416,6 +416,28 @@ export interface LiveStanding {
   bestLapMs: number | null;
 }
 
+export interface RaceMapPoint {
+  x: number;
+  z: number;
+}
+
+export interface RaceMapLayout {
+  route: RaceMapPoint[];
+  pit: RaceMapPoint[];
+  closed: boolean;
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+}
+
+export interface RaceMapCar extends RaceMapPoint {
+  id: string;
+  name: string;
+  position: number;
+  isPlayer: boolean;
+  teammate: boolean;
+  pit: boolean;
+  retired: boolean;
+}
+
 export interface RaceHudSnapshot {
   retirement?: string;
   neutralization?: 'virtual' | 'physical' | 'restart';
@@ -491,14 +513,8 @@ export interface RaceHudSnapshot {
   pitLaneProgress: number;
   recommendedPitNow: boolean;
   activeNotice: { text: string; tone: 'info' | 'warn' | 'penalty' | 'good' } | null;
-  minimapCars: Array<{
-    id: string;
-    x: number;
-    z: number;
-    isPlayer: boolean;
-    color: string;
-    drivingMode: DrivingMode;
-  }>;
+  raceMap: RaceMapLayout;
+  minimapCars: RaceMapCar[];
   drivingMode: DrivingMode;
   modeBlend: number; // 0 = Formula .. 1 = Rally
   modeAssist: ModeAssistSetting;

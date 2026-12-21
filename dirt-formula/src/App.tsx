@@ -776,7 +776,8 @@ export default function App() {
       mediaPublished: previous.mediaPublished || (!mediaClosed && weekend.mediaPublished && Boolean(weekend.mediaFocus)),
       liveryId: mediaClosed ? previous.liveryId : weekend.liveryId,
       announceUpgrade: mediaClosed ? previous.announceUpgrade : weekend.announceUpgrade,
-      upgrade: setupLocked || previous.announceUpgrade ? previous.upgrade : weekend.upgrade,
+      upgrade: setupLocked || (mediaClosed && previous.announceUpgrade) ? previous.upgrade : weekend.upgrade,
+      startingCompound: season.format === 'club' && previous.rallyServiced ? previous.startingCompound : weekend.startingCompound,
       chassisSetup: setupLocked ? previous.chassisSetup : weekend.chassisSetup,
       rallyCarCondition,
       rallyServiced: previous.rallyServiced || weekend.rallyServiced,
@@ -814,7 +815,9 @@ export default function App() {
     const { track, laps, weather } = weekendDetails(season);
     const { startingCompound, pace, stops } = recommendedStrategy(track.id, laps, weather, agreed, compileTrack(track));
     const next = { ...season, teamStrategy: wholeSeason ? agreed : season.teamStrategy,
-      weekend: { ...season.weekend, startingCompound, pace, stops, profile: wholeSeason ? undefined : agreed, meeting: { driverChoice, agreed } } };
+      weekend: { ...season.weekend,
+        startingCompound: season.format === 'club' && season.weekend.rallyServiced ? season.weekend.startingCompound : startingCompound,
+        pace, stops, profile: wholeSeason ? undefined : agreed, meeting: { driverChoice, agreed } } };
     championshipRef.current = next;
     setChampionship(next);
     updateSave((prev) => saveActiveChampionship(prev, next));
@@ -1160,6 +1163,7 @@ export default function App() {
           driveMs={save.competitiveDriveMs ?? 0}
           onStrategyCall={(call) => engineRef.current?.changeRaceStrategy(call)}
           onReportDriver={(driver, reason) => engineRef.current?.reportDriver(driver, reason)}
+          onSkipFormation={() => engineRef.current?.skipFormationLap()}
           trackId={lastConfig.trackId}
           settings={settingsForDiscipline(save, lastConfig.carId)}
           liveTiltSteer={liveTiltSteer}

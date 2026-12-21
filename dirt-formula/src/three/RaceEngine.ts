@@ -46,6 +46,8 @@ import {
 import { advanceSimulation, MAX_FRAME_TIME } from '../sim/simulationClock';
 import { rallyFinishFraction, RALLY_SERVICE_END_S, RALLY_SERVICE_START_S, weekendLayout } from '../sim/rallyRoute';
 import { RaceTiming } from '../sim/raceTiming';
+import { createRaceMap } from '../sim/raceMap';
+import { captureAiTraffic } from '../sim/aiTraffic';
 import { buildSafetyCar } from './safetyCar';
 import { fitWheelContact } from './terrainGrounding';
 import { sampleSessionConditions, type SessionConditions } from '../sim/sessionConditions';
@@ -78,6 +80,7 @@ import {
   PaceMode,
   PitStatus,
   RaceHudSnapshot,
+  RaceMapLayout,
   RaceMode,
   RacePhase,
   RaceResultSummary,
@@ -205,10 +208,12 @@ export class RaceEngine {
   private dryCompound: TyreCompound = 'hybrid_medium';
   private lastIncidentCommentMs = -Infinity;
   private rules: RaceSessionRules | null = null;
+  private raceMap: RaceMapLayout | null = null;
   private physicsCars: CarPhysicsState[] = [];
   private racePhase: RacePhase = 'intro_cam';
   private phaseBeforePause: RacePhase = 'racing';
   private displayBlocked = false;
+  private pausedForDisplay = false;
   private introCamTimer = 0;
   private playerFinishMs: number | null = null;
   private telemetry: DrivingTelemetry = { distanceKm: 0, peakSpeedKmh: 0, peakTyreTempC: 0, peakRpmRatio: 0, tyreWearUsed: 0 };
@@ -222,6 +227,7 @@ export class RaceEngine {
   private playerStats: ReturnType<typeof computeEffectiveCarStats> | null = null;
   private accumulator = 0;
   private lastHudPush = 0;
+  private lastHudGear = 1;
   private lastTime = 0;
   private elapsedTotal = 0;
   private frameId = 0;
@@ -723,7 +729,13 @@ export class RaceEngine {
 
   public setDisplayBlocked(blocked: boolean): void {
     this.displayBlocked = blocked;
-    if (blocked) this.setPaused(true);
+    if (blocked && this.activeMode === 'race' && this.racePhase !== 'paused' && this.racePhase !== 'finished') {
+      this.pausedForDisplay = true;
+      this.setPaused(true);
+    } else if (!blocked && this.pausedForDisplay) {
+      this.pausedForDisplay = false;
+      if (!document.hidden && !this.contextLost) this.setPaused(false);
+    }
   }
 
   public setPaused(paused: boolean): void {
@@ -903,16 +915,11 @@ export class RaceEngine {
   }
 
   public shiftGear(delta: 1 | -1): void {
-    if (this.settings.transmission !== 'manual') return;
+    if (this.settings.transmission !== 'manual' || this.launchConfig?.teamSession === 'reserve_practice' ||
+        (this.racePhase !== 'racing' && this.racePhase !== 'countdown')) return;
     const playerPhys = this.physicsCars.find((c) => c.isPlayer);
     if (!playerPhys) return;
-    const prev = playerPhys.manualGear;
-    const next = shiftCarGear(playerPhys, delta);
-    playerPhys.gear = next;
-    if (next !== prev) {
-      soundEngine.playGearShift(delta > 0 ? 'up' : 'down', true);
-    }
-    this.pushHudSnapshot();
+    shiftCarGear(playerPhys, delta);
   }
 
   public repeatPracticeRun(): void {
@@ -936,6 +943,10 @@ export class RaceEngine {
       this.renderer.render(this.scene, this.camera);
       this.pushHudSnapshot();
     }
+  }
+
+  public skipFormationLap(): void {
+    if (this.activeMode === 'race' && this.racePhase === 'formation') this.completeFormationLap();
   }
 
   private queueRadio(source: RaceRadioMessage['source'], text: string, driverText?: string, teammateText?: string): void {
@@ -1414,6 +1425,7 @@ export class RaceEngine {
     this.liveStops = config.strategy?.stops.map((stop) => ({ ...stop })) ?? [];
     this.aiStops.clear();
     this.aiRacePaces.clear();
+    this.pausedForDisplay = false;
     this.formationDistance = 0;
     this.formationSpeed = 0;
     this.formationGrid = [];
@@ -1454,7 +1466,8 @@ export class RaceEngine {
     this.indicatorBlinkTimer = 0;
     this.indicatorBlinkOn = false;
     this.hornPressed = false;
-    soundEngine.setHornActive(false);
+    soundEngine.silenceLooping();
+    if (config.rallyStage || getCarById(config.carId).cockpit.defaultWheelType === 'rally') soundEngine.preloadCoDriver();
 
     this.lastSuggestedMode = null;
     this.lastUpcomingCue = null;
@@ -1548,6 +1561,7 @@ export class RaceEngine {
     });
     this.rules = rules;
     this.physicsCars = physicsCars;
+    this.raceMap = createRaceMap(compiled, rules.rallyStage);
     if (rules.racers.length > 1) {
       this.raceTiming = new RaceTiming(compiled.totalLength);
       this.raceTiming.record(rules.racers, 0);
@@ -1601,9 +1615,9 @@ export class RaceEngine {
     if (this.racePhase !== 'intro_cam') {
       this.updateRaceCamera(1);
     }
-    if (!this.displayBlocked) soundEngine.playGridOpenCue();
+    if (!this.displayBlocked) soundEngine.playCrowdCheer();
     this.lastTime = performance.now();
-    if (this.displayBlocked) this.setPaused(true);
+    if (this.displayBlocked) this.setDisplayBlocked(true);
     else this.pushHudSnapshot();
   }
 
@@ -1790,16 +1804,10 @@ export class RaceEngine {
   }
 
   private getPlayerCombinedInput(): ControlInput {
-    if (this.launchConfig?.teamSession === 'reserve_practice' && this.rules && this.compiledTrack) {
-      const player = this.rules.racers.find((racer) => racer.isPlayer);
-      const car = this.physicsCars.find((physics) => physics.isPlayer);
-      if (player && car) {
-        this.activeInputSource = 'none';
-        this.rawSteer = 0;
-        return computeAiInput(car, this.physicsCars, Object.fromEntries(this.rules.racers.map((racer) => [racer.id, racer.pitStatus])),
-          this.compiledTrack, this.launchConfig.difficulty, .93, this.rules.weather, false,
-          this.conditions?.wetness ?? 0, 1 / 60, true, { ...player, stats: this.playerStats ?? getCarById(player.carId).stats });
-      }
+    if (this.launchConfig?.teamSession === 'reserve_practice') {
+      this.activeInputSource = 'none';
+      this.rawSteer = 0;
+      return { throttle: 0, brake: 0, steer: 0, handbrake: false };
     }
     const gp = this.pollGamepadInput();
     const tiltEnabledInRace =
@@ -1846,9 +1854,9 @@ export class RaceEngine {
         soundEngine.updateDrivingAudio({
           active: true,
           rpmRatio: pPhys.rpmRatio,
-          throttle: 0.12,
+          load: 0,
           gear: pPhys.gear,
-          manual: this.settings.transmission === 'manual',
+          manual: pPhys.transmission === 'manual',
           speedKmh: 0,
           slipAngle: 0,
           surface: pPhys.surface,
@@ -1901,13 +1909,13 @@ export class RaceEngine {
     // Update audio engine from player state
     const playerPhys = this.physicsCars.find((c) => c.isPlayer);
     if (playerPhys) {
-      const playerInput = this.framePlayerInput;
       soundEngine.updateDrivingAudio({
-        active: this.racePhase === 'racing' || this.racePhase === 'countdown' || this.racePhase === 'formation',
+        active: !this.rules?.racers.find(racer => racer.isPlayer)?.retirement &&
+          (this.racePhase === 'racing' || this.racePhase === 'countdown' || this.racePhase === 'formation'),
         rpmRatio: playerPhys.rpmRatio,
-        throttle: this.racePhase === 'formation' ? .24 : playerInput.throttle * (1 - playerInput.brake),
+        load: playerPhys.engineLoad,
         gear: playerPhys.gear,
-        manual: this.settings.transmission === 'manual',
+        manual: playerPhys.transmission === 'manual',
         speedKmh: Math.abs(playerPhys.speed) * 3.6,
         slipAngle: playerPhys.slipAngle,
         surface: playerPhys.surface,
@@ -1916,7 +1924,7 @@ export class RaceEngine {
       });
     }
 
-    if (nowMs - this.lastHudPush > 95) {
+    if (nowMs - this.lastHudPush > 95 || playerPhys?.gear !== this.lastHudGear) {
       this.pushHudSnapshot();
       this.lastHudPush = nowMs;
     }
@@ -1934,37 +1942,60 @@ export class RaceEngine {
     const rules = this.rules;
     if (!track || !rules) return;
     const next = advanceFormation(this.formationDistance, this.formationSpeed, track.totalLength, dt);
+    if (next.distance >= track.totalLength) {
+      this.completeFormationLap();
+      return;
+    }
     const metres = next.distance - this.formationDistance;
     this.formationDistance = next.distance;
     this.formationSpeed = next.speed;
-    const complete = next.distance >= track.totalLength;
     for (let index = 0; index < this.formationGrid.length; index++) {
       const initial = this.formationGrid[index];
       const car = this.physicsCars[index];
-      const racer = rules.racers[index];
       const point = getInterpolatedTrackPoint(track, initial.s + next.distance / track.totalLength);
-      car.x = complete ? initial.x : point.x + point.rx * initial.lateral;
-      car.z = complete ? initial.z : point.z + point.rz * initial.lateral;
-      car.y = complete ? initial.y : point.y;
-      car.yaw = complete ? initial.yaw : point.yaw;
+      car.x = point.x + point.rx * initial.lateral;
+      car.z = point.z + point.rz * initial.lateral;
+      car.y = point.y;
+      car.yaw = point.yaw;
       car.speed = next.speed;
       car.vx = point.tx * next.speed;
       car.vz = point.tz * next.speed;
       car.wheelSpin += metres / .36;
       car.surface = point.surface;
-      car.gear = next.speed > 16 ? 2 : 1;
+      const ratios = getCarById(rules.racers[index].carId).gearThresholds;
+      car.gear = next.speed < ratios[1] ? 1 : next.speed < ratios[2] ? 2 : 3;
       car.manualGear = car.gear;
-      car.rpmRatio = .24 + next.speed / 50;
+      car.rpmRatio = Math.max(.24, next.speed / ratios[car.gear] * .96);
+      car.engineLoad = .24;
       car.tyreTemperatureC += dt * .15 * (next.speed / 23);
-      if (complete) {
-        racer.splineS = initial.s;
-        racer.totalProgress = initial.progress;
-      }
     }
-    if (complete) {
-      this.racePhase = 'countdown';
-      this.pushHudSnapshot();
+  }
+
+  private completeFormationLap(): void {
+    const track = this.compiledTrack;
+    const rules = this.rules;
+    if (!track || !rules) return;
+    this.formationDistance = track.totalLength;
+    this.formationSpeed = 0;
+    for (let index = 0; index < this.formationGrid.length; index++) {
+      const initial = this.formationGrid[index];
+      const car = this.physicsCars[index];
+      const racer = rules.racers[index];
+      Object.assign(car, {
+        x: initial.x, z: initial.z, y: initial.y, yaw: initial.yaw,
+        speed: 0, vx: 0, vz: 0, angularVel: 0, steerAngle: 0,
+        gear: 1, manualGear: 1, rpmRatio: .24, engineLoad: 0, gearShiftTimer: 0, shiftBlipRpm: 0,
+        surface: getInterpolatedTrackPoint(track, initial.s).surface,
+        lastProj: undefined, lastPitProj: undefined,
+      });
+      racer.splineS = racer.lastValidS = initial.s;
+      racer.totalProgress = initial.progress;
     }
+    this.racePhase = 'countdown';
+    soundEngine.resetDrivingGear();
+    this.syncVisualCars(0);
+    this.updateRaceCamera(1);
+    this.pushHudSnapshot();
   }
 
   private updateNeutralization(dt: number): void {
@@ -2042,14 +2073,21 @@ export class RaceEngine {
     const runningCars = runningIndices.map(index => this.physicsCars[index]);
     const runningCarIds = runningIndices.map(index => rules.racers[index].carId);
     const wakes = this.physicsCars.map((car) => allowMovement ? aerodynamicWake(car, runningCars) : 0);
+    const reserveDriving = this.launchConfig.teamSession === 'reserve_practice';
 
     for (let sub = 0; sub < simSubsteps; sub++) {
+      const traffic = allowMovement ? captureAiTraffic(track, runningCars) : undefined;
       for (let i = 0; i < this.physicsCars.length; i++) {
         const phys = this.physicsCars[i];
         const racer = rules.racers[i];
-        if (!phys || !racer || racer.pitStatus === 'servicing' || racer.retirement) continue;
+        if (!phys || !racer || racer.retirement) continue;
+        if (racer.pitStatus === 'servicing') {
+          phys.engineLoad = 0;
+          phys.rpmRatio += (.22 - phys.rpmRatio) * (1 - Math.exp(-simSubDt * 14));
+          continue;
+        }
         if (rules.rallyStage && (racer.stageStartOffsetMs ?? 0) > rules.raceElapsedMs) {
-          phys.vx = 0; phys.vz = 0; phys.speed = 0; phys.rpmRatio = .2;
+          phys.vx = 0; phys.vz = 0; phys.speed = 0; phys.rpmRatio = .2; phys.engineLoad = 0;
           continue;
         }
         if (rules.rallyStage && allowMovement && !racer.stageReleased) {
@@ -2066,16 +2104,18 @@ export class RaceEngine {
             this.queueRadio('Engineer', 'Stage start. Your clock is running.');
           }
         }
-        if (this.isMobileHardware && allowMovement && !racer.isPlayer && sub > 0) continue;
-        const carStepDt = this.isMobileHardware && allowMovement && !racer.isPlayer ? dt : simSubDt;
+        const carStepDt = simSubDt;
 
         const stats = racer.isPlayer && this.playerStats ? this.playerStats :
           applyWeekendUpgrade(getCarById(racer.carId).stats, racer.teamId === 'player_team' ? this.launchConfig.strategy?.upgrade : undefined);
         let input: ControlInput;
         if (racer.isPlayer && !racer.finished) {
-          phys.transmission = this.launchConfig.teamSession === 'reserve_practice' ? 'automatic' : this.settings.transmission;
+          phys.transmission = reserveDriving ? 'automatic' : this.settings.transmission;
           phys.drivetrain = this.settings.drivetrain;
-          input = { ...playerInput };
+          input = reserveDriving && allowMovement
+            ? computeAiInput(phys, runningCars, pitStatuses, track, rules.difficulty, .93, rules.weather, false, wetness,
+              carStepDt, false, { ...racer, stats }, traffic)
+            : { ...playerInput, reverseOnBrake: !reserveDriving };
           if (this.settings.assists.pitSteerAssist && allowMovement) {
             const assistSteer = rules.rallyStage ? null : computePitSteerAssist(phys, track, this.pitRequested, racer.pitStatus);
             if (assistSteer !== null) {
@@ -2084,6 +2124,8 @@ export class RaceEngine {
           }
           phys.pitLimiterActive = phys.inPitLane || (this.pitRequested && phys.inPitCorridor);
 
+        } else if (!allowMovement) {
+          input = { throttle: .28, brake: 0, steer: 0, handbrake: false };
         } else {
           const aiProfile = CHAMPIONSHIP_AI.find((a) => a.id === racer.id);
           let pitCall = this.aiPitCalls.get(racer.id);
@@ -2129,6 +2171,7 @@ export class RaceEngine {
             carStepDt,
             !rules.rallyStage && !this.neutralization,
             { stats, compound: racer.compound, tyreWear: racer.tyreWear, partDamage: racer.partDamage },
+            traffic,
           );
           if (racer.teamId === 'player_team' && !racer.isPlayer && this.launchConfig?.strategy?.numberOneDriverRacerId === 'player') {
             const leader = rules.racers.find((driver) => driver.isPlayer);
@@ -2309,6 +2352,7 @@ export class RaceEngine {
 
     if (rules.countdownLights > 0 && rules.countdownLights !== this.lastCountdownLight) {
       this.lastCountdownLight = rules.countdownLights;
+      this.pushHudSnapshot();
       soundEngine.playStartLight(false);
     }
     if (events.lightsOutJustHappened) {
@@ -2366,18 +2410,20 @@ export class RaceEngine {
 
     // Evaluate Mode Assist, Upcoming Surface Cue & Audio Coach Instructions for Player
     if (playerPhys && allowMovement) {
-      if (player && !player.finished && (rules.rallyStage || getCarById(player.carId).cockpit.defaultWheelType === 'rally')) {
+      const hasCoDriver = !!player && (rules.rallyStage || getCarById(player.carId).cockpit.defaultWheelType === 'rally');
+      if (hasCoDriver && player && !player.finished && (!rules.rallyStage || player.stageReleased) && playerPhys.speed > 5) {
         const lookahead = Math.min(120, Math.max(52, Math.abs(playerPhys.speed) * 4));
-        const entrance = getInterpolatedTrackPoint(track, player.splineS + lookahead / track.totalLength);
-        const exit = getInterpolatedTrackPoint(track, player.splineS + (lookahead + 40) / track.totalLength);
-        const turn = Math.atan2(exit.tx * entrance.tz - exit.tz * entrance.tx, entrance.tx * exit.tx + entrance.tz * exit.tz);
-        const corner = Math.abs(turn) > .19 ? (Math.abs(turn) > .52 ? 'Tight ' : 'Easy ') + (turn > 0 ? 'right' : 'left') : null;
-        const surface = entrance.surface !== playerPhys.surface ? entrance.surface : null;
-        const call = corner ?? (surface ? surface[0].toUpperCase() + surface.slice(1) + ' ahead' : null);
-        if (call && call !== this.lastCoDriverZone) {
+        const remaining = rules.rallyStage ? ((rallyFinishFraction(track.spec) - player.splineS + 1) % 1) * track.totalLength : Infinity;
+        if (remaining > lookahead + 12) {
+          const entrance = getInterpolatedTrackPoint(track, player.splineS + lookahead / track.totalLength);
+          const exit = getInterpolatedTrackPoint(track, player.splineS + Math.min(lookahead + 40, remaining) / track.totalLength);
+          const turn = Math.atan2(exit.tx * entrance.tz - exit.tz * entrance.tx, entrance.tx * exit.tx + entrance.tz * exit.tz);
+          const corner = Math.abs(turn) > .19 ? (Math.abs(turn) > .52 ? 'Tight ' : 'Easy ') + (turn > 0 ? 'right' : 'left') : null;
+          const surface = entrance.surface !== playerPhys.surface ? entrance.surface : null;
+          const call = corner ?? (surface ? surface[0].toUpperCase() + surface.slice(1) + ' ahead' : null);
+          if (call && call !== this.lastCoDriverZone) this.queueRadio('Co-driver', call + '.');
           this.lastCoDriverZone = call;
-          this.queueRadio('Co-driver', call + '.');
-        } else if (!call) this.lastCoDriverZone = null;
+        }
       }
       const effModeAssist = this.launchConfig.modeAssist ?? this.settings.assists.modeAssist;
       const prevAutoTarget = playerPhys.targetDrivingMode;
@@ -2393,7 +2439,7 @@ export class RaceEngine {
           ttl: 1.4,
         };
       }
-      if (assistRes.upcomingCue && assistRes.upcomingCue !== prevUpcoming) {
+      if (!hasCoDriver && assistRes.upcomingCue && assistRes.upcomingCue !== prevUpcoming) {
         const cue = assistRes.upcomingCue;
         if (cue.includes('GRAVEL')) {
           soundEngine.playCoachCallout('Gravel ahead, prepare Rally mode.');
@@ -3081,10 +3127,12 @@ export class RaceEngine {
   }
 
   private pushHudSnapshot(): void {
-    if (!this.onHudUpdate || !this.rules || !this.compiledTrack || !this.launchConfig) return;
+    if (!this.onHudUpdate || !this.rules || !this.compiledTrack || !this.launchConfig || !this.raceMap) return;
+    const racers = this.rules.racers;
     const sorted = getSortedStandings(this.rules.racers);
     const player = this.rules.racers.find((r) => r.isPlayer) ?? this.rules.racers[0];
     const phys = this.physicsCars.find((c) => c.isPlayer) ?? this.physicsCars[0];
+    this.lastHudGear = phys.gear;
     const pos = sorted.findIndex((r) => r.id === player.id) + 1;
 
     const lesson = this.launchConfig.tutorialLesson ?? 'drifting';
@@ -3237,13 +3285,17 @@ export class RaceEngine {
       activeNotice: this.rules.activeNotice
         ? { text: this.rules.activeNotice.text, tone: this.rules.activeNotice.tone }
         : null,
-      minimapCars: this.physicsCars.map((c, idx) => ({
+      raceMap: this.raceMap,
+      minimapCars: this.physicsCars.map((c, index) => ({
         id: c.id,
+        name: racers[index].name,
+        position: sorted.indexOf(racers[index]) + 1,
         x: c.x,
         z: c.z,
         isPlayer: c.isPlayer,
-        color: c.isPlayer ? '#F59E0B' : this.rules?.racers[idx]?.drivingMode === 'rally' ? '#FB923C' : '#38BDF8',
-        drivingMode: this.rules?.racers[idx]?.drivingMode ?? 'formula',
+        teammate: !c.isPlayer && !!player.teamId && player.teamId === racers[index].teamId,
+        pit: c.inPitLane,
+        retired: !!racers[index].retirement,
       })),
       drivingMode: phys.targetDrivingMode,
       modeBlend: phys.modeBlend,

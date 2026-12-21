@@ -223,6 +223,8 @@ export function createInitialRaceRules(
 
     const physics = createInitialCarPhysics(entry.id, entry.isPlayer, x, pt.y, z, pt.yaw, gridIndex);
     physics.tyreTemperatureC = freshTyreTemperature(defaultCompound);
+    physics.aiLineOffset = physics.aiGridLane = latOffset;
+    physics.aiGridDistance = gridList.length > 1 && !rallyStage ? 78 : 0;
     physicsCars.push(physics);
   });
 

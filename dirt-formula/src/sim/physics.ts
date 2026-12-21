@@ -1,5 +1,6 @@
 import { freshTyreTemperature, stepTyreStint, tyreTemperatureGrip } from './tyres';
 import { COMPOUND_SPECS, getCarById } from '../data/cars';
+import { captureAiTraffic, planAiTraffic } from './aiTraffic';
 import {
   AssistSettings,
   CarBaseStats,
@@ -110,6 +111,8 @@ export interface CarPhysicsState {
   speed: number; // m/s signed forward
   gear: number;
   rpmRatio: number;
+  engineLoad: number;
+  reverseHold: number;
   surface: SurfaceType;
   slipAngle: number;
   isDrifting: boolean;
@@ -126,6 +129,9 @@ export interface CarPhysicsState {
   lastPitProj?: PitProjection;
   aiTargetOffset: number;
   aiLineOffset: number;
+  aiGridDistance: number;
+  aiGridLane: number;
+  aiPass?: { rival: string; lane: number };
   brakeDemand: number;
   aiSeed: number;
   // Track steering pull bias sign (+1 or -1) when steering damaged
@@ -153,6 +159,7 @@ export interface ControlInput {
   brake: number; // 0..1
   steer: number; // -1 (right) .. +1 (left) in Three.js yaw
   handbrake: boolean;
+  reverseOnBrake?: boolean;
 }
 
 export function createInitialCarPhysics(
@@ -185,6 +192,8 @@ export function createInitialCarPhysics(
     speed: 0,
     gear: 1,
     rpmRatio: 0.2,
+    engineLoad: 0,
+    reverseHold: 0,
     surface: 'asphalt',
     slipAngle: 0,
     isDrifting: false,
@@ -197,6 +206,8 @@ export function createInitialCarPhysics(
     stuckTimer: 0,
     pitLimiterActive: false,
     aiLineOffset: 0,
+    aiGridDistance: 0,
+    aiGridLane: 0,
     brakeDemand: 0,
     aiTargetOffset: ((seed % 3) - 1) * 2.6,
     aiSeed: seed,
@@ -681,7 +692,7 @@ export function aerodynamicWake(car: CarPhysicsState, others: readonly CarPhysic
 }
 
 function carSpeedLimit(stats: CarBaseStats, asphalt: boolean, rallyBlend: number, car: CarPhysicsState): number {
-  const surfaceTrim = asphalt ? 1.08 - rallyBlend * .025 : 1.04;
+  const surfaceTrim = asphalt ? 1.11 - rallyBlend * .025 : 1.04;
   const pace = car.paceMode === 'overtake' && car.ersEnergy > .01 ? 1.04 : car.paceMode === 'eco' ? .985 : 1;
   const gearing = asphalt ? stats.topSpeed : stats.looseTopSpeed ?? stats.topSpeed;
   return gearing * surfaceTrim * pace * (car.drivetrain === '4wd' ? 1 : 1.015);
@@ -749,6 +760,7 @@ export function stepCarPhysics(
     car.speed = 0;
     car.angularVel = 0;
     car.rpmRatio = 0.22 + input.throttle * 0.55;
+    car.engineLoad = input.throttle;
     car.gear = car.transmission === 'manual' ? car.manualGear : 1;
     if (car.transmission === 'automatic') car.manualGear = 1;
     car.y = pitProj.inPitCorridor ? pitProj.y : proj.y;
@@ -820,13 +832,18 @@ export function stepCarPhysics(
   car.gearShiftTimer = Math.max(0, car.gearShiftTimer - dt);
   car.shiftBlipRpm = Math.max(0, car.shiftBlipRpm - dt * 1.45);
   const gearThresholds = getCarById(carId).gearThresholds;
+  const askingForReverse = car.transmission === 'automatic' && input.reverseOnBrake &&
+    input.brake > .65 && input.throttle < .05 && forwardSpeed < .3 && !car.inPitLane;
+  car.reverseHold = askingForReverse ? car.reverseHold + dt : 0;
+  const autoReverse = car.reverseHold >= .45;
   if (car.transmission === 'automatic' && car.gearShiftTimer === 0) {
     const gear = Math.max(1, car.gear);
     const upshift = gear < 6 && input.throttle > .28 && input.brake < .1 &&
       !input.handbrake && forwardSpeed >= gearThresholds[gear] &&
       Math.abs(lateralSpeed) < Math.max(3, forwardSpeed * .22);
     const downshift = gear > 1 && forwardSpeed < gearThresholds[gear - 1] * (input.brake > .25 ? .87 : .74);
-    const next = forwardSpeed < -.8 ? 0 : upshift ? gear + 1 : downshift ? gear - 1 : gear;
+    const reversing = forwardSpeed < -.8 || (autoReverse && forwardSpeed < .1);
+    const next = reversing ? 0 : upshift ? gear + 1 : downshift ? gear - 1 : gear;
     if (car.gear !== next) {
       car.lastShiftDir = next > car.gear ? 1 : -1;
       car.gearShiftTimer = next > car.gear ? .22 : .16;
@@ -835,6 +852,13 @@ export function stepCarPhysics(
     }
     car.manualGear = car.gear;
   }
+  const modeTopSpeed = carSpeedLimit(stats, isAsphalt, rallyWeight, car);
+  const gear = Math.max(1, car.manualGear);
+  const powerLimit = Math.min(1, Math.max(0, (modeTopSpeed - forwardSpeed) / 5 + .7));
+  const cutWindow = car.transmission === 'automatic' ? .145 : 0;
+  const shiftCut = car.gearShiftTimer > cutWindow && car.lastShiftDir > 0 ? 0.52 : 1.0;
+  const limiter = gear < 6 && forwardSpeed > gearThresholds[gear] * 1.04 ? .14 : 1;
+  car.engineLoad = autoReverse ? input.brake * .45 : 0;
   let accel = 0;
   if (input.throttle > 0.01) {
     const mappedThrottle =
@@ -848,30 +872,27 @@ export function stepCarPhysics(
     }
     const powerSpeed = isAsphalt ? stats.topSpeed : stats.looseTopSpeed ?? stats.topSpeed;
     const speedRatio = Math.max(0, forwardSpeed / (powerSpeed * damagePowerMult));
-    const torqueCurve = Math.max(0.25, 1.15 - speedRatio * 0.85);
+    const torqueCurve = Math.max(0.29, 1.15 - speedRatio * 0.85);
     const asphaltPowerTradeoff = isAsphalt ? 1 - rallyWeight * 0.035 : 1 + rallyWeight * 0.05;
-    const cutWindow = car.transmission === 'automatic' ? .145 : 0;
-    const shiftCut = car.gearShiftTimer > cutWindow && car.lastShiftDir > 0 ? 0.52 : 1.0;
 
     if (car.transmission === 'manual' && car.manualGear < 0) {
       // Neutral: free-rev engine without driving wheels
-      accel += 0;
+      car.engineLoad = mappedThrottle;
     } else if (car.transmission === 'manual' && car.manualGear === 0) {
       // Reverse gear engages rear drive smoothly
+      car.engineLoad = effThrottle * (1 - input.brake);
       accel -= effThrottle * 16.5 * Math.min(1.12, 0.72 + grip * 0.35);
     } else {
-      const gear = Math.max(1, car.manualGear);
       const underRevving = gear > 1 && forwardSpeed < gearThresholds[gear - 1] * .86;
       const gearMatch = underRevving ? Math.max(.38, forwardSpeed / gearThresholds[gear - 1]) : 1;
-      const limiter = gear < 6 && forwardSpeed > gearThresholds[gear] * 1.04 ? .14 : 1;
+      const driveLoad = effThrottle * gearMatch * limiter * powerLimit * shiftCut;
+      car.engineLoad = driveLoad * (1 - input.brake);
       accel +=
-        effThrottle *
+        driveLoad *
         stats.acceleration *
         torqueCurve *
         asphaltPowerTradeoff *
         paceAccelMult *
-        gearMatch * limiter *
-        shiftCut *
         Math.min(1.18, 0.72 + grip * 0.35);
     }
   } else if (input.brake < 0.05 && forwardSpeed > 2.2) {
@@ -880,23 +901,12 @@ export function stepCarPhysics(
     accel -= (0.42 + activeGearNum * 0.1) * Math.max(0.3, car.rpmRatio);
   }
 
-  if (input.brake > 0.01) {
-    if (forwardSpeed > 1.0) {
-      const brakeResponse = isAsphalt ? 1 + formulaWeight * 0.04 : 1 + rallyWeight * 0.06;
-      accel -= input.brake * stats.brakingPower * brakeResponse * Math.min(1.15, 0.68 + grip * 0.42);
-    } else if (car.transmission !== 'manual' || car.manualGear === 0) {
-      accel -= input.brake * 14;
-    } else {
-      // Hold stationary on brake when in forward/neutral manual gear
-      accel -= forwardSpeed * 8;
-    }
-  }
-
   if (car.pitLimiterActive && (car.inPitLane || (car.inPitCorridor && pitProj.p > 0.14 && pitProj.p < 0.86))) {
     const limitMs = pitSpeedLimitKmh / 3.6;
-    if (forwardSpeed > limitMs) {
+    if (forwardSpeed >= limitMs) {
       // A limiter cuts power; it cannot brake a car instantly at the timing line.
       accel = Math.min(accel, 0);
+      car.engineLoad *= .32;
     }
   }
 
@@ -910,14 +920,21 @@ export function stepCarPhysics(
   // Surface drag is a rolling-resistance coefficient; keep it distinct from the strong runoff penalty.
   const rolling = (surfProf.rollingDrag * 0.06 + offTrackDrag) * forwardSpeed;
   accel -= aeroDrag + rolling;
+  if (!isAsphalt) accel -= Math.max(0, forwardSpeed - modeTopSpeed) * .14;
 
   if (input.handbrake) {
     accel -= Math.sign(forwardSpeed) * Math.min(Math.abs(forwardSpeed) * 4, 14);
   }
 
   forwardSpeed += accel * dt;
-  const modeTopSpeedCap = carSpeedLimit(stats, isAsphalt, rallyWeight, car);
-  forwardSpeed = Math.max(-18, Math.min(modeTopSpeedCap, forwardSpeed));
+  if (autoReverse) forwardSpeed -= input.brake * 9 * dt;
+  else if (input.brake > .01) {
+    const response = isAsphalt ? 1 + formulaWeight * .04 : 1 + rallyWeight * .06;
+    const braking = input.brake * stats.brakingPower * response * Math.min(1.15, .68 + grip * .42);
+    forwardSpeed = Math.sign(forwardSpeed) * Math.max(0, Math.abs(forwardSpeed) - braking * dt);
+  }
+  // Changing terrain changes available power and rolling drag, not road speed in one tick.
+  forwardSpeed = Math.max(-18, Math.min(stats.topSpeed * 1.25, forwardSpeed));
 
   const steerDir = forwardSpeed >= -0.5 ? 1 : -1;
   const speedSteerAuthority = totalSpeed < 0.25 ? 0 : Math.min(1, 0.24 + (totalSpeed / 6.2) * 0.76);
@@ -1053,26 +1070,31 @@ export function stepCarPhysics(
 
   // Road speed drives engine RPM in the engaged gear, not the other way around.
   const speedAbs = Math.abs(finalForward);
-  const gear = car.transmission === 'manual' ? car.manualGear : car.gear;
+  const engagedGear = car.transmission === 'manual' ? car.manualGear : car.gear;
 
   let rawRpm = 0.22;
-  if (gear < 0) {
+  if (engagedGear < 0) {
     // Neutral free-rev
     rawRpm = 0.22 + input.throttle * 0.74;
-  } else if (gear === 0) {
+  } else if (engagedGear === 0) {
     // Reverse ratio
     rawRpm = 0.26 + (speedAbs / 18) * 0.68;
   } else {
-    const redlineSpeed = gear === 6 ? Math.max(gearThresholds[5] + 5, stats.topSpeed * 1.18) : gearThresholds[gear];
+    const redlineSpeed = engagedGear === 6 ? Math.max(gearThresholds[5] + 5, stats.topSpeed * 1.18) : gearThresholds[engagedGear];
     rawRpm = Math.max(.22, speedAbs / redlineSpeed * .96);
+    if (engagedGear === 1) {
+      // The clutch slips briefly at launch, so the engine doesn't fall to idle at lights-out.
+      const clutchSlip = Math.max(0, 1 - speedAbs / (redlineSpeed * .85));
+      rawRpm = Math.max(rawRpm, .22 + input.throttle * .55 * clutchSlip);
+    }
     const wheelspinFlare =
       (!isAsphalt && input.throttle > 0.55 ? 0.07 : 0) +
       (usefulDrift ? 0.08 : 0) +
       car.shiftBlipRpm;
     rawRpm += wheelspinFlare;
   }
-  car.gear = gear;
-  if (rawRpm >= 0.96 && gear !== 6) {
+  car.gear = engagedGear;
+  if (rawRpm >= 0.96 && engagedGear > 0 && engagedGear < 6 && speedAbs >= gearThresholds[engagedGear]) {
     // Rev-limiter bounce near redline
     car.rpmRatio = Math.min(0.99, 0.945 + Math.sin(timeElapsed * 44) * 0.032);
   } else {
@@ -1111,17 +1133,17 @@ export function resolveCarCollisions(
   track?: CompiledTrack
 ): CollisionEvent[] {
   const events: CollisionEvent[] = [];
-  const sphereOffsets = [-1.35, 0, 1.35]; // 3-sphere hull matching ~4.5m car length
-  const radius = 0.94; // matches ~1.88m wheel/pod width
-  const minDist = radius * 2;
-  const pairHit = new Set<string>();
+  const minDist = CAR_HULL_RADIUS * 2;
+  const maxReachSq = (2 * CAR_HULL_SPHERES[2] + minDist) ** 2;
+  const pairHit = new Set<number>();
 
   for (let iter = 0; iter < 3; iter++) {
+    const displaced = new Set<number>();
     for (let i = 0; i < cars.length; i++) {
       for (let j = i + 1; j < cars.length; j++) {
         const a = cars[i];
         const b = cars[j];
-        if (Math.abs(a.y - b.y) > 1.2) continue;
+        if (Math.abs(a.y - b.y) > 1.2 || (b.x - a.x) ** 2 + (b.z - a.z) ** 2 >= maxReachSq) continue;
         const massA = getCarById(carIds[i] ?? 'vanguard').massKg;
         const massB = getCarById(carIds[j] ?? 'vanguard').massKg;
         const invMassA = 1 / massA;
@@ -1141,10 +1163,10 @@ export function resolveCarCollisions(
         let bestBx = b.x;
         let bestBz = b.z;
 
-        for (const sa of sphereOffsets) {
+        for (const sa of CAR_HULL_SPHERES) {
           const ax = a.x + afx * sa;
           const az = a.z + afz * sa;
-          for (const sb of sphereOffsets) {
+          for (const sb of CAR_HULL_SPHERES) {
             const bx = b.x + bfx * sb;
             const bz = b.z + bfz * sb;
             const dx = bx - ax;
@@ -1178,23 +1200,21 @@ export function resolveCarCollisions(
           a.z -= bestNz * pushA;
           b.x += bestNx * pushB;
           b.z += bestNz * pushB;
+          displaced.add(i);
+          displaced.add(j);
 
           const rvx = b.vx - a.vx;
           const rvz = b.vz - a.vz;
-          const velAlongNormal = rvx * bestNx + rvz * bestNz;
+          const contactX = (bestAx + bestBx) * 0.5;
+          const contactZ = (bestAz + bestBz) * 0.5;
+          const leverA = (contactZ - a.z) * bestNx - (contactX - a.x) * bestNz;
+          const leverB = (contactZ - b.z) * bestNx - (contactX - b.x) * bestNz;
+          const velAlongNormal = rvx * bestNx + rvz * bestNz + b.angularVel * leverB - a.angularVel * leverA;
 
           if (velAlongNormal < 0) {
             const relImpactSpeed = -velAlongNormal;
             // Low restitution for light side scrapes so crowded packs never vibrate or launch
             const restitution = relImpactSpeed < 2.6 ? 0.035 : 0.16;
-            const contactX = (bestAx + bestBx) * 0.5;
-            const contactZ = (bestAz + bestBz) * 0.5;
-            const armAx = contactX - a.x;
-            const armAz = contactZ - a.z;
-            const armBx = contactX - b.x;
-            const armBz = contactZ - b.z;
-            const leverA = armAz * bestNx - armAx * bestNz;
-            const leverB = armBz * bestNx - armBx * bestNz;
             const invInertiaA = invMassA / 2.2;
             const invInertiaB = invMassB / 2.2;
             const effectiveMass = totalInv + leverA * leverA * invInertiaA + leverB * leverB * invInertiaB;
@@ -1224,7 +1244,7 @@ export function resolveCarCollisions(
             b.vx += frictionJ * tx * invMassB;
             b.vz += frictionJ * tz * invMassB;
 
-            const pairKey = `${i}_${j}`;
+            const pairKey = i * cars.length + j;
             if (!pairHit.has(pairKey) && relImpactSpeed > 1.8) {
               pairHit.add(pairKey);
               const severity = Math.min(1, relImpactSpeed / 22);
@@ -1260,8 +1280,9 @@ export function resolveCarCollisions(
       }
     }
 
+    if (!displaced.size) break;
     if (track) {
-      for (let k = 0; k < cars.length; k++) {
+      for (const k of displaced) {
         resolveWallAndObstacleConstraints(
           cars[k],
           track,
@@ -1297,6 +1318,7 @@ export function computeAiInput(
   dt = 1 / 60,
   allowPassing = true,
   setup?: AiCarSetup,
+  traffic?: ReturnType<typeof captureAiTraffic>,
 ): ControlInput {
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
   const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z, car.pitBayP);
@@ -1348,7 +1370,18 @@ export function computeAiInput(
     const steer = Math.max(-1, Math.min(1, yawErr * 2.2));
 
     const speed = Math.hypot(car.vx, car.vz);
-    const limitMs = (track.spec.pitSpeedLimitKmh - 6) / 3.6;
+    let limitMs = (track.spec.pitSpeedLimitKmh - 6) / 3.6;
+    if (car.inPitCorridor) {
+      for (const other of allCars) {
+        if (other.id === car.id || !other.lastPitProj?.inPitCorridor || other.pitLaneP <= pitProj.p ||
+            Math.abs(other.lastPitProj.lateralOffset - side) >= 2.35) continue;
+        const distance = Math.hypot(other.x - car.x, other.z - car.z);
+        if (distance > 27) continue;
+        const gap = distance - 5.7 - speed * .17;
+        const leaderSpeed = Math.max(0, other.vx * other.lastPitProj.tx + other.vz * other.lastPitProj.tz);
+        limitMs = Math.min(limitMs, Math.max(0, leaderSpeed + gap * .83));
+      }
+    }
 
     // Exiting pit lane back onto main track
     if (myPitStatus === 'released') {
@@ -1357,9 +1390,9 @@ export function computeAiInput(
         if (other === car || other.inPitLane) return false;
         const dx = merge.x - other.x;
         const dz = merge.z - other.z;
-        return Math.hypot(dx, dz) < 13 && dx * other.vx + dz * other.vz > 2;
+        return Math.hypot(dx, dz) < 16 + Math.hypot(other.vx, other.vz) * .7 && dx * other.vx + dz * other.vz > 2;
       });
-      const exitSpeed = mergeBlocked ? 4 : limitMs;
+      const exitSpeed = mergeBlocked ? Math.min(4, limitMs) : limitMs;
       return {
         throttle: speed < exitSpeed ? 0.78 : 0,
         brake: speed > exitSpeed + 1.2 ? 0.45 : 0,
@@ -1387,7 +1420,7 @@ export function computeAiInput(
     // Decelerate to a full stop inside the service box without reversing
     const distToBox = Math.hypot(pitProj.boxX - car.x, pitProj.boxZ - car.z);
     if (pitProj.p <= pitProj.boxP + 0.05 && distToBox < 18) {
-      const targetStopSpeed = Math.max(0, (distToBox - 2.2) * 1.1);
+      const targetStopSpeed = Math.min(limitMs, Math.max(0, (distToBox - 2.2) * 1.1));
       if (pitProj.inPitBox || (car.pitBayP === undefined && distToBox < 3.4)) {
         return { throttle: 0, brake: speed > 0.6 ? 1 : 0, steer, handbrake: true };
       }
@@ -1441,45 +1474,16 @@ export function computeAiInput(
 
   const lookMeters = Math.min(34, 7 + speed * 0.43);
   const look = getInterpolatedTrackPoint(track, proj.s + lookMeters / track.totalLength);
-  const laneLimit = Math.min(proj.halfWidth, look.width * 0.5) - 1.55;
-  let offset = car.aiTargetOffset * 0.48;
-  const traffic = allCars.flatMap((other) => {
-    if (other === car || other.inPitLane || Math.abs(other.y - car.y) > 1.2) return [];
-    const dx = other.x - car.x;
-    const dz = other.z - car.z;
-    if (dx * dx + dz * dz > 75 * 75) return [];
-    return [{
-      ahead: dx * proj.tx + dz * proj.tz,
-      lateral: proj.lateralOffset + dx * proj.rx + dz * proj.rz,
-      speed: Math.max(0, other.vx * proj.tx + other.vz * proj.tz),
-    }];
+  const lookCurvature = track.samples[(proj.sampleIndex + Math.round(lookMeters / sampleSpacing)) % track.samples.length].curvature;
+  const laneLimit = Math.min(proj.halfWidth, look.width * .5) - 2;
+  const plan = planAiTraffic({
+    car, proj, traffic: traffic ?? captureAiTraffic(track, allCars), trackLength: track.totalLength, speed,
+    laneLimit, gap: skill.gap, braking: brakingAccel, dt,
+    holdPosition: !allowPassing,
+    mayPass: allowPassing && Math.abs(lookCurvature) < .008 && Math.abs(proj.curvature) < .01,
   });
-  const obstacle = traffic.reduce<typeof traffic[number] | null>((nearest, rival) => {
-    if (rival.ahead <= 0 || rival.ahead > 12 + speed * 0.85 ||
-        Math.abs(rival.lateral - proj.lateralOffset) > 2.8) return nearest;
-    return !nearest || rival.ahead < nearest.ahead ? rival : nearest;
-  }, null);
-
-  if (obstacle && speed + 3 > obstacle.speed) {
-    if (allowPassing) {
-      const options = [obstacle.lateral - 3.55, obstacle.lateral + 3.55]
-        .filter(lane => Math.abs(lane) <= laneLimit && traffic.every(rival =>
-          Math.abs(rival.lateral - lane) >= 2.4 || rival.ahead < -9 || rival.ahead > obstacle.ahead + 8));
-      options.sort((a, b) => Math.abs(a - car.aiLineOffset) - Math.abs(b - car.aiLineOffset));
-      if (options.length) offset = options[0];
-    } else {
-      offset = proj.lateralOffset;
-    }
-    if (!allowPassing || Math.abs(obstacle.lateral - proj.lateralOffset) <= 2.2) {
-      const clearDistance = Math.max(0, obstacle.ahead - skill.gap - speed * 0.22);
-      targetSpeed = Math.min(targetSpeed, Math.sqrt(obstacle.speed ** 2 + 2 * brakingAccel * clearDistance));
-    }
-  } else if (traffic.some(rival => Math.abs(rival.ahead) < 9 && Math.abs(rival.lateral - proj.lateralOffset) < 4)) {
-    offset = proj.lateralOffset;
-  }
-
-  offset = Math.max(-laneLimit, Math.min(laneLimit, offset));
-  car.aiLineOffset += (offset - car.aiLineOffset) * (1 - Math.exp(-2.6 * dt));
+  targetSpeed = Math.min(targetSpeed, plan.speed);
+  car.aiLineOffset += (plan.lane - car.aiLineOffset) * (1 - Math.exp(-2.6 * dt));
   const targetYaw = Math.atan2(look.x + look.rx * car.aiLineOffset - car.x, look.z + look.rz * car.aiLineOffset - car.z);
   const yawError = targetYaw - car.yaw;
   const steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(yawError), Math.cos(yawError)) * 2.05));
@@ -1487,8 +1491,8 @@ export function computeAiInput(
   const facingForward = Math.sin(car.yaw) * proj.tx + Math.cos(car.yaw) * proj.tz;
   const throttle = targetSpeed >= speedLimit - .25 ? 1 : Math.min(1, .2 + Math.max(0, error) * .23);
   return {
-    throttle: error >= -.6 ? Math.min(facingForward < .35 ? .35 : skill.throttle, throttle) : 0,
-    brake: Math.min(0.98, Math.max(0, (-error - 0.6) * 0.11)),
+    throttle: targetSpeed > .35 && error >= -.4 ? Math.min(facingForward < .35 ? .35 : skill.throttle, throttle) : 0,
+    brake: Math.min(.98, Math.max(0, (-error - .35) * .145)),
     steer,
     handbrake: false,
   };
