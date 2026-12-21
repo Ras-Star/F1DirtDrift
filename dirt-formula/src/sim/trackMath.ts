@@ -7,14 +7,15 @@ export const PIT_FAST_LANE_LATERAL = -1.7;
 export const PIT_WALL_TRACK_SIDE_LAT = -4.6;
 export const PIT_WALL_PIT_SIDE_LAT = -4.1;
 export const PIT_WALL_MID_LAT = -4.35;
+export const PIT_LIMIT_START = .16;
+export const PIT_LIMIT_END = .85;
 export const TEAM_PIT_BAYS = [.30, .38, .46, .54, .62, .70] as const;
-export const PIT_GARAGE_WALL_LAT = 4.1;
 export const CAR_HULL_SPHERES = [-1.42, 0, 1.42] as const;
 export const CAR_HULL_RADIUS = 0.92;
 
 export function isPitOpeningOnRightSide(track: CompiledTrack, s: number): boolean {
-  // Exact pit opening spans from pit entry taper (pitEntryS - 0.025) through start/finish to pit exit merge (pitExitS + 0.025)
-  return s >= track.spec.pitEntryS - 0.025 || s <= track.spec.pitExitS + 0.025;
+  const entry = Math.min(track.spec.pitEntryS, track.pitEntryS), exit = Math.max(track.spec.pitExitS, track.pitExitS);
+  return track.pitEnabled && (s >= entry - .025 || s <= exit + .025);
 }
 
 export function hasOuterBarrier(track: CompiledTrack, s: number, side: number): boolean {
@@ -68,6 +69,10 @@ export interface CompiledTrack {
   spec: TrackSpec;
   samples: TrackSample[];
   totalLength: number;
+  pitEnabled: boolean;
+  pitDivider: boolean[];
+  pitEntryS: number;
+  pitExitS: number;
   pitSamples: PitSample[];
   pitLength: number;
   pitBoxPos: { x: number; y: number; z: number; yaw: number };
@@ -137,7 +142,7 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-export function compileTrack(spec: TrackSpec, sampleCount = 420): CompiledTrack {
+export function compileTrack(spec: TrackSpec, sampleCount = 420, pitEnabled = true): CompiledTrack {
   const nodes = spec.nodes;
   const n = nodes.length;
   const rawPoints: Array<{
@@ -346,18 +351,16 @@ export function compileTrack(spec: TrackSpec, sampleCount = 420): CompiledTrack 
       z: s0.z - s0.rz * (s0.width * 0.56),
       radius: 0.75,
     },
-    {
-      id: 'gantry_right',
-      x: s0.x + s0.rx * (s0.width * 0.5 + 11.2),
-      z: s0.z + s0.rz * (s0.width * 0.5 + 11.2),
-      radius: 0.75,
-    },
   ];
 
-  return {
+  const compiled: CompiledTrack = {
     spec,
     samples,
     totalLength,
+    pitEnabled,
+    pitDivider: [],
+    pitEntryS: spec.pitEntryS,
+    pitExitS: spec.pitExitS,
     pitSamples,
     pitLength,
     pitBoxPos,
@@ -366,6 +369,31 @@ export function compileTrack(spec: TrackSpec, sampleCount = 420): CompiledTrack 
     bounds: { minX, maxX, minZ, maxZ },
     rutWear: new Float32Array(sampleCount * 5),
   };
+  if (pitEnabled) {
+    const entry = pitSamples[0], exit = pitSamples[pitSamples.length - 1];
+    compiled.pitEntryS = projectOntoTrack(compiled, entry.x, entry.z).s;
+    compiled.pitExitS = projectOntoTrack(compiled, exit.x, exit.z).s;
+  }
+  // Keep the gantry on the same datum as its collision hull and outside both paved routes.
+  let right = s0.width * .5 + (pitEnabled ? 11.2 : 2.5);
+  while (pitEnabled && projectOntoPit(compiled, s0.x + s0.rx * right, s0.z + s0.rz * right).distance < 7) right += 1;
+  staticObstacles.push({ id: 'gantry_right', x: s0.x + s0.rx * right, z: s0.z + s0.rz * right, radius: .75 });
+
+  // A divider is only safe after the pit road has separated from the racing surface.
+  const clearsRoad = (p: number) => {
+    const point = getPitPointAtP(compiled, p);
+    const road = projectOntoTrack(compiled, point.x + point.rx * PIT_WALL_TRACK_SIDE_LAT, point.z + point.rz * PIT_WALL_TRACK_SIDE_LAT);
+    return road.lateralOffset >= road.halfWidth + .12;
+  };
+  compiled.pitDivider = pitSamples.slice(0, -1).map((point, i) => {
+    const next = pitSamples[i + 1];
+    return pitEnabled && point.p >= .18 && next.p <= .82 && clearsRoad(point.p) && clearsRoad((point.p + next.p) / 2) && clearsRoad(next.p);
+  });
+  return compiled;
+}
+
+export function hasPitDivider(track: CompiledTrack, p: number) {
+  return track.pitDivider[Math.floor(p * (track.pitSamples.length - 1))] === true;
 }
 
 export function getSampleAtS(track: CompiledTrack, s: number): TrackSample {
@@ -565,17 +593,13 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number, assig
   }
   const pt = pts[bestIdx];
   const along = (x - pt.x) * pt.tx + (z - pt.z) * pt.tz;
-  const slopeSample = getPitPointAtP(track, pt.p + along / track.pitLength);
+  const p = Math.max(0, Math.min(1, pt.p + along / track.pitLength));
+  const slopeSample = getPitPointAtP(track, p);
   const distance = Math.sqrt(bestDistSq);
   const lateralOffset = (x - pt.x) * pt.rx + (z - pt.z) * pt.rz;
-  // In the walled pit straight (p in [0.18..0.82]), the concrete pit wall sits centered at lateralOffset = -4.35m.
-  // Any car on the pit-lane/garage side (lateralOffset >= -4.35m) within 9.5m of pit centerline stays classified
-  // inside the pit corridor so brushing the garage wall never flips it across the pit wall!
-  const behindPitWallFromTrack = pt.p >= 0.18 && pt.p <= 0.82 && lateralOffset < PIT_WALL_MID_LAT;
-  const maxCorridorDist = pt.p >= 0.18 && pt.p <= 0.82 ? 9.5 : 6.4;
-  const inPitCorridor = !behindPitWallFromTrack && distance < maxCorridorDist;
+  const inPitCorridor = track.pitEnabled && distance < 6.4 && lateralOffset >= PIT_WALL_MID_LAT;
   // Speed-limit zone covers pit lane proper between entry board (p=0.16) and exit board (p=0.85)
-  const inPitLane = inPitCorridor && distance < 5.2 && pt.p >= 0.16 && pt.p <= 0.85;
+  const inPitLane = inPitCorridor && distance < 5.2 && p >= PIT_LIMIT_START && p <= PIT_LIMIT_END;
   const boxP = assignedBoxP ?? track.pitBoxP;
   const boxPoint = getPitPointAtP(track, boxP);
   const side = assignedBoxP === undefined ? 0 : TEAM_SERVICE_LATERAL;
@@ -588,7 +612,7 @@ export function projectOntoPit(track: CompiledTrack, x: number, z: number, assig
     Math.abs(boxDx * boxPoint.tx + boxDz * boxPoint.tz) < 3.9);
 
   return {
-    p: pt.p,
+    p,
     distance,
     lateralOffset,
     x: pt.x,

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { getLiveryById } from '../data/cars';
 import { groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
-import { addGroundedBarriers, addPitDressing } from './safetyBarriers';
+import { addGroundedBarriers, addPitApproachPaint, addPitDressing } from './safetyBarriers';
+import { addBarrierAdvertising } from './barrierAdvertising';
+import { addTracksideVerge } from './tracksideVerge';
 import { getVenueRules } from '../data/venueRules';
 import { disposeResources } from './disposeResources';
 import { addVenuePaddock, addVenueHorizon } from './venueScenery';
@@ -16,7 +18,11 @@ import {
   CompiledTrack,
   getInterpolatedTrackPoint,
   getPitPointAtP,
+  hasPitDivider,
   isPitOpeningOnRightSide,
+  PIT_WALL_MID_LAT,
+  PIT_LIMIT_START,
+  PIT_LIMIT_END,
   projectOntoPit,
   terrainHeightAt,
   projectOntoTrack,
@@ -50,6 +56,7 @@ export interface TrackSceneObjects {
   pitBoxHighlight: THREE.Mesh;
   racingLineMesh: THREE.Mesh;
   floodlightPools: THREE.PointLight[];
+  centerSky: (position: THREE.Vector3) => void;
   setAtmosphereMood: (wetness: number, raining: boolean, snowing: boolean, dusting: boolean, sunset: number, darkness: number, venueLight: boolean) => void;
   updateScreens: (seconds: number, status: string) => void;
   contactHeightAt: (x: number, z: number, roadIndex: number, pitProgress?: number) => number;
@@ -86,6 +93,9 @@ export function buildTrackScene(
   };
 
   // 0. Procedural Gradient Sky Dome + Sun / Moon Disc + Stars / Clouds
+  const sky = new THREE.Group();
+  sky.name = 'Venue sky';
+  group.add(sky);
   const skyGeo = new THREE.SphereGeometry(590, 28, 16);
   const skyPos = skyGeo.attributes.position;
   const skyColors = new Float32Array(skyPos.count * 3);
@@ -112,7 +122,7 @@ export function buildTrackScene(
     fog: false,
   });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
-  group.add(skyDome);
+  sky.add(skyDome);
   disposables.push(skyGeo, skyMat);
 
   // Sun or Moon celestial disc
@@ -128,7 +138,7 @@ export function buildTrackScene(
   const celestial = new THREE.Mesh(celestialGeo, celestialMat);
   celestial.position.set(220, isDuskOrSavanna ? 135 : 230, -390);
   celestial.lookAt(0, 0, 0);
-  group.add(celestial);
+  sky.add(celestial);
   disposables.push(celestialGeo, celestialMat);
 
   if (isNight) {
@@ -152,7 +162,7 @@ export function buildTrackScene(
       opacity: 0.78,
       fog: false,
     });
-    group.add(new THREE.Points(starGeo, starMat));
+    sky.add(new THREE.Points(starGeo, starMat));
     disposables.push(starGeo, starMat);
   } else {
     const cloudGeo = new THREE.SphereGeometry(18, 10, 8);
@@ -170,26 +180,35 @@ export function buildTrackScene(
       puff.position.set(Math.cos(angle) * dist, 155 + (c % 4) * 24, Math.sin(angle) * dist);
       puff.scale.set(2.4 + (c % 3) * 0.6, 0.52, 1.3);
       puff.lookAt(0, 140, 0);
-      group.add(puff);
+      sky.add(puff);
     }
     disposables.push(cloudGeo, cloudMat);
   }
 
-  // 1. Extended Terrain Skirt (sized comfortably for ~1.7km circuits)
-  const terrainSize = 1560;
-  const segs = 88;
+  // Include the full session layout and room for the skyline, even on a scaled World circuit.
+  const { minX, maxX, minZ, maxZ } = track.bounds;
+  const terrainRadius = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minZ), Math.abs(maxZ)) + 240;
+  const terrainSize = Math.max(1560, Math.ceil(terrainRadius / 40) * 80);
+  const segs = Math.min(reducedSceneDetail ? 112 : 144, Math.round(terrainSize / 17.75));
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position;
+  const groundUV = terrainGeo.attributes.uv;
   const terrainColors = new Float32Array(posAttr.count * 3);
   const groundTint = new THREE.Color(track.spec.groundColor);
+  const exposedSoil = new THREE.Color(style.pad).lerp(groundTint, .30);
   const groundVertex = new THREE.Color();
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
     const z = posAttr.getZ(i);
-    posAttr.setY(i, terrainHeightAt(track, x, z) - 0.16);
-    const variation = 0.91 + Math.sin(x * 0.028 + z * 0.017) * 0.09 + Math.cos(z * 0.065 - x * 0.014) * 0.045;
-    groundVertex.copy(groundTint).multiplyScalar(variation).toArray(terrainColors, i * 3);
+    const road = projectOntoTrack(track, x, z);
+    posAttr.setY(i, terrainHeightAt(track, x, z, road) - .16);
+    groundUV.setXY(i, x / 12, z / 12);
+    const groundCover = Math.sin(x * .037 + z * .024) * Math.cos(z * .049 - x * .018);
+    const edge = Math.max(0, 1 - Math.max(0, road.absLateral - road.halfWidth) / 24);
+    const soil = Math.max(edge * .62, Math.max(0, groundCover) * .52);
+    groundVertex.copy(groundTint).lerp(exposedSoil, soil)
+      .multiplyScalar(.93 + .12 * Math.sin(z * .027 - x * .011) + groundCover * .08).toArray(terrainColors, i * 3);
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(terrainColors, 3));
   terrainGeo.computeVertexNormals();
@@ -202,6 +221,7 @@ export function buildTrackScene(
     bumpScale: 0.08,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.name = 'Venue terrain';
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
   disposables.push(terrainGeo, terrainMat);
@@ -508,7 +528,7 @@ export function buildTrackScene(
   const pitVerts: number[] = [];
   const pitUvs: number[] = [];
   const pitIdx: number[] = [];
-  for (let i = 0; i < pSamples.length - 1; i++) {
+  for (let i = 0; track.pitEnabled && i < pSamples.length - 1; i++) {
     const a = pSamples[i];
     const b = pSamples[i + 1];
     const arx = -a.tz;
@@ -542,7 +562,10 @@ export function buildTrackScene(
   });
   const pitMesh = new THREE.Mesh(pitGeo, pitMat);
   pitMesh.receiveShadow = true;
-  group.add(pitMesh);
+  if (track.pitEnabled) {
+    group.add(pitMesh);
+    addPitApproachPaint(group, track);
+  }
   disposables.push(pitGeo, pitMat);
   const cutFaces = new THREE.BufferGeometry();
   cutFaces.setAttribute('position', new THREE.Float32BufferAttribute(supports, 3));
@@ -551,15 +574,17 @@ export function buildTrackScene(
   group.add(new THREE.Mesh(cutFaces, cutMat));
   disposables.push(cutFaces, cutMat);
 
-  // Pit wall separating pit straight from main track (p in [0.18..0.82])
+  // No wall across the approaches, or in places where the two asphalt ribbons overlap.
+  const pitWalls = new THREE.Group();
+  pitWalls.name = 'Pit divider';
   const pitWallGeo = new THREE.BoxGeometry(0.5, 1, 1);
   const pitWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.3 });
   disposables.push(pitWallGeo, pitWallMat);
-  for (let p = 0.18; p < 0.82; p += 0.0125) {
-    const a = getPitPointAtP(track, p);
-    const b = getPitPointAtP(track, Math.min(p + 0.0125, 0.82));
-    const ax = a.x - a.rx * 4.35, az = a.z - a.rz * 4.35;
-    const bx = b.x - b.rx * 4.35, bz = b.z - b.rz * 4.35;
+  for (const [index, exists] of track.pitDivider.entries()) {
+    if (!exists) continue;
+    const a = pSamples[index], b = pSamples[index + 1];
+    const ax = a.x + a.rx * PIT_WALL_MID_LAT, az = a.z + a.rz * PIT_WALL_MID_LAT;
+    const bx = b.x + b.rx * PIT_WALL_MID_LAT, bz = b.z + b.rz * PIT_WALL_MID_LAT;
     const x = (ax + bx) / 2, z = (az + bz) / 2;
     const baseline = (a.y + b.y) / 2;
     const foot = Math.min(baseline, groundAt(x, z)) - 0.13;
@@ -569,7 +594,7 @@ export function buildTrackScene(
     wall.rotation.y = Math.atan2(bx - ax, bz - az);
     wall.scale.set(1, top - foot, Math.hypot(bx - ax, bz - az) + 0.12);
     const owner = pitTeams.reduce<{ team: typeof pitTeams[number]; delta: number } | undefined>((nearest, team, index) => {
-      const delta = Math.abs(TEAM_PIT_BAYS[index] - (p + .00625));
+      const delta = Math.abs(TEAM_PIT_BAYS[index] - (a.p + b.p) / 2);
       return !nearest || delta < nearest.delta ? { team, delta } : nearest;
     }, undefined);
     if (owner && owner.delta < .038) {
@@ -577,11 +602,12 @@ export function buildTrackScene(
       cap.position.copy(wall.position).setY(top + .055);
       cap.rotation.copy(wall.rotation);
       cap.scale.set(1.18, .11, wall.scale.z);
-      group.add(cap);
+      pitWalls.add(cap);
       disposables.push(cap.material);
     }
-    group.add(wall);
+    pitWalls.add(wall);
   }
+  group.add(pitWalls);
 
   // Pit Signage Helper
   const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 });
@@ -650,44 +676,46 @@ export function buildTrackScene(
     group.add(stripe);
   }
 
-  // Pit Entry Advance Sign (on main track right side just upstream of pit entry taper)
-  const preEntryPt = getInterpolatedTrackPoint(track, track.spec.pitEntryS - 0.035);
-  placeSignBoard(
-    preEntryPt.x + preEntryPt.rx * (preEntryPt.width * 0.5 + 2.5),
-    preEntryPt.y,
-    preEntryPt.z + preEntryPt.rz * (preEntryPt.width * 0.5 + 2.5),
-    preEntryPt.yaw + Math.PI,
-    3.2,
-    2.0,
-    createPitSignTexture('entry', track.spec.pitSpeedLimitKmh),
-    2.35
-  );
+  if (track.pitEnabled) {
+    // Pit Entry Advance Sign (on main track right side just upstream of pit entry taper)
+    const preEntryPt = getInterpolatedTrackPoint(track, track.pitEntryS - 90 / track.totalLength);
+    placeSignBoard(
+      preEntryPt.x + preEntryPt.rx * (preEntryPt.width * 0.5 + 2.5),
+      preEntryPt.y,
+      preEntryPt.z + preEntryPt.rz * (preEntryPt.width * 0.5 + 2.5),
+      preEntryPt.yaw + Math.PI,
+      3.2,
+      2.0,
+      createPitSignTexture('entry', track.spec.pitSpeedLimitKmh),
+      2.35
+    );
 
-  // Pit Speed Limit Board at p = 0.16 (placed well outside +3.9m pit ribbon & garage apron)
-  const limitPt = getPitPointAtP(track, 0.16);
-  placeSignBoard(
-    limitPt.x + limitPt.rx * 6.0,
-    limitPt.y,
-    limitPt.z + limitPt.rz * 6.0,
-    Math.atan2(limitPt.tx, limitPt.tz) + Math.PI,
-    3.0,
-    1.85,
-    createPitSignTexture('limit', track.spec.pitSpeedLimitKmh),
-    2.35
-  );
+    // Pit Speed Limit Board at p = 0.16 (placed well outside +3.9m pit ribbon & garage apron)
+    const limitPt = getPitPointAtP(track, PIT_LIMIT_START);
+    placeSignBoard(
+      limitPt.x + limitPt.rx * 6.0,
+      limitPt.y,
+      limitPt.z + limitPt.rz * 6.0,
+      Math.atan2(limitPt.tx, limitPt.tz) + Math.PI,
+      3.0,
+      1.85,
+      createPitSignTexture('limit', track.spec.pitSpeedLimitKmh),
+      2.35
+    );
 
-  // Pit Exit Merge Board at p = 0.85 (placed cleanly outside pit lane width)
-  const exitPt = getPitPointAtP(track, 0.85);
-  placeSignBoard(
-    exitPt.x + exitPt.rx * 6.0,
-    exitPt.y,
-    exitPt.z + exitPt.rz * 6.0,
-    Math.atan2(exitPt.tx, exitPt.tz) + Math.PI,
-    3.0,
-    1.85,
-    createPitSignTexture('exit', track.spec.pitSpeedLimitKmh),
-    2.35
-  );
+    // Pit Exit Merge Board at p = 0.85 (placed cleanly outside pit lane width)
+    const exitPt = getPitPointAtP(track, PIT_LIMIT_END);
+    placeSignBoard(
+      exitPt.x + exitPt.rx * 6.0,
+      exitPt.y,
+      exitPt.z + exitPt.rz * 6.0,
+      Math.atan2(exitPt.tx, exitPt.tz) + Math.PI,
+      3.0,
+      1.85,
+      createPitSignTexture('exit', track.spec.pitSpeedLimitKmh),
+      2.35
+    );
+  }
 
   // Pit Box Marker, Overhead Box Sign & Garage Complex
   const pitBoxGroup = new THREE.Group();
@@ -726,7 +754,7 @@ export function buildTrackScene(
   pitBoxGroup.add(boxSignMesh);
   disposables.push(boxSignMat);
 
-  addVenuePaddock(pitBoxGroup, venue);
+  if (track.pitEnabled) addVenuePaddock(pitBoxGroup, venue);
   const pitReleaseLamp = new THREE.Mesh(
     new THREE.BoxGeometry(0.18, 0.25, 0.72),
     new THREE.MeshBasicMaterial({ color: 0x52ec81 })
@@ -739,7 +767,7 @@ export function buildTrackScene(
   const pitCrew: TrackSceneObjects['pitCrew'] = [];
   const teamCrewRoof = new THREE.BoxGeometry(7.8, .18, 3.8);
   const teamCrewPost = new THREE.CylinderGeometry(.08, .1, 3.1, 6);
-  for (let bayIndex = 0; bayIndex < (pitTeams.length || fallbackTeamIds.length); bayIndex++) {
+  for (let bayIndex = 0; track.pitEnabled && bayIndex < (pitTeams.length || fallbackTeamIds.length); bayIndex++) {
     const p = TEAM_PIT_BAYS[bayIndex];
     const fallbackLivery = fallbackTeamIds[bayIndex];
     const team = pitTeams[bayIndex] ?? { teamId: fallbackLivery, name: getLiveryById(fallbackLivery).team, liveryId: fallbackLivery };
@@ -782,11 +810,12 @@ export function buildTrackScene(
     panel.material.side = THREE.DoubleSide;
     panel.scale.x = .72;
     bay.add(panel);
-    const wallBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.6, .84), panel.material);
-    wallBoard.position.set(stop.x - stop.rx * 4.35, stop.y + 1.48, stop.z - stop.rz * 4.35);
-    wallBoard.rotation.y = Math.atan2(stop.tx, stop.tz) + Math.PI / 2;
-    group.add(wallBoard);
-    disposables.push(wallBoard.geometry);
+    if (hasPitDivider(track, p)) {
+      const wallBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.6, .60), panel.material);
+      wallBoard.position.set(stop.x + stop.rx * PIT_WALL_MID_LAT, stop.y + 1.16, stop.z + stop.rz * PIT_WALL_MID_LAT);
+      wallBoard.rotation.y = Math.atan2(stop.tx, stop.tz) + Math.PI / 2;
+      group.add(wallBoard);
+    }
     const releaseLamp = new THREE.Mesh(new THREE.BoxGeometry(.28, .24, .38), new THREE.MeshBasicMaterial({ color: 0x4ade80 }));
     releaseLamp.position.set(3.25, 1.2, -1.65); bay.add(releaseLamp);
     const members: ImportedCharacter[] = [];
@@ -810,8 +839,16 @@ export function buildTrackScene(
       }).catch(() => { /* Race simulation remains playable if an optional local character cannot load. */ });
     }
   }
-  group.add(pitBoxGroup);
-  addPitDressing(group, pitBoxGroup, getVenueRules(track.spec.id).access === 'closed');
+  if (track.pitEnabled) {
+    group.add(pitBoxGroup);
+    addPitDressing(group, pitBoxGroup, getVenueRules(track.spec.id).access === 'closed');
+  } else {
+    // The rally service bay is marked separately on the actual route.
+    group.add(pitBoxGroup);
+    pitBoxGroup.visible = false;
+    teamCrewRoof.dispose();
+    teamCrewPost.dispose();
+  }
 
   // Prepare venue sponsor textures early so gantry & trackside signage can share them
   const venueSponsors = getSponsorsForVenue(sponsorTrackId ?? track.spec.id, seasonYear);
@@ -829,7 +866,8 @@ export function buildTrackScene(
   gantryGroup.rotation.y = Math.atan2(startPt.tx, startPt.tz);
 
   const gantryLeftX = startPt.width * 0.56; // local +X = -rx (track left)
-  const gantryRightX = -(startPt.width * 0.5 + 11.2); // local -X = +rx (outside pit lane & pit wall)
+  const rightPost = track.staticObstacles[1];
+  const gantryRightX = -((rightPost.x - startPt.x) * startPt.rx + (rightPost.z - startPt.z) * startPt.rz);
   const gantryCenterX = (gantryLeftX + gantryRightX) * 0.5;
   const gantrySpanW = Math.abs(gantryLeftX - gantryRightX) + 1.0;
 
@@ -1029,6 +1067,8 @@ export function buildTrackScene(
 
   // 9. The rail follows the same edge as the collision boundary.
   addGroundedBarriers(group, track, startStyle === 'marshal', venue.trim);
+  addBarrierAdvertising(group, track, venueSponsors, reducedSceneDetail);
+  addTracksideVerge(group, track, venue, groundAt, reducedSceneDetail, rallyFinishS);
 
   // 10. Official Cruze Games Storefront Sponsor Billboards (facing approaching drivers + double-sided!)
   const digitalBoards: Array<{ material: THREE.MeshStandardMaterial; offset: number }> = [];
@@ -1630,6 +1670,7 @@ export function buildTrackScene(
     pitBoxHighlight,
     racingLineMesh,
     floodlightPools,
+    centerSky: (position) => sky.position.copy(position),
     updateScreens: (seconds, status) => {
       const slot = Math.floor(seconds / 5);
       if (slot === screenSlot && screenStatus === status) return;

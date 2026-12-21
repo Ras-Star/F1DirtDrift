@@ -1,5 +1,5 @@
 import { TeamMark, teamName } from './TeamMark';
-import { useState } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Flag } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById } from '../data/cars';
 import { fastestTimedLap, formatRaceTime } from '../sim/raceTiming';
@@ -23,22 +23,47 @@ function interval(row: LiveStanding): string {
   return `+${(row.gapMs / 1000).toFixed(row.gapMs < 10_000 ? 2 : 1)}`;
 }
 
+function driverActivity(row: LiveStanding) {
+  if (row.retirement) return 'Retired · ' + row.retirement;
+  if (row.finished) return 'Finished';
+  if (row.pitStatus === 'servicing') return 'Pit crew servicing car';
+  if (row.pitStatus === 'queueing') return 'Waiting for pit box';
+  if (row.pitStatus === 'in_lane') return 'In pit lane';
+  if (row.pitStatus === 'requested') return 'Pit stop called';
+  if (row.pitStatus === 'released') return 'Leaving the pits';
+  return 'On track';
+}
+
 export function RaceTimingTower({ rows, rally = false, startCollapsed = false }: {
   rows: LiveStanding[]; rally?: boolean; startCollapsed?: boolean;
 }) {
   const [open, setOpen] = useState(!startCollapsed);
+  const [selected, setSelected] = useState<string>();
+  const tableId = useId();
+  const scroll = useRef<HTMLDivElement>(null);
+  const activity = useRef<HTMLTableRowElement>(null);
+  const toggleDriver = (id: string) => setSelected(current => current === id ? undefined : id);
+  useLayoutEffect(() => {
+    if (!scroll.current || !activity.current) return;
+    const extra = activity.current.getBoundingClientRect().bottom - scroll.current.getBoundingClientRect().bottom;
+    if (extra > 0) scroll.current.scrollTop += extra;
+  }, [selected]);
   const player = rows.find(row => row.isPlayer);
   const fastest = fastestTimedLap(rows);
   if (rows.length < 2) return null;
   return (
     <aside className="race-classification" data-open={open} aria-label={rally ? 'Stage timing' : 'Race classification'}>
       <button type="button" className="classification-toggle" aria-expanded={open}
-        aria-label={open ? 'Collapse race classification' : 'Open race classification'} onClick={() => setOpen(!open)}>
+        aria-controls={tableId}
+        aria-label={open ? 'Collapse race classification' : 'Open race classification'} onClick={() => {
+          setOpen(!open);
+          if (open) setSelected(undefined);
+        }}>
         {open ? <><span>{rally ? 'Stage timing' : 'Race order'}</span><ChevronRight size={15} /></>
           : <><ChevronLeft size={15} /><strong>{player ? 'P' + player.position : '—'}</strong></>}
       </button>
       {open && <>
-        <div className="classification-scroll">
+        <div className="classification-scroll" ref={scroll} id={tableId}>
           <table aria-label="Live race classification">
             <thead><tr><th scope="col">P</th><th scope="col">Driver</th><th scope="col">{rally ? 'Stage' : 'Gap'}</th>
               {!rally && <th scope="col" title="Tyre compound">Tyre</th>}</tr></thead>
@@ -47,21 +72,36 @@ export function RaceTimingTower({ rows, rally = false, startCollapsed = false }:
               const teammate = row.teamId === 'player_team' && !row.isPlayer;
               const stageTime = row.retirement ? 'DNF' : row.bestLapMs
                 ? formatRaceTime(row.bestLapMs + row.penaltySeconds * 1000) : '—';
-              return <tr key={row.id} data-player={row.isPlayer} data-teammate={teammate}>
+              const expanded = selected === row.id;
+              const activityId = tableId + '-' + row.id;
+              return <Fragment key={row.id}><tr className="classification-entry" data-player={row.isPlayer}
+                data-teammate={teammate} data-selected={expanded} onClick={() => toggleDriver(row.id)}>
                 <td>{row.position}</td>
                 <th scope="row" title={row.name + ' · ' + team + (teammate ? ' · Teammate' : '')}>
-                  <span className="classification-driver">
+                  <button type="button" className="classification-driver" aria-expanded={expanded}
+                    aria-controls={expanded ? activityId : undefined} aria-label={'Driver activity: ' + row.name} onClick={event => {
+                      event.stopPropagation();
+                      toggleDriver(row.id);
+                    }}>
                     {row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}
                     <span>{row.name}</span>
                     {row.id === fastest?.id && !rally && <abbr title="Fastest lap">FL</abbr>}
-                  </span>
+                  </button>
                 </th>
                 <td title={row.penaltySeconds ? '+' + row.penaltySeconds + 's penalty' : undefined}>
                   {rally ? stageTime : interval(row)}{row.penaltySeconds > 0 ? '*' : ''}
                 </td>
                 {!rally && <td><span className="classification-tyre" style={{ color: tyreColor[row.compound] }}
                   title={COMPOUND_SPECS[row.compound].name}>{COMPOUND_SPECS[row.compound].short[0]}</span></td>}
-              </tr>;
+              </tr>
+              {expanded && <tr id={activityId} className="classification-activity" ref={activity}><td colSpan={rally ? 3 : 4}>
+                <strong>{row.name}</strong>
+                <span>{team}{teammate ? ' · Teammate' : ''}</span>
+                <span>{driverActivity(row)}{row.penaltySeconds > 0 ? ' · +' + row.penaltySeconds + 's' : ''}</span>
+                <span>{rally ? 'Stage ' + stageTime : 'Best ' + formatRaceTime(row.bestLapMs)}</span>
+                {!rally && <span>{COMPOUND_SPECS[row.compound].name} · {row.pitStops ?? 0} stops</span>}
+              </td></tr>}
+              </Fragment>;
             })}</tbody>
           </table>
         </div>

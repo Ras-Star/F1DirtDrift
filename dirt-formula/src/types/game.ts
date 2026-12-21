@@ -424,6 +424,7 @@ export interface RaceMapPoint {
 export interface RaceMapLayout {
   route: RaceMapPoint[];
   pit: RaceMapPoint[];
+  surfaces: Array<{ surface: SurfaceType; points: RaceMapPoint[] }>;
   closed: boolean;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
@@ -432,10 +433,18 @@ export interface RaceMapCar extends RaceMapPoint {
   id: string;
   name: string;
   position: number;
+  yaw: number;
   isPlayer: boolean;
   teammate: boolean;
   pit: boolean;
   retired: boolean;
+}
+
+export interface RaceMapGuide {
+  label: string;
+  metres?: number;
+  points: RaceMapPoint[];
+  pit: boolean;
 }
 
 export interface RaceHudSnapshot {
@@ -514,6 +523,7 @@ export interface RaceHudSnapshot {
   recommendedPitNow: boolean;
   activeNotice: { text: string; tone: 'info' | 'warn' | 'penalty' | 'good' } | null;
   raceMap: RaceMapLayout;
+  raceMapGuide?: RaceMapGuide;
   minimapCars: RaceMapCar[];
   drivingMode: DrivingMode;
   modeBlend: number; // 0 = Formula .. 1 = Rally

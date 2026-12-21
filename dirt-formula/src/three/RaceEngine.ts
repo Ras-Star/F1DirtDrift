@@ -46,7 +46,7 @@ import {
 import { advanceSimulation, MAX_FRAME_TIME } from '../sim/simulationClock';
 import { rallyFinishFraction, RALLY_SERVICE_END_S, RALLY_SERVICE_START_S, weekendLayout } from '../sim/rallyRoute';
 import { RaceTiming } from '../sim/raceTiming';
-import { createRaceMap } from '../sim/raceMap';
+import { createRaceMap, raceMapGuidance } from '../sim/raceMap';
 import { captureAiTraffic } from '../sim/aiTraffic';
 import { buildSafetyCar } from './safetyCar';
 import { fitWheelContact } from './terrainGrounding';
@@ -62,7 +62,6 @@ import {
   getPitPointAtP,
   isPitOpeningOnRightSide,
   projectOntoTrack,
-  PIT_GARAGE_WALL_LAT,
   PIT_WALL_PIT_SIDE_LAT,
   PIT_WALL_TRACK_SIDE_LAT,
   TEAM_PIT_BAYS,
@@ -521,7 +520,7 @@ export class RaceEngine {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.renderer.render(this.scene, this.camera);
+    this.renderScene();
   };
 
   private handleVisibility = (): void => {
@@ -609,6 +608,10 @@ export class RaceEngine {
       this.repeatPracticeRun();
       return;
     }
+    if (code === 'KeyR' && !e.repeat && this.racePhase === 'racing') {
+      this.triggerManualRecovery();
+      return;
+    }
     if (code === 'KeyC' && !e.repeat) {
       this.cycleCamera();
       return;
@@ -679,7 +682,7 @@ export class RaceEngine {
     if (this.activeMode === 'race' && camChanged) {
       this.syncVisualCars(0);
       this.updateRaceCamera(0.05);
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
     }
   }
 
@@ -721,7 +724,7 @@ export class RaceEngine {
       // Snap / update camera and render immediately so grid and pause menu switch visibly on the same frame
       this.syncVisualCars(0);
       this.updateRaceCamera(1);
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
       this.pushHudSnapshot();
     }
     this.onCameraChange?.(mode);
@@ -796,8 +799,24 @@ export class RaceEngine {
     if (!this.rules || !this.compiledTrack || !canRecover) return;
     const player = this.rules.racers.find((r) => r.isPlayer);
     const phys = this.physicsCars.find((c) => c.isPlayer);
-    if (!player || !phys) return;
-    performManualRecovery(this.rules, this.compiledTrack, player, phys);
+    if (!player || !phys || player.finished || player.retirement || player.pitStatus === 'servicing' ||
+        (this.rules.rallyStage && !player.stageReleased)) return;
+    if (Math.hypot(phys.vx, phys.vz) > 7) {
+      this.rules.activeNotice = { text: 'Slow down before recovering', tone: 'warn', ttl: 3 };
+      this.pushHudSnapshot();
+      return;
+    }
+    if (!performManualRecovery(this.rules, this.compiledTrack, player, phys, this.physicsCars)) {
+      this.rules.activeNotice = { text: 'Wait for a gap before rejoining', tone: 'warn', ttl: 3 };
+      this.pushHudSnapshot();
+      return;
+    }
+    this.clearHeldInputs();
+    this.cameraTrauma = 0;
+    this.cockpitMotion = undefined;
+    this.syncVisualCars(0);
+    this.updateRaceCamera(1);
+    soundEngine.resetDrivingGear();
     soundEngine.playPitCue('penalty');
     if (this.racePhase === 'paused') {
       this.setPaused(false);
@@ -940,7 +959,7 @@ export class RaceEngine {
       this.leaveGridIntro();
       this.syncVisualCars(0);
       this.updateRaceCamera(1);
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
       this.pushHudSnapshot();
     }
   }
@@ -1190,7 +1209,7 @@ export class RaceEngine {
     this.camera.near = 0.1;
     this.camera.fov = 44;
     this.updatePodium();
-    if (!this.contextLost && !this.disposed) this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost && !this.disposed) this.renderScene();
     soundEngine.playCrowdCheer();
   }
 
@@ -1292,7 +1311,7 @@ export class RaceEngine {
     this.carRigs.set('menu_paddock_vip', vipRig);
 
     this.updateMenuFlyover(0);
-    this.renderer.render(this.scene, this.camera);
+    this.renderScene();
   }
 
   public enterGarageShowroom(carId: string, liveryId: string, equipped?: EquippedSetup): void {
@@ -1410,7 +1429,7 @@ export class RaceEngine {
     this.garageRig = buildDirtFormulaCar(carId, liveryId, this.textures, false, equipped, true);
     this.garageGroup?.add(this.garageRig.root);
     this.updateGarageShowroom(0);
-    this.renderer.render(this.scene, this.camera);
+    this.renderScene();
   }
 
   public startRace(config: EngineRaceLaunchConfig): void {
@@ -1456,7 +1475,7 @@ export class RaceEngine {
     this.lastRecordedBestLapMs = config.previousBestLapMs;
 
     const trackSpec = weekendLayout(getTrackById(config.trackId), config.weekendLayout, config.strategy?.rallyStageIndex);
-    const compiled = compileTrack(trackSpec);
+    const compiled = compileTrack(trackSpec, undefined, !config.rallyStage);
     this.compiledTrack = compiled;
     this.dryCompound = dryCompoundForTrack(compiled);
     this.conditions = sampleSessionConditions(trackSpec, config.weather, config.light ?? 'venue', 0, config.mode !== 'time_trial');
@@ -1630,6 +1649,11 @@ export class RaceEngine {
     this.paddockCovered = covered;
   }
 
+  private renderScene(): void {
+    this.trackScene?.centerSky(this.camera.position);
+    this.renderer.render(this.scene, this.camera);
+  }
+
   private tick(): void {
     if (this.disposed || this.contextLost) return;
     if (document.hidden) {
@@ -1682,7 +1706,7 @@ export class RaceEngine {
     this.renderAccumulator += wallDt;
     if (renderInterval === 0 || this.renderAccumulator >= renderInterval) {
       if (renderInterval > 0) this.renderAccumulator %= renderInterval;
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
     }
     this.scheduleNextTick();
   }
@@ -2026,7 +2050,7 @@ export class RaceEngine {
       this.safetyCar.rotation.y = car.yaw;
       const beacon = this.safetyCar.getObjectByName('safety-car-beacon');
       if (beacon) beacon.visible = Math.floor(rules.raceElapsedMs / 240) % 2 === 0;
-      const entryGap = computeTrackForwardDelta(previousSafetyProgress % 1, track.spec.pitEntryS);
+      const entryGap = computeTrackForwardDelta(previousSafetyProgress % 1, track.pitEntryS);
       if (rules.raceElapsedMs >= period.untilMs && entryGap >= 0 && entryGap <= period.carProgress - previousSafetyProgress) {
         period.restartLap = leader.completedLaps;
         this.safetyCar.visible = false;
@@ -2138,7 +2162,7 @@ export class RaceEngine {
             pitCall = undefined; // A missed entry expires; a committed stop does not.
           }
           if (allowMovement && !rules.rallyStage && !racer.finished && !pitCall && racer.pitStatus === 'on_track' &&
-              racer.splineS > track.spec.pitEntryS - .056 && racer.splineS < track.spec.pitEntryS) {
+              racer.splineS > track.pitEntryS - .056 && racer.splineS < track.pitEntryS) {
             const lastStopLap = this.aiLastStopLaps.get(racer.id) ?? -1;
             const scheduled = this.aiStops.get(racer.id)?.find(stop => stop.lap > lastStopLap);
             const teamBoxBusy = rules.racers.some(other => other !== racer && other.teamId === racer.teamId &&
@@ -2418,7 +2442,7 @@ export class RaceEngine {
           const entrance = getInterpolatedTrackPoint(track, player.splineS + lookahead / track.totalLength);
           const exit = getInterpolatedTrackPoint(track, player.splineS + Math.min(lookahead + 40, remaining) / track.totalLength);
           const turn = Math.atan2(exit.tx * entrance.tz - exit.tz * entrance.tx, entrance.tx * exit.tx + entrance.tz * exit.tz);
-          const corner = Math.abs(turn) > .19 ? (Math.abs(turn) > .52 ? 'Tight ' : 'Easy ') + (turn > 0 ? 'right' : 'left') : null;
+          const corner = Math.abs(turn) > .19 ? (Math.abs(turn) > .52 ? 'Tight ' : 'Easy ') + (turn > 0 ? 'left' : 'right') : null;
           const surface = entrance.surface !== playerPhys.surface ? entrance.surface : null;
           const call = corner ?? (surface ? surface[0].toUpperCase() + surface.slice(1) + ' ahead' : null);
           if (call && call !== this.lastCoDriverZone) this.queueRadio('Co-driver', call + '.');
@@ -3286,12 +3310,19 @@ export class RaceEngine {
         ? { text: this.rules.activeNotice.text, tone: this.rules.activeNotice.tone }
         : null,
       raceMap: this.raceMap,
+      raceMapGuide: this.racePhase === 'racing' && !player.finished && !player.retirement && !player.wrongWay
+        ? raceMapGuidance(this.compiledTrack, player.splineS, phys.speed, this.rules.rallyStage, this.pitRequested,
+          phys.inPitCorridor && phys.pitLaneP > .06 && player.pitStatus !== 'on_track' ? {
+            p: phys.pitLaneP, boxP: phys.pitBayP ?? this.compiledTrack.pitBoxP, released: player.pitStatus === 'released',
+          } : undefined)
+        : undefined,
       minimapCars: this.physicsCars.map((c, index) => ({
         id: c.id,
         name: racers[index].name,
         position: sorted.indexOf(racers[index]) + 1,
         x: c.x,
         z: c.z,
+        yaw: c.yaw,
         isPlayer: c.isPlayer,
         teammate: !c.isPlayer && !!player.teamId && player.teamId === racers[index].teamId,
         pit: c.inPitLane,
@@ -3365,26 +3396,12 @@ export class RaceEngine {
       this.debugGroup.add(makeLoopPts(rightWallPts, 0x22d3ee, false));
     }
 
-    // Pit track-side wall, pit-side wall, and outer garage wall debug lines
-    const pitTrackPts: THREE.Vector3[] = [];
-    const pitInnerPts: THREE.Vector3[] = [];
-    const pitOuterPts: THREE.Vector3[] = [];
-    for (let p = 0.08; p <= 0.92; p += 0.03) {
-      const idx = Math.floor(p * (track.pitSamples.length - 1));
-      const ps = track.pitSamples[idx];
-      pitTrackPts.push(
-        new THREE.Vector3(ps.x + ps.rx * PIT_WALL_TRACK_SIDE_LAT, ps.y + 0.55, ps.z + ps.rz * PIT_WALL_TRACK_SIDE_LAT)
-      );
-      pitInnerPts.push(
-        new THREE.Vector3(ps.x + ps.rx * PIT_WALL_PIT_SIDE_LAT, ps.y + 0.55, ps.z + ps.rz * PIT_WALL_PIT_SIDE_LAT)
-      );
-      pitOuterPts.push(
-        new THREE.Vector3(ps.x + ps.rx * PIT_GARAGE_WALL_LAT, ps.y + 0.55, ps.z + ps.rz * PIT_GARAGE_WALL_LAT)
-      );
+    for (const face of [PIT_WALL_TRACK_SIDE_LAT, PIT_WALL_PIT_SIDE_LAT]) {
+      const points = track.pitDivider.flatMap((exists, index) => exists ? track.pitSamples.slice(index, index + 2).map(ps =>
+        new THREE.Vector3(ps.x + ps.rx * face, ps.y + .55, ps.z + ps.rz * face)) : []);
+      this.debugGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({ color: 0xf59e0b })));
     }
-    this.debugGroup.add(makeLoopPts(pitTrackPts, 0xf59e0b, false));
-    this.debugGroup.add(makeLoopPts(pitInnerPts, 0xf97316, false));
-    this.debugGroup.add(makeLoopPts(pitOuterPts, 0xef4444, false));
 
     // Static obstacles (gantry pillars outside pit lane)
     for (const obs of track.staticObstacles) {

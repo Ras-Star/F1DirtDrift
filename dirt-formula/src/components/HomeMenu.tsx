@@ -268,7 +268,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
         </div>
 
         {/* Mode & Paddock Actions */}
-        <div className="sm:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+        <div className="paddock-actions sm:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
             data-testid="home-free-run"

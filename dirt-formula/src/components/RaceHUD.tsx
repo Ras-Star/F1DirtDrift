@@ -158,6 +158,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onFinishFreeRun,
 }) => {
   const [selectedCompound, setSelectedCompound] = useState<TyreCompound>(hud.compound);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const steerPadRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const rightToolbarRef = useRef<HTMLDivElement | null>(null);
@@ -426,8 +427,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            <div className="race-minimap">
-              <RaceMap layout={hud.raceMap} cars={hud.minimapCars} />
+            <div className="race-minimap" data-expanded={mapExpanded}>
+              <button type="button" aria-label={mapExpanded ? 'Shrink race map' : 'Enlarge race map'}
+                aria-expanded={mapExpanded} onClick={() => setMapExpanded(expanded => !expanded)}>
+                <RaceMap layout={hud.raceMap} cars={hud.minimapCars} guide={hud.raceMapGuide} />
+              </button>
+              {hud.raceMapGuide && <div className="race-map-directions" data-pit={hud.raceMapGuide.pit}>
+                <strong>{hud.raceMapGuide.label}</strong>
+                {hud.raceMapGuide.metres !== undefined && <span>{Math.max(0, Math.round(hud.raceMapGuide.metres / 5) * 5)} m</span>}
+              </div>}
             </div>
           </>
         )}
@@ -733,7 +741,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 </button>
               )}
 
-              {(hud.offTrack || hud.wrongWay || hud.stuckOrOverturned) && (
+              {hud.phase === 'racing' && hud.speedKmh < 25 && hud.pitStatus !== 'servicing' &&
+                (hud.offTrack || hud.wrongWay || hud.stuckOrOverturned) && (
                 <button
                   type="button"
                   onClick={onTriggerRecovery}
@@ -744,6 +753,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 </button>
               )}
             </div>
+            {hud.phase === 'racing' && hud.stuckOrOverturned && hud.pitStatus !== 'servicing' && (
+              <p className="race-reverse-hint">{settings.transmission === 'manual' ? 'Select R to back away' : 'Hold brake to back away'}</p>
+            )}
 
             {(hud.pitRequested || hud.inPitLane) && hud.pitStatus !== 'servicing' && hud.pitStatus !== 'released' && (
               <div className="flex items-center gap-1 bg-[#0B0F14]/92 border border-slate-700 rounded p-1">

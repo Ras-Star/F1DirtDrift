@@ -6,11 +6,11 @@ import { DEFAULT_SETTINGS } from '../storage/saveSystem';
 import { captureAiTraffic, planAiTraffic } from './aiTraffic';
 import { CHAMPIONSHIP_AI, createChampionshipGrid } from './championship';
 import { combinePlayerInputs } from './controls';
-import { computeAiInput, createInitialCarPhysics, resolveCarCollisions, stepCarPhysics } from './physics';
-import { createRaceMap, raceMapCoordinates } from './raceMap';
-import { createInitialRaceRules, RALLY_START_DISTANCE, stepRaceRules } from './raceRules';
+import { computeAiInput, createInitialCarPhysics, resolveCarCollisions, resolveWallAndObstacleConstraints, stepCarPhysics } from './physics';
+import { createRaceMap, raceMapCoordinates, raceMapGuidance } from './raceMap';
+import { createInitialRaceRules, performManualRecovery, RALLY_START_DISTANCE, stepRaceRules } from './raceRules';
 import { rallyFinishFraction, weekendLayout } from './rallyRoute';
-import { compileTrack, getInterpolatedTrackPoint, projectOntoTrack } from './trackMath';
+import { compileTrack, getInterpolatedTrackPoint, getPitPointAtP, PIT_FAST_LANE_LATERAL, PIT_WALL_TRACK_SIDE_LAT, projectOntoPit, projectOntoTrack, TEAM_SERVICE_LATERAL } from './trackMath';
 
 const DT = 1 / 60;
 const NO_DAMAGE = { frontWing: 0, suspension: 0, steering: 0 };
@@ -156,4 +156,93 @@ test('The map uses the active championship geometry and draws rally as an open s
   assert.deepEqual(stage.route[0], { x: start.x, z: start.z });
   assert.deepEqual(stage.route.at(-1), { x: finish.x, z: finish.z });
   assert.ok(Math.hypot(start.x - finish.x, start.z - finish.z) > 50);
+});
+
+
+test('No pit approach, fast lane or service line hits a fixed obstruction on the 24 circuit layouts', () => {
+  for (const spec of TRACKS) for (const mode of [undefined, 'world'] as const) {
+    const track = compileTrack(weekendLayout(spec, mode));
+    assert.ok(track.pitDivider.some(Boolean));
+    for (const [index, exists] of track.pitDivider.entries()) {
+      if (!exists) continue;
+      const p = (track.pitSamples[index].p + track.pitSamples[index + 1].p) / 2;
+      assert.ok(p > .18 && p < .82);
+      const at = getPitPointAtP(track, p);
+      const road = projectOntoTrack(track, at.x + at.rx * PIT_WALL_TRACK_SIDE_LAT, at.z + at.rz * PIT_WALL_TRACK_SIDE_LAT);
+      assert.ok(road.lateralOffset > road.halfWidth, spec.id + ' divider stays beyond the road edge');
+    }
+    for (let sample = 0; sample <= 50; sample++) {
+      const progress = sample / 50;
+      const at = getPitPointAtP(track, progress);
+      for (const offset of [0, PIT_FAST_LANE_LATERAL, TEAM_SERVICE_LATERAL]) {
+        const x = at.x + at.rx * offset, z = at.z + at.rz * offset;
+        const car = createInitialCarPhysics('pit-check', true, x, at.y, z, Math.atan2(at.tx, at.tz));
+        resolveWallAndObstacleConstraints(car, track, { ...NO_DAMAGE }, []);
+        assert.ok(Math.hypot(car.x - x, car.z - z) < .03, [spec.id, mode ?? 'quick', progress, offset].join(' '));
+      }
+    }
+  }
+  const rally = compileTrack(weekendLayout(TRACKS[0], 'rally'), undefined, false);
+  const bay = getPitPointAtP(rally, .55);
+  assert.equal(projectOntoPit(rally, bay.x, bay.z).inPitCorridor, false);
+  assert.ok(!rally.pitDivider.some(Boolean));
+});
+
+test('Race-map pit guidance uses the physical fork and the assigned box', () => {
+  const track = compileTrack(weekendLayout(TRACKS[0], 'world'));
+  assert.ok(track.pitEntryS > track.spec.pitEntryS);
+  const s = track.pitEntryS - 90 / track.totalLength;
+  const guide = raceMapGuidance(track, s, 28, false, true);
+  assert.ok(guide.pit);
+  assert.equal(guide.label, 'Pit entry');
+  assert.ok(Math.abs(guide.metres! - 90) < .01);
+  assert.ok(guide.points.length > 18);
+  const box = raceMapGuidance(track, s, 12, false, true, { p: .22, boxP: .54, released: false });
+  assert.equal(box.label, 'Pit box');
+  assert.ok(Math.abs(box.metres! - .32 * track.pitLength) < .01);
+});
+
+test('Barrier recovery waits for a gap, then resets the chassis without earning progress or repairs', () => {
+  const track = compileTrack(TRACKS[0]);
+  const { rules, physicsCars } = createInitialRaceRules(track, 'time_trial', 'vanguard', 'savanna_gold', 2, 'pro', 'clear');
+  const car = physicsCars[0], driver = rules.racers[0];
+  const ref = .38;
+  const base = getInterpolatedTrackPoint(track, ref);
+  Object.assign(driver, { splineS: ref, totalProgress: 1 + ref, completedLaps: 1, nextCheckpoint: 2 });
+  Object.assign(car, {
+    x: base.x + base.rx * 13, z: base.z + base.rz * 13, y: base.y, yaw: base.yaw - Math.PI / 2,
+    safeTrackS: ref, offTrack: true, gear: 6, speed: 2, vx: 2, angularVel: 1, stuckTimer: 3,
+  });
+  driver.partDamage.frontWing = .34;
+  const occupied = [0, 8, 18, 34].map(distance => {
+    const p = getInterpolatedTrackPoint(track, ref - distance / track.totalLength);
+    return createInitialCarPhysics(String(distance), false, p.x, p.y, p.z, p.yaw);
+  });
+  assert.equal(performManualRecovery(rules, track, driver, car, occupied), false);
+  assert.equal(driver.penaltySeconds, 0);
+  assert.equal(performManualRecovery(rules, track, driver, car), true);
+  assert.ok(Math.abs(driver.splineS - ref) < .01);
+  assert.ok(driver.totalProgress <= 1 + ref);
+  assert.equal(driver.nextCheckpoint, 2);
+  assert.equal(driver.completedLaps, 1);
+  assert.equal(driver.partDamage.frontWing, .34);
+  assert.equal(driver.penaltySeconds, 5);
+  assert.equal(car.speed, 0);
+  assert.equal(car.gear, 1);
+  assert.equal(car.lastProj?.offTrack, false);
+});
+
+test('A stopped automatic car can reverse away from a pit wall without launching backward', () => {
+  const track = compileTrack(TRACKS[0]);
+  const at = getPitPointAtP(track, .5);
+  const car = createInitialCarPhysics('pinned', true, at.x - at.rx * 2.55, at.y, at.z - at.rz * 2.55,
+    Math.atan2(-at.rx, -at.rz));
+  const start = projectOntoPit(track, car.x, car.z).lateralOffset;
+  for (let tick = 0; tick < 80; tick++) {
+    stepCarPhysics(car, { ...IDLE, brake: 1, reverseOnBrake: true }, 'vanguard', getCarById('vanguard').stats,
+      'hybrid_medium', 0, NO_DAMAGE, 'clear', DEFAULT_SETTINGS.assists, track, DT, 80, true, tick * DT);
+  }
+  assert.equal(car.gear, 0);
+  assert.ok(car.inPitLane && car.speed >= -3.7);
+  assert.ok(car.lastPitProj!.lateralOffset > start + 1.25);
 });

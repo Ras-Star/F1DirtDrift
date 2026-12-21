@@ -27,7 +27,8 @@ import {
   getPitPointAtP,
   hasOuterBarrier,
   terrainHeightAt,
-  PIT_GARAGE_WALL_LAT,
+  computeTrackForwardDelta,
+  hasPitDivider,
   TEAM_SERVICE_LATERAL,
   PIT_FAST_LANE_LATERAL,
   PIT_WALL_MID_LAT,
@@ -127,6 +128,7 @@ export interface CarPhysicsState {
   pitLimiterActive: boolean;
   lastProj?: TrackProjection;
   lastPitProj?: PitProjection;
+  safeTrackS?: number;
   aiTargetOffset: number;
   aiLineOffset: number;
   aiGridDistance: number;
@@ -418,124 +420,32 @@ export function resolveWallAndObstacleConstraints(
     );
   }
 
-  // 2A. Pit lane interior walls (pit-side concrete wall & garage wall for p in [0.18..0.82])
-  if (centerPit.inPitCorridor) {
-    let bestInnerExcess = 0;
-    let bestInnerHit: { nx: number; nz: number; cx: number; cy: number; cz: number; sOff: number } | null = null;
-    let bestGarageExcess = 0;
-    let bestGarageHit: { nx: number; nz: number; cx: number; cy: number; cz: number; sOff: number } | null = null;
-
+  // The same divider segments are rendered and collidable. Choose the face from the car's center
+  // so a nose brushing the wall cannot switch the whole car to the opposite side.
+  if (track.pitEnabled && centerPit.distance < 8.5) {
+    const pitSide = centerPit.lateralOffset >= PIT_WALL_MID_LAT;
+    const face = pitSide ? PIT_WALL_PIT_SIDE_LAT : PIT_WALL_TRACK_SIDE_LAT;
+    const inward = pitSide ? 1 : -1;
+    let contact: ReturnType<typeof projectOntoPit> | undefined;
+    let offset = 0;
+    let penetration = 0;
     for (const sOff of CAR_HULL_SPHERES) {
-      const sx = car.x + nfx * sOff;
-      const sz = car.z + nfz * sOff;
-      const spPit = projectOntoPit(track, sx, sz);
-      if (spPit.p < 0.18 || spPit.p > 0.82) continue;
-
-      if (spPit.lateralOffset - CAR_HULL_RADIUS < PIT_WALL_PIT_SIDE_LAT) {
-        const excess = PIT_WALL_PIT_SIDE_LAT - (spPit.lateralOffset - CAR_HULL_RADIUS);
-        if (excess > bestInnerExcess) {
-          bestInnerExcess = excess;
-          bestInnerHit = {
-            nx: spPit.rx,
-            nz: spPit.rz,
-            cx: sx - spPit.rx * CAR_HULL_RADIUS,
-            cy: spPit.y + 0.45,
-            cz: sz - spPit.rz * CAR_HULL_RADIUS,
-            sOff,
-          };
-        }
-      } else if (spPit.lateralOffset + CAR_HULL_RADIUS > PIT_GARAGE_WALL_LAT) {
-        const excess = spPit.lateralOffset + CAR_HULL_RADIUS - PIT_GARAGE_WALL_LAT;
-        if (excess > bestGarageExcess) {
-          bestGarageExcess = excess;
-          bestGarageHit = {
-            nx: -spPit.rx,
-            nz: -spPit.rz,
-            cx: sx + spPit.rx * CAR_HULL_RADIUS,
-            cy: spPit.y + 0.45,
-            cz: sz + spPit.rz * CAR_HULL_RADIUS,
-            sOff,
-          };
-        }
+      const projected = projectOntoPit(track, car.x + nfx * sOff, car.z + nfz * sOff);
+      const excess = CAR_HULL_RADIUS - (projected.lateralOffset - face) * inward;
+      if (excess > penetration && hasPitDivider(track, projected.p)) {
+        contact = projected;
+        offset = sOff;
+        penetration = excess;
       }
     }
-
-    if (bestInnerHit && bestInnerExcess > 0) {
-      const push = Math.min(MAX_BARRIER_PUSH, bestInnerExcess);
-      car.x += bestInnerHit.nx * push;
-      car.z += bestInnerHit.nz * push;
-      applyWallImpulse(
-        bestInnerHit.nx,
-        bestInnerHit.nz,
-        bestInnerHit.cx,
-        bestInnerHit.cy,
-        bestInnerHit.cz,
-        bestInnerHit.sOff,
-        0.85,
-        'pit_wall_inner'
-      );
-    }
-    if (bestGarageHit && bestGarageExcess > 0) {
-      const push = Math.min(MAX_BARRIER_PUSH, bestGarageExcess);
-      car.x += bestGarageHit.nx * push;
-      car.z += bestGarageHit.nz * push;
-      applyWallImpulse(
-        bestGarageHit.nx,
-        bestGarageHit.nz,
-        bestGarageHit.cx,
-        bestGarageHit.cy,
-        bestGarageHit.cz,
-        bestGarageHit.sOff,
-        0.85,
-        'pit_garage_wall'
-      );
-    }
-  } else {
-    // 2B. Track-side face of the concrete pit wall (guarded by PIT_WALL_MID_LAT so garage-side cars never cross-snap)
-    let bestPitTrackExcess = 0;
-    let bestPitTrackHit: { nx: number; nz: number; cx: number; cy: number; cz: number; sOff: number } | null = null;
-
-    for (const sOff of CAR_HULL_SPHERES) {
-      const sx = car.x + nfx * sOff;
-      const sz = car.z + nfz * sOff;
-      const spPit = projectOntoPit(track, sx, sz);
-      if (
-        !spPit.inPitCorridor &&
-        spPit.p >= 0.185 &&
-        spPit.p <= 0.815 &&
-        spPit.lateralOffset + CAR_HULL_RADIUS > PIT_WALL_TRACK_SIDE_LAT &&
-        spPit.lateralOffset < PIT_WALL_MID_LAT &&
-        spPit.lateralOffset > -8.5
-      ) {
-        const excess = spPit.lateralOffset + CAR_HULL_RADIUS - PIT_WALL_TRACK_SIDE_LAT;
-        if (excess > bestPitTrackExcess) {
-          bestPitTrackExcess = excess;
-          bestPitTrackHit = {
-            nx: -spPit.rx,
-            nz: -spPit.rz,
-            cx: sx + spPit.rx * CAR_HULL_RADIUS,
-            cy: spPit.y + 0.45,
-            cz: sz + spPit.rz * CAR_HULL_RADIUS,
-            sOff,
-          };
-        }
-      }
-    }
-
-    if (bestPitTrackHit && bestPitTrackExcess > 0) {
-      const push = Math.min(MAX_BARRIER_PUSH, bestPitTrackExcess);
-      car.x += bestPitTrackHit.nx * push;
-      car.z += bestPitTrackHit.nz * push;
-      applyWallImpulse(
-        bestPitTrackHit.nx,
-        bestPitTrackHit.nz,
-        bestPitTrackHit.cx,
-        bestPitTrackHit.cy,
-        bestPitTrackHit.cz,
-        bestPitTrackHit.sOff,
-        1.0,
-        'pit_wall_track'
-      );
+    if (contact) {
+      const nx = contact.rx * inward;
+      const nz = contact.rz * inward;
+      const push = Math.min(MAX_BARRIER_PUSH, penetration);
+      car.x += nx * push;
+      car.z += nz * push;
+      applyWallImpulse(nx, nz, car.x + nfx * offset - nx * CAR_HULL_RADIUS, contact.y + .45,
+        car.z + nfz * offset - nz * CAR_HULL_RADIUS, offset, .85, pitSide ? 'pit_wall_inner' : 'pit_wall_track');
     }
   }
 
@@ -647,6 +557,17 @@ export function computeEffectiveGrip(
  * Optional steering guidance that helps the player stay centered in the pit entry,
  * lane, and exit while still using the player's normal throttle and braking.
  */
+function pitSteerTarget(track: CompiledTrack, car: CarPhysicsState, progress: number, side: number) {
+  if (progress > .97) {
+    const exit = getPitPointAtP(track, 1);
+    const road = projectOntoTrack(track, exit.x, exit.z);
+    return getInterpolatedTrackPoint(track, road.s + 13 / track.totalLength);
+  }
+  const look = Math.max(8, Math.min(22, 7 + Math.abs(car.speed) * .6));
+  const point = getPitPointAtP(track, progress + look / track.pitLength);
+  return { x: point.x + point.rx * side, z: point.z + point.rz * side };
+}
+
 export function computePitSteerAssist(
   car: CarPhysicsState,
   track: CompiledTrack,
@@ -655,20 +576,17 @@ export function computePitSteerAssist(
 ): number | null {
   const proj = car.lastProj ?? projectOntoTrack(track, car.x, car.z);
   const pitProj = car.lastPitProj ?? projectOntoPit(track, car.x, car.z, car.pitBayP);
-  const approachingEntry =
-    pitRequested &&
-    pitStatus === 'requested' &&
-    (proj.s >= track.spec.pitEntryS - 0.06 || proj.s < 0.03);
+  const entryDistance = computeTrackForwardDelta(proj.s, track.pitEntryS) * track.totalLength;
+  const approachingEntry = pitRequested && pitStatus === 'requested' && entryDistance < 95 && entryDistance > -25;
   const insidePit = car.inPitCorridor && pitStatus !== 'on_track';
 
-  if (!approachingEntry && !insidePit) return null;
+  if (!track.pitEnabled || car.gear <= 0 || (!approachingEntry && !insidePit)) return null;
 
-  const targetP = insidePit ? Math.min(1, pitProj.p + 0.08) : 0.06;
-  const targetPt = getPitPointAtP(track, targetP);
   const side = car.pitBayP === undefined || !insidePit || pitProj.p <= .16 || pitProj.p >= .83 ? 0
     : pitStatus !== 'released' && Math.abs(pitProj.boxP - pitProj.p) < .095 ? TEAM_SERVICE_LATERAL : PIT_FAST_LANE_LATERAL;
-  const dx = targetPt.x + targetPt.rx * side - car.x;
-  const dz = targetPt.z + targetPt.rz * side - car.z;
+  const point = pitSteerTarget(track, car, insidePit ? pitProj.p : 0, side);
+  const dx = point.x - car.x;
+  const dz = point.z - car.z;
   const targetYaw = Math.atan2(dx, dz);
   let yawErr = targetYaw - car.yaw;
   while (yawErr > Math.PI) yawErr -= Math.PI * 2;
@@ -833,7 +751,7 @@ export function stepCarPhysics(
   car.shiftBlipRpm = Math.max(0, car.shiftBlipRpm - dt * 1.45);
   const gearThresholds = getCarById(carId).gearThresholds;
   const askingForReverse = car.transmission === 'automatic' && input.reverseOnBrake &&
-    input.brake > .65 && input.throttle < .05 && forwardSpeed < .3 && !car.inPitLane;
+    input.brake > .65 && input.throttle < .05 && forwardSpeed < .3;
   car.reverseHold = askingForReverse ? car.reverseHold + dt : 0;
   const autoReverse = car.reverseHold >= .45;
   if (car.transmission === 'automatic' && car.gearShiftTimer === 0) {
@@ -934,7 +852,7 @@ export function stepCarPhysics(
     forwardSpeed = Math.sign(forwardSpeed) * Math.max(0, Math.abs(forwardSpeed) - braking * dt);
   }
   // Changing terrain changes available power and rolling drag, not road speed in one tick.
-  forwardSpeed = Math.max(-18, Math.min(stats.topSpeed * 1.25, forwardSpeed));
+  forwardSpeed = Math.max(car.inPitLane ? -3.6 : -18, Math.min(stats.topSpeed * 1.25, forwardSpeed));
 
   const steerDir = forwardSpeed >= -0.5 ? 1 : -1;
   const speedSteerAuthority = totalSpeed < 0.25 ? 0 : Math.min(1, 0.24 + (totalSpeed / 6.2) * 0.76);
@@ -1327,10 +1245,9 @@ export function computeAiInput(
   const cornerCommitment = skill.cornering * paceFactor;
 
   // 1. Full AI pit-lane execution: leave racing line -> speed limit -> queue if box busy -> stop in box -> service -> rejoin!
+  const entryDistance = computeTrackForwardDelta(proj.s, track.pitEntryS) * track.totalLength;
   const approachingPit =
-    needsPit &&
-    ((proj.s >= track.spec.pitEntryS - 0.055 && proj.s <= track.spec.pitEntryS + 0.015) ||
-      car.inPitCorridor) &&
+    needsPit && (entryDistance < Math.max(100, Math.hypot(car.vx, car.vz) * 2.6) && entryDistance > -27 || car.inPitCorridor) &&
     myPitStatus !== 'released';
   const activeInPit =
     myPitStatus === 'in_lane' ||
@@ -1353,16 +1270,12 @@ export function computeAiInput(
           (other.inPitCorridor && other.pitLaneP > pitProj.p && other.pitLaneP <= pitProj.boxP + 0.08))
     );
 
-    const lookAheadP =
-      myPitStatus === 'released'
-        ? Math.min(1, pitProj.p + 0.1)
-        : Math.min(1, Math.max(0.06, pitProj.p + 0.08));
-    const targetSample = getPitPointAtP(track, lookAheadP);
     const side = car.pitBayP === undefined || !car.inPitCorridor || pitProj.p <= .16 || pitProj.p >= .83 ? 0
       : myPitStatus !== 'released' && !anotherCarBusyInBox && Math.abs(pitProj.boxP - pitProj.p) < .09
         ? TEAM_SERVICE_LATERAL : PIT_FAST_LANE_LATERAL;
-    const dx = targetSample.x + targetSample.rx * side - car.x;
-    const dz = targetSample.z + targetSample.rz * side - car.z;
+    const target = pitSteerTarget(track, car, car.inPitCorridor ? pitProj.p : 0, side);
+    const dx = target.x - car.x;
+    const dz = target.z - car.z;
     const targetYaw = Math.atan2(dx, dz);
     let yawErr = targetYaw - car.yaw;
     while (yawErr > Math.PI) yawErr -= Math.PI * 2;

@@ -116,6 +116,10 @@
 .weekend-shell :is(button, a, input, select, summary):focus-visible { outline: 2px solid var(--session-accent); outline-offset: 3px; }
 .weekend-primary { border-color: var(--session-accent); background: var(--session-accent); color: #14202b; font-weight: 850; }
 .weekend-primary:hover:not(:disabled) { background: #fff2ce; color: #081622; }
+.weekend-shell :is(.weekend-primary, .weekend-secondary, .weekend-desks button, .weekend-schedule button):not(:disabled):active {
+  box-shadow: inset 0 0 0 2px var(--session-accent);
+}
+.weekend-primary:not(:disabled):active { background: #ffedc5; }
 .weekend-primary:disabled, .weekend-secondary:disabled { cursor: default; filter: saturate(.4); opacity: .63; }
 .weekend-shell button:not(:disabled), .weekend-shell summary { cursor: pointer; }
 .weekend-text-link, .weekend-sponsor { display: inline-flex; align-items: center; gap: 5px; justify-self: start; text-align: left; color: #bedcf3; font-weight: 750; }
@@ -144,9 +148,17 @@
 .weekend-timing thead { color: #acc4da; text-transform: uppercase; font-size: .63rem; letter-spacing: .05em; }
 .weekend-timing tr[data-player="true"] { background: var(--session-tone); color: var(--session-accent); }
 .weekend-timing tr[data-teammate="true"] { color: #9fe4cf; }
-.weekend-timing th span { display: flex; align-items: center; gap: .35rem; }
+.weekend-grid-entry { cursor: pointer; }
+.weekend-timing .weekend-grid-entry:is(:hover, :focus-within, [data-selected="true"]) { background: #213d54; }
+.weekend-timing .weekend-grid-entry:active { background: #34546d; }
+.weekend-timing .weekend-grid-entry[data-selected="true"] th { box-shadow: inset 2px 0 var(--session-accent); }
+.weekend-grid-entry th button { display: flex; text-align: left; align-items: center; gap: .35rem; width: 100%; min-height: 30px; }
+.weekend-grid-entry th button > svg:last-child { margin-left: auto; flex: none; }
+.weekend-grid-entry th button[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
 .weekend-timing td { white-space: nowrap; font-family: var(--font-mono); }
 .weekend-timing tr > :last-child { text-align: right; }
+.weekend-timing .weekend-grid-detail td { padding: .45rem .65rem; text-align: left; white-space: normal; background: #12273a; font-family: var(--font-sans); }
+.weekend-grid-detail td > span { display: block; color: #c4d9ed; }
 .weekend-calendar, .weekend-points, .weekend-runs { display: grid; gap: 4px; }
 .weekend-calendar li { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; gap: 8px; padding: .4rem .45rem; border-radius: 5px; background: #0e1a28; }
 .weekend-calendar[aria-label="Rally routebook"] li { grid-template-columns: 3ch minmax(0, 1fr) auto; }

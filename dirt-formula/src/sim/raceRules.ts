@@ -19,7 +19,7 @@ import {
   TyreCompound,
 } from '../types/game';
 import { aggregateDamage, CarPhysicsState, createInitialCarPhysics } from './physics';
-import { CompiledTrack, computeTrackForwardDelta, getInterpolatedTrackPoint } from './trackMath';
+import { CompiledTrack, computeTrackForwardDelta, getInterpolatedTrackPoint, getPitPointAtP, PIT_FAST_LANE_LATERAL, projectOntoPit, projectOntoTrack } from './trackMath';
 
 // A shared distance keeps the field in grid order, including through the last corner.
 export function advanceFormation(distance: number, speed: number, length: number, dt: number) {
@@ -479,6 +479,9 @@ export function stepRaceRules(
     const dirDot = fx * proj.tx + fz * proj.tz;
     racer.wrongWay = !phys.inPitCorridor && dirDot < -0.35 && Math.hypot(phys.vx, phys.vz) > 4.5;
     racer.offTrack = phys.offTrack;
+    if (racer.isPlayer && !phys.offTrack && !phys.inPitCorridor && dirDot > .4 && forwardDelta >= 0 && forwardDelta < .02) {
+      phys.safeTrackS = newS;
+    }
 
     // Drift tracking
     racer.isDrifting = phys.isDrifting;
@@ -795,25 +798,47 @@ export function performManualRecovery(
   rules: RaceSessionRules,
   track: CompiledTrack,
   racer: RacerRaceState,
-  phys: CarPhysicsState
-): void {
-  // Place at last valid checkpoint/progress facing forward along track tangent
-  const targetS = racer.lastValidCheckpoint >= 0 ? racer.lastValidS : Math.max(0.01, racer.splineS);
-  const pt = getInterpolatedTrackPoint(track, targetS);
-  phys.x = pt.x;
-  phys.y = pt.y;
-  phys.z = pt.z;
-  phys.vx = 0;
-  phys.vz = 0;
-  phys.yaw = pt.yaw;
-  phys.angularVel = 0;
-  phys.steerAngle = 0;
-  phys.stuckTimer = 0;
-  phys.offTrack = false;
-  racer.wrongWay = false;
-  racer.splineS = targetS;
-  // Preserve checkpoint progress (never advance position or checkpoints!)
-  applyPenalty(rules, racer, 'recovery', 'Track Recovery Assistance', 5);
+  phys: CarPhysicsState,
+  traffic: readonly CarPhysicsState[] = [],
+): boolean {
+  const currentPit = projectOntoPit(track, phys.x, phys.z, phys.pitBayP);
+  const fromPit = currentPit.inPitCorridor && currentPit.p > .07 && currentPit.p < .96 && racer.pitStatus !== 'on_track';
+  // Only use a recent legal location in the same lap. Never back a car across the timing line.
+  const validS = phys.safeTrackS ?? racer.lastValidS;
+  const referenceS = validS <= racer.splineS ? validS : racer.splineS;
+  for (const setback of [0, 8, 18, 34]) {
+    const roadS = Math.max(0, referenceS - setback / track.totalLength);
+    const point = fromPit ? getPitPointAtP(track, Math.max(.05, currentPit.p - setback / track.pitLength))
+      : getInterpolatedTrackPoint(track, roadS);
+    for (const lateral of fromPit ? [PIT_FAST_LANE_LATERAL, 0] : [point.rx * (phys.x - point.x) + point.rz * (phys.z - point.z) < 0 ? -3 : 3, 0]) {
+      const x = point.x + lateral * point.rx, z = point.z + lateral * point.rz;
+      const road = projectOntoTrack(track, x, z);
+      const pit = projectOntoPit(track, x, z, phys.pitBayP);
+      if (fromPit ? !pit.inPitCorridor : road.offTrack || pit.inPitLane || road.s > referenceS + 1.5 / track.totalLength) continue;
+      if (track.staticObstacles.some(obstacle => Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.radius + 2.8)) continue;
+      if (traffic.some(other => {
+        if (other.id === phys.id || Math.abs(other.y - point.y) > 2.2) return false;
+        const dx = x - other.x, dz = z - other.z;
+        const lead = Math.max(0, Math.min(1.3, (dx * other.vx + dz * other.vz) / Math.max(1, other.vx ** 2 + other.vz ** 2)));
+        return Math.hypot(dx - other.vx * lead, dz - other.vz * lead) < 5.2;
+      })) continue;
+
+      Object.assign(phys, {
+        x, y: point.y, z, yaw: Math.atan2(point.tx, point.tz), vx: 0, vz: 0, speed: 0, angularVel: 0, steerAngle: 0,
+        pitch: 0, roll: 0, suspensionBounce: 0, slipAngle: 0, stuckTimer: 0, isDrifting: false, driftScoreThisTick: 0,
+        gear: 1, manualGear: 1, reverseHold: 0, rpmRatio: .22, engineLoad: 0, gearShiftTimer: 0, shiftBlipRpm: 0,
+        lastProj: road, lastPitProj: pit, inPitLane: pit.inPitLane, inPitCorridor: pit.inPitCorridor, inPitBox: pit.inPitBox,
+        pitLaneP: pit.p, pitLimiterActive: pit.inPitLane, surface: fromPit ? 'asphalt' : road.surface, offTrack: false,
+      });
+      racer.splineS = road.s;
+      racer.wrongWay = racer.offTrack = false;
+      racer.totalProgress = racer.totalProgress < 0 ? Math.min(racer.totalProgress, road.s - 1)
+        : Math.min(racer.totalProgress, racer.completedLaps + road.s);
+      applyPenalty(rules, racer, 'recovery', 'Track Recovery Assistance', 5);
+      return true;
+    }
+  }
+  return false;
 }
 
 export function getSortedStandings(racers: RacerRaceState[]): RacerRaceState[] {

@@ -1,5 +1,6 @@
-import { Plus } from 'lucide-react';
-import { COMPOUND_SPECS, getLiveryById } from '../data/cars';
+import { Fragment, useId, useState } from 'react';
+import { ChevronDown, Plus } from 'lucide-react';
+import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { getConstructorStandings } from '../sim/championship';
 import { departureImpact } from '../sim/careerContracts';
@@ -22,20 +23,40 @@ interface WeekendData {
 }
 
 export function WeekendTiming({ rows, title, rally = false }: { rows: TimingOrder; title: string; rally?: boolean }) {
+  const [selected, setSelected] = useState<string>();
+  const gridId = useId();
+  const toggleDriver = (id: string) => setSelected(current => current === id ? undefined : id);
   return (
     <table className="weekend-timing" aria-label={title}>
       <thead><tr><th scope="col">Pos</th><th scope="col">Driver</th><th scope="col">{rally ? 'Start offset' : 'Best lap'}</th></tr></thead>
-      <tbody>{rows.map(({ driver, bestMs }, index) => (
-        <tr key={driver.racerId} data-player={driver.isPlayer} data-teammate={!driver.isPlayer && driver.teamId === 'player_team'}>
+      <tbody>{rows.map(({ driver, bestMs }, index) => {
+        const expanded = selected === driver.racerId;
+        const detailId = gridId + '-' + driver.racerId;
+        const teammate = !driver.isPlayer && driver.teamId === 'player_team';
+        return <Fragment key={driver.racerId}>
+        <tr className="weekend-grid-entry" data-player={driver.isPlayer} data-teammate={teammate} data-selected={expanded}
+          onClick={() => toggleDriver(driver.racerId)}>
           <td>{String(index + 1).padStart(2, '0')}</td>
           <th scope="row">
-            <span><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} />
-              {driver.name}{driver.isPlayer ? ' · You' : driver.teamId === 'player_team' ? ' · Teammate' : ''}
-            </span>
+            <button type="button" aria-expanded={expanded} aria-controls={expanded ? detailId : undefined}
+              aria-label={'Grid details: ' + driver.name} onClick={event => {
+                event.stopPropagation();
+                toggleDriver(driver.racerId);
+              }}>
+              <TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} />
+              {driver.name}{driver.isPlayer ? ' · You' : teammate ? ' · Teammate' : ''}
+              <ChevronDown size={13} aria-hidden="true" />
+            </button>
           </th>
           <td>{rally ? '+' + index * 2 + ' s' : formatRaceTime(bestMs)}</td>
         </tr>
-      ))}</tbody>
+        {expanded && <tr id={detailId} className="weekend-grid-detail"><td colSpan={3}>
+          <strong>{teamName(driver.teamId, driver.liveryId)}</strong>
+          <span>{getCarById(driver.carId).name} · {getLiveryById(driver.liveryId).name}</span>
+          <span>{rally ? 'Road order ' + (index + 1) : bestMs === null ? 'No timed lap' : 'Best lap ' + formatRaceTime(bestMs)}</span>
+        </td></tr>}
+        </Fragment>;
+      })}</tbody>
     </table>
   );
 }

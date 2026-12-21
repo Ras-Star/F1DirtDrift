@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { barrierFoot, BARRIER_HALF_DEPTH, hasOuterBarrier, type CompiledTrack } from '../sim/trackMath';
+import { barrierFoot, BARRIER_HALF_DEPTH, getPitPointAtP, hasOuterBarrier, PIT_LIMIT_END, PIT_LIMIT_START, projectOntoTrack, type CompiledTrack } from '../sim/trackMath';
 import { loadImportedModel } from './importedModels';
 import { disposeResources } from './disposeResources';
 
@@ -43,6 +43,34 @@ export function addGroundedBarriers(group: THREE.Group, track: CompiledTrack, ra
   }
   wall(BARRIER_HALF_DEPTH, -0.30, 0.95, shell);
   wall(BARRIER_HALF_DEPTH + 0.015, rally ? 0.66 : 0.76, 0.90, rail);
+}
+
+export function addPitApproachPaint(group: THREE.Group, track: CompiledTrack) {
+  const stripes: number[] = [];
+  const paint = (p: number, offset: number, depth: number, width: number) => {
+    const points = [-1, 1].flatMap(along => {
+      const at = getPitPointAtP(track, p + along * depth / (2 * track.pitLength));
+      return [-1, 1].map(side => {
+        const lat = offset + side * width / 2;
+        const x = at.x + at.rx * lat, z = at.z + at.rz * lat;
+        const road = projectOntoTrack(track, x, z);
+        const y = Math.max(at.y, road.offTrack ? -Infinity : road.y);
+        return [x, y + .115, z];
+      });
+    });
+    for (const index of [0, 1, 2, 1, 3, 2]) stripes.push(...points[index]);
+  };
+  for (const [start, end] of [[.018, PIT_LIMIT_START], [PIT_LIMIT_END, .985]]) {
+    for (let p = start; p < end; p += 7 / track.pitLength) {
+      for (const offset of [-2.7, 2.7]) paint(p, offset, 4, .19);
+    }
+  }
+  for (const line of [PIT_LIMIT_START, PIT_LIMIT_END]) paint(line, 0, .28, 7.15);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(stripes, 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xc2f2ff, side: THREE.DoubleSide }));
+  mesh.name = 'Pit entry and exit paint';
+  group.add(mesh);
 }
 
 export function addPitDressing(scene: THREE.Group, paddock: THREE.Group, closedVenue: boolean): void {
