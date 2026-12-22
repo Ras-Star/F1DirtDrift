@@ -361,7 +361,7 @@ export function buildTrackScene(
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(3, 3);
-    texture.anisotropy = reducedSceneDetail ? 2 : Math.min(8, textures.asphaltMap.anisotropy);
+    texture.anisotropy = Math.min(isSoftwareGl ? 2 : 8, textures.asphaltMap.anisotropy);
     texture.needsUpdate = true;
     surfaceMaterials.asphalt.map = texture;
     surfaceMaterials.asphalt.needsUpdate = true;
@@ -580,6 +580,12 @@ export function buildTrackScene(
   const pitWallGeo = new THREE.BoxGeometry(0.5, 1, 1);
   const pitWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.3 });
   disposables.push(pitWallGeo, pitWallMat);
+  const segmentCount = track.pitDivider.filter(Boolean).length;
+  const walls = new THREE.InstancedMesh(pitWallGeo, pitWallMat, segmentCount);
+  const caps = new THREE.InstancedMesh(pitWallGeo, new THREE.MeshStandardMaterial(), segmentCount);
+  caps.count = 0;
+  const wall = new THREE.Object3D();
+  let wallIndex = 0;
   for (const [index, exists] of track.pitDivider.entries()) {
     if (!exists) continue;
     const a = pSamples[index], b = pSamples[index + 1];
@@ -589,24 +595,24 @@ export function buildTrackScene(
     const baseline = (a.y + b.y) / 2;
     const foot = Math.min(baseline, groundAt(x, z)) - 0.13;
     const top = baseline + 0.92;
-    const wall = new THREE.Mesh(pitWallGeo, pitWallMat);
     wall.position.set(x, (top + foot) / 2, z);
     wall.rotation.y = Math.atan2(bx - ax, bz - az);
     wall.scale.set(1, top - foot, Math.hypot(bx - ax, bz - az) + 0.12);
+    wall.updateMatrix();
+    walls.setMatrixAt(wallIndex++, wall.matrix);
     const owner = pitTeams.reduce<{ team: typeof pitTeams[number]; delta: number } | undefined>((nearest, team, index) => {
       const delta = Math.abs(TEAM_PIT_BAYS[index] - (a.p + b.p) / 2);
       return !nearest || delta < nearest.delta ? { team, delta } : nearest;
     }, undefined);
     if (owner && owner.delta < .038) {
-      const cap = new THREE.Mesh(pitWallGeo, new THREE.MeshStandardMaterial({ color: getLiveryById(owner.team.liveryId).primary }));
-      cap.position.copy(wall.position).setY(top + .055);
-      cap.rotation.copy(wall.rotation);
-      cap.scale.set(1.18, .11, wall.scale.z);
-      pitWalls.add(cap);
-      disposables.push(cap.material);
+      wall.position.y = top + .055;
+      wall.scale.set(1.18, .11, wall.scale.z);
+      wall.updateMatrix();
+      caps.setMatrixAt(caps.count, wall.matrix);
+      caps.setColorAt(caps.count++, new THREE.Color(getLiveryById(owner.team.liveryId).primary));
     }
-    pitWalls.add(wall);
   }
+  pitWalls.add(walls, caps);
   group.add(pitWalls);
 
   // Pit Signage Helper
@@ -1067,7 +1073,7 @@ export function buildTrackScene(
 
   // 9. The rail follows the same edge as the collision boundary.
   addGroundedBarriers(group, track, startStyle === 'marshal', venue.trim);
-  addBarrierAdvertising(group, track, venueSponsors, reducedSceneDetail);
+  addBarrierAdvertising(group, track, venueSponsors, reducedSceneDetail, disposables);
   addTracksideVerge(group, track, venue, groundAt, reducedSceneDetail, rallyFinishS);
 
   // 10. Official Cruze Games Storefront Sponsor Billboards (facing approaching drivers + double-sided!)

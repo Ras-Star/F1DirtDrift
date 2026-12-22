@@ -67,8 +67,8 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 md:p-8 bg-[#0B0F14]/92 safe-area-inset overflow-y-auto touch-pan-y">
-      <div className="w-full max-w-4xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-5 md:p-7 max-h-[92vh] overflow-y-auto touch-pan-y">
+    <div className="menu-dialog absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-4 md:p-8 bg-[#0B0F14]/92 safe-area-inset">
+      <div className="w-full max-w-4xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-5 md:p-7 menu-scroll-panel">
         {isChampActive && championship?.lastDebrief && <TeamDebriefPanel debrief={championship.lastDebrief} onReview={onDriverReview} />}
         {award && <div className="career-card mt-2"><CertificateDownload award={award} /></div>}
         {/* Header Summary */}

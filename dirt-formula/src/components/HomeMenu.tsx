@@ -27,6 +27,7 @@ import { RaceMode, SaveData, TutorialLesson } from '../types/game';
 import { useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
 
 interface HomeMenuProps {
+  displayControl?: React.ReactNode;
   save: SaveData;
   onSaveDriverName: (name: string) => void;
   audioUnlocked: boolean;
@@ -46,6 +47,7 @@ interface HomeMenuProps {
 
 export const HomeMenu: React.FC<HomeMenuProps> = ({
   save,
+  displayControl,
   onSaveDriverName,
   audioUnlocked,
   onUnlockAudio,
@@ -85,7 +87,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4 md:p-8 safe-area-inset bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-[#0B0F14]/25 overflow-y-auto touch-pan-y">
+    <div className="home-paddock absolute inset-0 z-20 flex flex-col justify-between p-2.5 sm:p-4 md:p-8 safe-area-inset bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-[#0B0F14]/25 overflow-y-auto touch-pan-y">
       {/* Top Broadcast Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3">
@@ -100,7 +102,8 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="home-tools flex flex-wrap items-center gap-3">
+          {displayControl}
           {!audioUnlocked ? (
             <button
               type="button"
@@ -205,7 +208,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
       )}
 
       {/* Main Race Hub Grid (Side-by-side on mobile landscape >= 640px, anchored lower so 3D Paddock shows clearly above) */}
-      <div className="mt-auto mb-1 py-1.5 sm:py-2 md:py-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3.5 md:gap-4 items-end max-w-6xl w-full">
+      <div className="home-dock mt-auto mb-1 py-1.5 sm:py-2 md:py-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3.5 md:gap-4 items-end max-w-6xl w-full">
         {/* Primary Quick Race Focal Anchor */}
         <div className="paddock-feature sm:col-span-5 bg-[#111720]/95 border border-slate-700/80 rounded-lg p-3 sm:p-4 md:p-6">
           <div className="flex items-center justify-between gap-2">

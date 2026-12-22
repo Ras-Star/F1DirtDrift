@@ -10,6 +10,7 @@ export function disposeResources(root: THREE.Object3D, owned: Iterable<Disposabl
     if (mesh.geometry) resources.add(mesh.geometry);
     if (Array.isArray(mesh.material)) mesh.material.forEach((material) => resources.add(material));
     else if (mesh.material) resources.add(mesh.material);
+    if (object instanceof THREE.SkinnedMesh && object.skeleton) resources.add(object.skeleton);
     if (object instanceof THREE.InstancedMesh) resources.add(object);
     const light = object as THREE.DirectionalLight;
     if (light.shadow) resources.add(light.shadow);

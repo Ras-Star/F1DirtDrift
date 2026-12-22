@@ -40,7 +40,8 @@ export async function loadImportedCharacter(name: string): Promise<ImportedChara
   let asset = characterAssets.get(name);
   if (!asset) {
     asset = loader.loadAsync(import.meta.env.BASE_URL + 'models/' + name + '.glb')
-      .then(({ scene, animations }) => ({ template: scene, clips: animations }));
+      .then(({ scene, animations }) => ({ template: scene, clips: animations }))
+      .catch((error) => { characterAssets.delete(name); throw error; });
     characterAssets.set(name, asset);
   }
   const { template, clips } = await asset;

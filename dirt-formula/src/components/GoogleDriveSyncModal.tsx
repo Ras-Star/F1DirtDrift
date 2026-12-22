@@ -222,9 +222,9 @@ export const GoogleDriveSyncModal: React.FC<GoogleDriveSyncModalProps> = ({
       aria-modal="true"
       aria-label="Google Drive Cloud Save"
       data-testid="google-drive-modal"
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#0B0F14]/92 safe-area-inset overflow-y-auto touch-pan-y"
+      className="menu-dialog absolute inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#0B0F14]/92 safe-area-inset"
     >
-      <div className="w-full max-w-2xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto touch-pan-y">
+      <div className="w-full max-w-2xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-6 space-y-4 menu-scroll-panel">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2.5">

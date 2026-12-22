@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DriverAppearance } from '../data/careerRewards';
 import { createRallyVisual } from './rallyVisual';
 import { disposeResources } from './disposeResources';
@@ -965,7 +966,14 @@ export function buildDirtFormulaCar(
   rimBarrelGeo.rotateZ(Math.PI / 2);
   const rotorGeo = new THREE.CylinderGeometry(wheelRadius * 0.46, wheelRadius * 0.46, 0.032, 16);
   rotorGeo.rotateZ(Math.PI / 2);
-  const spokeGeo = new THREE.BoxGeometry(wheelWidth * 0.14, wheelRadius * 0.96, 0.045);
+  // Rigid details spin as one piece; render one shared geometry per rim and tread.
+  const spokeGeo = mergeGeometries(Array.from({ length: 5 }, (_, i) =>
+    new THREE.BoxGeometry(wheelWidth * 0.14, wheelRadius * 0.96, 0.045).rotateX(i * Math.PI / 5)));
+  const treadGeo = hasKnobbyTyres && !isGhost ? mergeGeometries(Array.from({ length: 8 }, (_, i) => {
+    const angle = i * Math.PI / 4;
+    return new THREE.BoxGeometry(wheelWidth * .88, .04, .08).rotateX(-angle)
+      .translate(0, Math.sin(angle) * wheelRadius, Math.cos(angle) * wheelRadius);
+  })) : null;
   const centerlockGeo = new THREE.CylinderGeometry(0.065, 0.075, wheelWidth * 1.07, 8);
   centerlockGeo.rotateZ(Math.PI / 2);
   const ringGeo = new THREE.TorusGeometry(wheelRadius * 0.72, 0.022, 6, 20);
@@ -1032,15 +1040,7 @@ export function buildDirtFormulaCar(
     tyreMesh.castShadow = !isGhost;
     spinGroup.add(tyreMesh);
 
-    if (hasKnobbyTyres && !isGhost) {
-      for (let t = 0; t < 8; t++) {
-        const lug = new THREE.Mesh(new THREE.BoxGeometry(wheelWidth * 0.88, 0.04, 0.08), tyreMat);
-        const a = (t / 8) * Math.PI * 2;
-        lug.position.set(0, Math.sin(a) * wheelRadius, Math.cos(a) * wheelRadius);
-        lug.rotation.x = -a;
-        spinGroup.add(lug);
-      }
-    }
+    if (treadGeo) spinGroup.add(new THREE.Mesh(treadGeo, tyreMat));
 
     const rimBarrel = new THREE.Mesh(rimBarrelGeo, carbonMat);
     spinGroup.add(rimBarrel);
@@ -1052,12 +1052,9 @@ export function buildDirtFormulaCar(
     }
 
     const outerFaceX = wx > 0 ? wheelWidth * 0.44 : -wheelWidth * 0.44;
-    for (let sp = 0; sp < 5; sp++) {
-      const spoke = new THREE.Mesh(spokeGeo, rimMat);
-      spoke.position.x = outerFaceX;
-      spoke.rotation.x = (sp * Math.PI) / 5;
-      spinGroup.add(spoke);
-    }
+    const spokes = new THREE.Mesh(spokeGeo, rimMat);
+    spokes.position.x = outerFaceX;
+    spinGroup.add(spokes);
     const centerNut = new THREE.Mesh(centerlockGeo, nutMat);
     spinGroup.add(centerNut);
 

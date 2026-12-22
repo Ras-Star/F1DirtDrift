@@ -241,8 +241,8 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
     });
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-[#0B0F14]/94 safe-area-inset overflow-y-auto touch-pan-y">
-      <div className="w-full max-w-5xl rounded-lg bg-[#111720] border border-slate-700 p-3 sm:p-4 md:p-6 max-h-[94vh] overflow-y-auto touch-pan-y">
+    <div className="menu-dialog absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-[#0B0F14]/94 safe-area-inset">
+      <div className="w-full max-w-5xl rounded-lg bg-[#111720] border border-slate-700 p-3 sm:p-4 md:p-6 menu-workspace">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2 sm:pb-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -329,6 +329,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
           )}
         </div>
 
+        <div key={step} className="menu-workspace-body">
         {entryNotice && <p role="status" className="mt-2 rounded border border-amber-400/40 px-3 py-2 text-xs text-amber-200">{entryNotice}</p>}
         {competing && !contracted && !canEnter(carId) && <p role="status" className="mt-2 text-xs text-amber-200">Finish an active season or use another eligible chassis to enter.</p>}
 
@@ -500,7 +501,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                     </select>
                   </label>
                   <p className="mt-2 text-xs text-slate-300">Round 1 is scheduled when you enter; later rounds are two weeks apart. You can drive them anytime.</p>
-                  <div className="mt-2 sm:mt-3 space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
+                  <details className="mt-2 sm:mt-3"><summary className="career-button">Season calendar ({calendar.length} rounds)</summary><div className="space-y-2">
                     {calendar.map(({ trackId: id }, i) => {
                       const t = getTrackById(id);
                       return <div
@@ -516,14 +517,17 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                         <Flag className="w-4 h-4 text-amber-400" />
                       </div>;
                     })}
-                  </div>
+                  </div></details>
                 </div>
               ) : (
                 <div>
                   <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                     {mode === 'free_run' ? 'Public test venues' : 'Select Circuit Venue'} ({availableTracks.length} circuits)
                   </div>
-                  <div className="space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
+                  <select aria-label="Circuit venue" value={trackId} onChange={event => setTrackId(event.target.value)} className="compact-venue-picker career-button w-full">
+                    {availableTracks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.country}</option>)}
+                  </select>
+                  <div className="venue-cards space-y-2 max-h-[34vh] sm:max-h-[38vh] overflow-y-auto pr-1 touch-pan-y">
                     {availableTracks.map((t) => {
                       const best = save.bestLapsByTrack[t.id];
                       return (
@@ -1087,6 +1091,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

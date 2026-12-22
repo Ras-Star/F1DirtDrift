@@ -55,6 +55,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
 }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();
   const { isOnline, offlineReady } = useOfflineReadiness();
+  const [section, setSection] = useState('Display');
   const [rebindingModeKey, setRebindingModeKey] = useState(false);
 
   useEffect(() => {
@@ -91,8 +92,8 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
   const previewBottomPx = 6 + Math.round(settings.touch.bottomOffset * 0.35);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 md:p-8 bg-[#0B0F14]/94 safe-area-inset overflow-y-auto touch-pan-y">
-      <div className="w-full max-w-4xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-5 md:p-7 max-h-[92vh] overflow-y-auto touch-pan-y">
+    <div className="menu-dialog absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 md:p-8 bg-[#0B0F14]/94 safe-area-inset">
+      <div className="w-full max-w-4xl rounded-lg bg-[#111720] border border-slate-700 p-4 sm:p-5 md:p-7 menu-workspace">
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
             <button
@@ -142,10 +143,14 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
-          {/* Graphics, Camera & Driving Assists */}
-          <div className="space-y-4">
-            <div className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-3">
+        <nav aria-label="Settings sections" className="settings-sections">
+          {['Display', 'Driving', 'Controls', 'Audio', 'School'].map(name => (
+            <button type="button" key={name} aria-pressed={section === name} className="career-button"
+              onClick={() => { setRebindingModeKey(false); setSection(name); }}>{name}</button>
+          ))}
+        </nav>
+        <div key={section} className="menu-workspace-body">
+            <div hidden={section !== 'Display'} className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-3">
               <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
                 Display & Camera
               </div>
@@ -318,7 +323,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
             </div>
 
             {/* Driving Assists */}
-            <div className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-2.5">
+            <div hidden={section !== 'Driving'} className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
                 Driving Assists
               </div>
@@ -435,11 +440,8 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
                 />
               </label>
             </div>
-          </div>
 
-          {/* Controls, HUD Preview, Tilt & Audio */}
-          <div className="space-y-4">
-            <div className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-3">
+            <div hidden={section !== 'Controls'} className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
                   Steering & Controls
@@ -736,7 +738,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-2.5">
+            <div hidden={section !== 'Audio'} className="p-4 rounded bg-[#161E29] border border-slate-700 space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
                 Audio Levels &amp; Coach
               </div>
@@ -803,11 +805,9 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
                 </label>
               ))}
             </div>
-          </div>
-        </div>
 
         {/* Playable Mini-Tutorials */}
-        <div className="mt-5 p-4 rounded bg-[#161E29] border border-slate-700">
+        <div hidden={section !== 'School'} className="p-4 rounded bg-[#161E29] border border-slate-700">
           <div className="text-xs font-bold uppercase tracking-wider text-amber-400 mb-3">
             Playable Driver School &amp; Hybrid Practice
           </div>
@@ -831,6 +831,7 @@ export const SettingsTutorialModal: React.FC<SettingsTutorialModalProps> = ({
               </button>
             ))}
           </div>
+        </div>
         </div>
       </div>
     </div>

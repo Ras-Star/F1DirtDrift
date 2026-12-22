@@ -132,16 +132,29 @@ export default function App() {
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     const shell = viewportRef.current;
-    if (!ipad || !viewport || !shell) return;
+    if (!mobileDevice || !viewport || !shell) return;
     const update = () => {
-      shell.style.setProperty('--available-height', Math.round(viewport.height) + 'px');
+      // Let CSS track rotation and browser chrome. Only constrain it for a raised keyboard.
+      const editing = document.activeElement?.matches('input, textarea, [contenteditable=true]');
+      if (editing && viewport.height < window.innerHeight) {
+        shell.style.setProperty('--available-height', Math.round(viewport.height) + 'px');
+      } else {
+        shell.style.removeProperty('--available-height');
+      }
       shell.style.setProperty('--visible-top', Math.max(0, Math.round(viewport.offsetTop)) + 'px');
     };
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('focusout', update);
     update();
-    return () => { viewport.removeEventListener('resize', update); viewport.removeEventListener('scroll', update); };
-  }, [ipad]);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('focusout', update);
+    };
+  }, [mobileDevice]);
   const [fullscreenUnavailable, setFullscreenUnavailable] = useState(false);
   const needsFullscreen = screen === 'race' && !webglError && mobileDevice && !fullscreenUnavailable &&
     !installedDisplay && !fullscreenActive && canRequestFullscreen();
@@ -316,8 +329,8 @@ export default function App() {
 
   useLayoutEffect(() => {
     engineRef.current?.setDisplayBlocked(displayBlocked);
-    engineRef.current?.setPaddockCovered(screen === 'setup' || screen === 'weekend');
-  }, [displayBlocked, screen, engineMountKey]);
+    engineRef.current?.setSceneCovered(showDriveModal || ['setup', 'weekend', 'settings', 'results'].includes(screen));
+  }, [displayBlocked, screen, engineMountKey, showDriveModal]);
 
   const handleRaceComplete = useCallback(
     (summary: RaceResultSummary) => {
@@ -430,7 +443,7 @@ export default function App() {
 
     engineRef.current = activeEngine;
     activeEngine.setDisplayBlocked(displayBlockedRef.current);
-    activeEngine.setPaddockCovered(screenRef.current === 'setup' || screenRef.current === 'weekend');
+    activeEngine.setSceneCovered(['setup', 'weekend', 'settings', 'results'].includes(screenRef.current));
 
     activeEngine.onHudUpdate = (snapshot) => setHud(snapshot);
     activeEngine.onRaceFinished = (summary) => handleRaceComplete(summary);
@@ -963,7 +976,7 @@ export default function App() {
   }, [isPortrait, returnToHome, screen]);
 
   return (
-    <main ref={viewportRef} data-ipad={ipad} data-fullscreen={fullscreenActive} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
+    <main ref={viewportRef} data-touch-device={mobileDevice} data-ipad={ipad} data-fullscreen={fullscreenActive} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
       <div inert={displayBlocked} className="absolute inset-0">
       {/* Dedicated WebGL Mount Container */}
       <div
@@ -992,6 +1005,12 @@ export default function App() {
 
       {screen === 'home' && (
         <HomeMenu
+          displayControl={!isPortrait && mobileDevice && !installedDisplay && (
+            <div>
+              <button type="button" onClick={enableFullscreen} className="career-button">{fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}</button>
+              {fullscreenNotice && <p role="status" className="text-xs text-sky-100">{fullscreenNotice}</p>}
+            </div>
+          )}
           save={save}
           onSaveDriverName={(value) => {
             updateSave(previous => setDriverName(previous, value));
@@ -1289,12 +1308,7 @@ export default function App() {
       )}
 
       </div>
-      {screen === 'home' && !isPortrait && mobileDevice && !installedDisplay && (
-        <div className="absolute bottom-1 right-[max(8px,env(safe-area-inset-right))] z-30 max-w-64 rounded bg-slate-950/95 p-1.5 text-right text-xs text-sky-100">
-          <button type="button" onClick={enableFullscreen} className="career-button">{fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}</button>
-          {fullscreenNotice && <p role="status" className="mt-1">{fullscreenNotice}</p>}
-        </div>
-      )}
+
       {displayBlocked && (
         <RotateDeviceGuard
           portrait={isPortrait}

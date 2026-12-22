@@ -30,7 +30,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
   }, [onEnter]);
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between p-4 sm:p-6 md:p-12 safe-area-inset overflow-y-auto touch-pan-y bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-transparent">
+    <div className="absolute inset-0 z-30 flex flex-col justify-between p-4 sm:p-6 md:p-12 safe-area-inset overflow-y-auto touch-pan-y bg-gradient-to-r from-[#0B0F14]/92 via-[#0B0F14]/55 to-transparent">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <BrandMark className="brand-mark size-11 shrink-0 sm:size-14" />

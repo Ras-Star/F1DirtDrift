@@ -1028,9 +1028,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Race Paused"
-          className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-[#0B0F14]/82 pointer-events-auto"
+          className="menu-dialog absolute inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 md:p-6 bg-[#0B0F14]/82 pointer-events-auto"
         >
-          <div className="w-full max-w-xl rounded-lg bg-[#111720]/96 border border-slate-700 p-4 md:p-6 max-h-[90vh] overflow-y-auto touch-pan-y">
+          <div className="w-full max-w-xl rounded-lg bg-[#111720]/96 border border-slate-700 p-4 md:p-6 menu-scroll-panel">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
                 <h2 className="font-display text-xl md:text-2xl font-bold uppercase text-white">

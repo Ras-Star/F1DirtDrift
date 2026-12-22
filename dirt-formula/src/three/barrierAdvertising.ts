@@ -30,7 +30,7 @@ function sponsorStrip(entry: SponsorEntry) {
 }
 
 /** Paint on the existing faces, with one mesh per sponsor and no new colliders. */
-export function addBarrierAdvertising(group: THREE.Group, track: CompiledTrack, sponsors: SponsorEntry[], lowDetail: boolean) {
+export function addBarrierAdvertising(group: THREE.Group, track: CompiledTrack, sponsors: SponsorEntry[], lowDetail: boolean, ownedTextures: { dispose: () => void }[]) {
   if (!sponsors.length) return;
   const panels = sponsors.map(() => ({ vertices: [] as number[], uv: [] as number[] }));
   const add = (a: Point, b: Point, face: number, start: number, end: number, material: number) => {
@@ -72,7 +72,9 @@ export function addBarrierAdvertising(group: THREE.Group, track: CompiledTrack, 
     geo.setAttribute('position', new THREE.Float32BufferAttribute(panel.vertices, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(panel.uv, 2));
     geo.computeVertexNormals();
-    const strip = new THREE.Mesh(geo, sponsorStrip(sponsors[index]));
+    const material = sponsorStrip(sponsors[index]);
+    if (material.map) ownedTextures.push(material.map);
+    const strip = new THREE.Mesh(geo, material);
     strip.name = 'Wall sponsor · ' + sponsors[index].title;
     group.add(strip);
   }

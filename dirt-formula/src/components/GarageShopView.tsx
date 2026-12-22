@@ -124,7 +124,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
   if (tab === 'rewards') {
     const earned = rewards.filter((car) => save.ownedCarIds.includes(car.id)).length;
     return (
-      <section className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none overflow-hidden safe-area-inset" aria-label="Rally Rewards">
+      <section className="absolute inset-0 z-20 flex flex-col justify-between pointer-events-none overflow-hidden safe-area-inset" aria-label="Rally Rewards">
         <header className="mx-3 mt-3 flex flex-wrap items-center gap-2 sm:mx-6 sm:mt-6">
           <button className="pointer-events-auto rounded border border-slate-600 bg-slate-950/90 px-3 py-2 text-xs font-bold" onClick={onBack}>← Paddock</button>
           <button className="pointer-events-auto rounded border border-slate-600 bg-slate-950/90 px-3 py-2 text-xs font-bold" onClick={() => setTab('garage')}>3D Garage</button>
@@ -203,7 +203,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 md:p-6 safe-area-inset">
+    <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 md:p-6 safe-area-inset">
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pointer-events-auto">
         <div className="flex items-center gap-2 sm:gap-3">
@@ -289,12 +289,12 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
       )}
 
       {/* Bottom & Left Docked Panels leaving center 3D car visible */}
-      <div className="mt-auto grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-4 items-end pointer-events-auto max-h-[66vh] sm:max-h-[60vh]">
+      <div className="mt-auto grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-4 items-end pointer-events-auto max-h-[66dvh] sm:max-h-[60dvh]">
         {/* Car Selector & Stat Preview Card */}
         <div
           className={`${
             mobileSubPanel === 'specs' ? 'block' : 'hidden sm:block'
-          } sm:col-span-5 lg:col-span-4 rounded-lg bg-[#0E141D]/92 border border-slate-700 p-2.5 sm:p-3.5 max-h-[58vh] overflow-y-auto touch-pan-y`}
+          } sm:col-span-5 lg:col-span-4 rounded-lg bg-[#0E141D]/92 border border-slate-700 p-2.5 sm:p-3.5 max-h-[58dvh] overflow-y-auto touch-pan-y`}
         >
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -437,7 +437,7 @@ export const GarageShopView: React.FC<GarageShopViewProps> = ({
         <div
           className={`${
             mobileSubPanel === 'catalog' ? 'block' : 'hidden sm:block'
-          } sm:col-span-7 lg:col-span-8 rounded-lg bg-[#0E141D]/92 border border-slate-700 p-3 sm:p-3.5 overflow-y-auto touch-pan-y max-h-[56vh]`}
+          } sm:col-span-7 lg:col-span-8 rounded-lg bg-[#0E141D]/92 border border-slate-700 p-3 sm:p-3.5 overflow-y-auto touch-pan-y max-h-[56dvh]`}
         >
           {tab === 'garage' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

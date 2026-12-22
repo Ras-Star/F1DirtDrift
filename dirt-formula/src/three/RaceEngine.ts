@@ -1,3 +1,4 @@
+import { renderPixelRatio } from './renderBudget';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CHAMPIONSHIP_AI } from '../sim/championship';
@@ -148,6 +149,8 @@ export interface EngineRaceLaunchConfig {
   skipIntro?: boolean;
 }
 
+const _bufferSize = new THREE.Vector2();
+
 export class RaceEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -155,8 +158,10 @@ export class RaceEngine {
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
   private isMobileHardware = false;
-  private paddockCovered = false;
+  private sceneCovered = false;
+  private presentationTime = 0;
   private renderAccumulator = 0;
+  private resizeObserver: ResizeObserver | null = null;
   private textures: ProceduralTextureSet;
   private environmentTarget: THREE.WebGLRenderTarget;
 
@@ -316,7 +321,7 @@ export class RaceEngine {
     this.container = container;
     this.settings = initialSettings;
     this.isMobileHardware = window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    if (this.isMobileHardware && initialSettings.graphics === 'auto') this.autoScale = .78;
+    if (this.isMobileHardware) this.autoScale = .85;
 
     const searchParams =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -325,36 +330,23 @@ export class RaceEngine {
       throw new Error('3D WebGL renderer is unavailable in this browser session (?nowebgl=1).');
     }
 
-    // Detect software WebGL cleanly from GPU renderer string
-    this.isSoftwareGl = (() => {
-      try {
-        const probe = document.createElement('canvas').getContext('webgl2');
-        if (!probe) return true;
-        const ext = probe.getExtension('WEBGL_debug_renderer_info');
-        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
-        const gpu = String(probe.getParameter(param));
-        probe.getExtension('WEBGL_lose_context')?.loseContext();
-        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-      } catch {
-        return true;
-      }
-    })();
-
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !this.isMobileHardware,
-      powerPreference: this.isMobileHardware ? 'low-power' : 'high-performance',
+      antialias: initialSettings.graphics !== 'low',
+      powerPreference: 'high-performance',
     });
+    const gl = this.renderer.getContext();
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl &&
       (initialSettings.graphics === 'high' || (!this.isMobileHardware && initialSettings.graphics !== 'low'));
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.applyResolutionSetting();
-
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h);
+    this.resizeDrawingBuffer(w, h);
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
@@ -362,14 +354,10 @@ export class RaceEngine {
     this.camera = new THREE.PerspectiveCamera(64, w / Math.max(1, h), 0.2, 720);
 
     // Mandatory studio environment map for PBR reflections
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const studio = new RoomEnvironment();
-    this.environmentTarget = pmrem.fromScene(studio, 0.04);
+    this.environmentTarget = this.buildEnvironment();
     this.scene.environment = this.environmentTarget.texture;
-    studio.dispose();
-    pmrem.dispose();
 
-    const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), this.isMobileHardware ? 2 : 12);
+    const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), this.isMobileHardware ? 8 : 12);
     this.textures = createProceduralTextureSet(maxAniso);
 
     // 3-Point Warm/Cool Lighting Rig
@@ -473,11 +461,24 @@ export class RaceEngine {
 
     // The app selects the initial scene after wiring callbacks. Build that scene only once.
     this.attachEvents();
+    this.presentationTime = 0;
+    this.renderAccumulator = 0;
     this.lastTime = performance.now();
     this.scheduleNextTick();
   }
 
+  private buildEnvironment(): THREE.WebGLRenderTarget {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const studio = new RoomEnvironment();
+    const target = pmrem.fromScene(studio, 0.04);
+    studio.dispose();
+    pmrem.dispose();
+    return target;
+  }
+
   private attachEvents(): void {
+    this.resizeObserver = new ResizeObserver(this.handleResize);
+    this.resizeObserver.observe(this.container);
     window.addEventListener('resize', this.handleResize);
     window.visualViewport?.addEventListener('resize', this.handleResize);
     document.addEventListener('fullscreenchange', this.handleResize);
@@ -498,7 +499,6 @@ export class RaceEngine {
     e.preventDefault();
     this.contextLost = true;
     cancelAnimationFrame(this.frameId);
-    clearTimeout(this.frameId);
     if (this.activeMode === 'race') {
       this.setPaused(true);
     }
@@ -508,6 +508,13 @@ export class RaceEngine {
 
   private handleWebGlContextRestored = (): void => {
     this.contextLost = false;
+    this.environmentTarget.dispose();
+    this.environmentTarget = this.buildEnvironment();
+    this.scene.environment = this.environmentTarget.texture;
+    this.handleResize();
+    this.renderScene();
+    this.presentationTime = 0;
+    this.renderAccumulator = 0;
     this.lastTime = performance.now();
     this.scheduleNextTick();
     this.onContextRestored?.();
@@ -517,19 +524,21 @@ export class RaceEngine {
     if (this.disposed || this.contextLost) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    if (!this.resizeDrawingBuffer(w, h)) return;
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
-    this.renderScene();
+    if (!document.hidden && !this.displayBlocked) this.renderScene();
   };
 
   private handleVisibility = (): void => {
     if (document.hidden) {
       this.handleBlur();
+      cancelAnimationFrame(this.frameId);
       return;
     }
-    clearTimeout(this.frameId);
     cancelAnimationFrame(this.frameId);
+    this.presentationTime = 0;
+    this.renderAccumulator = 0;
     this.lastTime = performance.now();
     this.scheduleNextTick();
   };
@@ -686,16 +695,17 @@ export class RaceEngine {
     }
   }
 
+  private resizeDrawingBuffer(width: number, height: number): boolean {
+    const ratio = renderPixelRatio(this.settings.graphics, this.isMobileHardware, this.isSoftwareGl,
+      width, height, window.devicePixelRatio, this.autoScale);
+    const size = this.renderer.getSize(_bufferSize);
+    if (width === size.x && height === size.y && ratio === this.renderer.getPixelRatio()) return false;
+    this.renderer.setDrawingBufferSize(width, height, ratio);
+    return true;
+  }
+
   private applyResolutionSetting(): void {
-    if (this.isSoftwareGl) {
-      this.renderer.setPixelRatio(this.isMobileHardware ? 0.62 : 1);
-      return;
-    }
-    const maxDpr = Math.min(window.devicePixelRatio || 1, this.isMobileHardware ? 1.25 : 2);
-    if (this.settings.graphics === 'low') this.renderer.setPixelRatio(this.isMobileHardware ? 0.62 : 0.75);
-    else if (this.settings.graphics === 'medium') this.renderer.setPixelRatio(this.isMobileHardware ? 0.82 : 1);
-    else if (this.settings.graphics === 'high') this.renderer.setPixelRatio(maxDpr);
-    else this.renderer.setPixelRatio(Math.max(this.isMobileHardware ? 0.62 : 0.75, Math.min(maxDpr, this.autoScale * maxDpr)));
+    this.resizeDrawingBuffer(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
   }
 
   public setTouchInput(input: Partial<ControlInput>): void {
@@ -743,6 +753,7 @@ export class RaceEngine {
 
   public setPaused(paused: boolean): void {
     if (this.activeMode !== 'race' || (!paused && this.displayBlocked)) return;
+    if (!paused && (document.hidden || this.contextLost)) return;
     if (paused && this.racePhase !== 'finished' && this.racePhase !== 'paused') {
       this.accumulator = 0;
       this.phaseBeforePause = this.racePhase;
@@ -756,6 +767,8 @@ export class RaceEngine {
       this.racePhase = this.phaseBeforePause === 'formation' ? 'formation'
         : this.phaseBeforePause === 'intro_cam' && this.introCamTimer > 0 ? 'intro_cam'
           : this.rules && this.rules.countdownLights >= 0 ? 'countdown' : 'racing';
+      this.presentationTime = 0;
+      this.renderAccumulator = 0;
       this.lastTime = performance.now();
       this.pushHudSnapshot();
     }
@@ -1131,7 +1144,7 @@ export class RaceEngine {
     this.conditions = null;
     if (this.safetyCar) {
       this.scene.remove(this.safetyCar);
-      disposeResources(this.safetyCar, Object.values(this.textures));
+      disposeResources(this.safetyCar);
       this.safetyCar = null;
     }
     if (this.trackScene) {
@@ -1635,6 +1648,8 @@ export class RaceEngine {
       this.updateRaceCamera(1);
     }
     if (!this.displayBlocked) soundEngine.playCrowdCheer();
+    this.presentationTime = 0;
+    this.renderAccumulator = 0;
     this.lastTime = performance.now();
     if (this.displayBlocked) this.setDisplayBlocked(true);
     else this.pushHudSnapshot();
@@ -1645,8 +1660,8 @@ export class RaceEngine {
     this.frameId = requestAnimationFrame(() => this.tick());
   }
 
-  public setPaddockCovered(covered: boolean): void {
-    this.paddockCovered = covered;
+  public setSceneCovered(covered: boolean): void {
+    this.sceneCovered = covered;
   }
 
   private renderScene(): void {
@@ -1656,23 +1671,25 @@ export class RaceEngine {
 
   private tick(): void {
     if (this.disposed || this.contextLost) return;
-    if (document.hidden) {
-      this.frameId = window.setTimeout(() => this.tick(), 300);
-      return;
-    }
+    if (document.hidden) return;
     const now = performance.now();
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    if (this.paddockCovered && this.activeMode === 'menu_flyover') {
+    if (this.displayBlocked || this.sceneCovered) {
       this.scheduleNextTick();
       return;
     }
     const wallDt = Math.min(MAX_FRAME_TIME, Math.max(0, rawDt));
+    if (this.activeMode === 'race' && this.racePhase === 'paused') {
+      this.pollGamepadInput();
+      this.scheduleNextTick();
+      return;
+    }
     this.elapsedTotal += wallDt;
 
     // Auto graphics scaling on slow GPUs
     if (!this.isSoftwareGl && this.settings.graphics === 'auto') {
-      if (rawDt > 0.036) {
+      if (rawDt > 0.029) {
         this.fastFrameCount = 0;
         this.slowFrameCount++;
         if (this.slowFrameCount > 25 && this.autoScale > 0.4) {
@@ -1691,21 +1708,19 @@ export class RaceEngine {
       }
     }
 
-    if (this.activeMode === 'menu_flyover') {
-      this.updateMenuFlyover(wallDt);
-    } else if (this.activeMode === 'garage') {
-      this.updateGarageShowroom(wallDt);
-    } else if (this.activeMode === 'race' && !this.displayBlocked) {
-      this.updateRaceFrame(wallDt, now);
-    } else if (this.activeMode === 'podium') {
-      this.updatePodium();
-    }
-
-    const renderInterval = this.isMobileHardware && this.settings.graphics !== 'high'
-      ? this.settings.graphics === 'low' ? 1 / 30 : 1 / 40 : 0;
+    // Share one presentation cadence. Physics consumes the accumulated time in fixed steps.
+    const interval = this.isSoftwareGl || this.settings.graphics === 'low' ||
+      (this.isMobileHardware && this.activeMode !== 'race') ? 1 / 30 : 1 / 60;
     this.renderAccumulator += wallDt;
-    if (renderInterval === 0 || this.renderAccumulator >= renderInterval) {
-      if (renderInterval > 0) this.renderAccumulator %= renderInterval;
+    this.presentationTime += wallDt;
+    if (this.renderAccumulator + .0005 >= interval) {
+      this.renderAccumulator = Math.max(0, this.renderAccumulator - interval) % interval;
+      const elapsed = this.presentationTime;
+      this.presentationTime = 0;
+      if (this.activeMode === 'menu_flyover') this.updateMenuFlyover(elapsed);
+      else if (this.activeMode === 'garage') this.updateGarageShowroom(elapsed);
+      else if (this.activeMode === 'race') this.updateRaceFrame(elapsed, now);
+      else if (this.activeMode === 'podium') this.updatePodium();
       this.renderScene();
     }
     this.scheduleNextTick();
@@ -1776,7 +1791,9 @@ export class RaceEngine {
   private pollGamepadInput(): ControlInput {
     const out: ControlInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return out;
-    const pads = navigator.getGamepads();
+    // Embedded browsers can expose getGamepads but block access by permissions policy.
+    let pads: (Gamepad | null)[];
+    try { pads = navigator.getGamepads(); } catch { return out; }
     let pad: Gamepad | null = null;
     for (let i = 0; i < pads.length; i++) {
       if (pads[i] && pads[i]!.connected) {
@@ -3478,7 +3495,7 @@ export class RaceEngine {
     if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
-    clearTimeout(this.frameId);
+    this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     window.visualViewport?.removeEventListener('resize', this.handleResize);
     document.removeEventListener('fullscreenchange', this.handleResize);
