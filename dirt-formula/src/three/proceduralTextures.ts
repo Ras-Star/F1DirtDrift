@@ -472,22 +472,22 @@ function drawSponsorPanel(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = entry.accentColor;
   ctx.font = 'bold 18px sans-serif';
-  ctx.fillText(entry.eyebrow, textX, 62);
+  ctx.fillText(entry.eyebrow, textX, 62, 292);
 
   ctx.fillStyle = '#F8FAFC';
   ctx.font = entry.title.length > 14 ? '900 32px sans-serif' : '900 38px sans-serif';
-  ctx.fillText(entry.title, textX, 110);
+  ctx.fillText(entry.title, textX, 110, 292);
 
   ctx.fillStyle = '#CBD5E1';
   ctx.font = '600 18px sans-serif';
-  ctx.fillText(entry.tagline.slice(0, 34), textX, 146);
+  ctx.fillText(entry.tagline, textX, 146, 296);
 
   // Store URL badge
   ctx.fillStyle = entry.accentColor;
-  ctx.fillRect(textX, 174, 218, 38);
+  ctx.fillRect(textX, 174, 292, 38);
   ctx.fillStyle = '#090D16';
   ctx.font = '900 20px sans-serif';
-  ctx.fillText(entry.storeUrl, textX + 16, 200);
+  ctx.fillText(entry.storeUrl, textX + 12, 200, 268);
 }
 
 export function createSponsorBillboardTexture(entry: SponsorEntry): THREE.CanvasTexture {
@@ -638,4 +638,38 @@ export function updateTelemetryDisplaySurface(
   }
 
   texture.needsUpdate = true;
+}
+
+/** A dedicated wide layout keeps the start bridge readable at speed. */
+export function createGantryTexture(venue: string, sponsor: SponsorEntry, trim: number) {
+  const [canvas, ctx] = makeCanvas(1024, 128);
+  const accent = '#' + trim.toString(16).padStart(6, '0');
+  const background = ctx.createLinearGradient(0, 0, 0, 128);
+  background.addColorStop(0, '#263447');
+  background.addColorStop(1, '#080f1b');
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, 1024, 128);
+  ctx.fillStyle = sponsor.bgColor;
+  ctx.fillRect(708, 0, 316, 128);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 119, 1024, 9);
+  ctx.fillRect(704, 0, 5, 119);
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      ctx.fillStyle = (row + col) % 2 ? '#e9f1fa' : '#070c12';
+      ctx.fillRect(18 + col * 22, 16 + row * 22, 22, 22);
+    }
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'italic 900 64px Arial';
+  ctx.fillText(venue.toUpperCase(), 130, 82, 548);
+  ctx.fillStyle = sponsor.accentColor;
+  ctx.font = 'bold 18px Arial';
+  ctx.fillText('PRESENTED BY', 733, 40);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'italic 900 38px Arial';
+  ctx.fillText(sponsor.title.toUpperCase(), 731, 87, 268);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }

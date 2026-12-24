@@ -1,3 +1,6 @@
+import { hasScenerySpace, billboardSites } from './venueSites';
+import { getPitPointAtP } from '../sim/trackMath';
+import { RALLY_SERVICE_S } from '../sim/rallyRoute';
 import * as THREE from 'three';
 import type { VenueDesign } from '../data/venueDesign';
 import type { TeamSession } from '../types/game';
@@ -14,20 +17,63 @@ export function addVenueDistricts(group: THREE.Group, track: CompiledTrack, styl
   const industrial = style.pit === 'containers' || style.pit === 'hangar' || style.pit === 'workshops';
   const apron: number[] = [];
   const paint: number[] = [];
-  const placeModel = (asset: string, x: number, z: number, yaw: number, targetHeight: number) => {
+  const reserved = billboardSites(track, rallyFinish).map(site => ({ ...site, radius: 5 }));
+  const placeModel = (asset: string, x: number, z: number, yaw: number, targetHeight: number, radius = 9) => {
+    if (!hasScenerySpace(track, x, z, radius) ||
+        reserved.some(other => Math.hypot(other.x - x, other.z - z) < other.radius + radius)) return;
+    reserved.push({ x, z, yaw, radius });
     void loadImportedModel(asset).then((model) => {
       if (group.userData.disposed) {
         disposeResources(model);
         return;
       }
       const bounds = new THREE.Box3().setFromObject(model);
-      const scale = targetHeight / Math.max(.1, bounds.max.y - bounds.min.y);
-      model.position.set(x, ground(x, z) - bounds.min.y * scale - .22, z);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const scale = Math.min(targetHeight / Math.max(.1, size.y), radius * 2 / Math.hypot(size.x, size.z));
+      center.y = bounds.min.y;
+      center.multiplyScalar(scale).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      model.position.set(x, ground(x, z) - .035, z).sub(center);
+      model.name = asset;
       model.rotation.y = yaw;
       model.scale.setScalar(scale);
       group.add(model);
     }).catch(() => { /* The grounded streets and the existing paddock do not depend on imported props. */ });
   };
+
+  const variant = track.spec.unlockOrder;
+  const stands = ['grand_stand_awning', 'grand_stand_covered_round', 'grand_stand_round'];
+  const factories = ['building_k', 'building_l', 'building_q'];
+  const lights = style.pit === 'hangar' || urban ? 'light_post_modern' : 'light_post_large';
+  const tower = variant % 2 ? 'banner_tower_green' : 'banner_tower_red';
+  const station = (fraction: number, side: number, asset: string, height: number, radius: number) => {
+    const at = getInterpolatedTrackPoint(track, fraction);
+    const cross = side * (at.width / 2 + radius + 8);
+    placeModel('kenney-venue-' + asset, at.x + at.rx * cross, at.z + at.rz * cross,
+      at.yaw + side * Math.PI / 2, height, radius);
+  };
+  const finish = rallyFinish ?? 1;
+  station(.011, 1, 'flag_green', 4, 2);
+  station(finish - .012, -1, 'flag_checkers', 4, 2);
+  station(.33 * finish, 1, tower, 8, 3);
+  station(.67 * finish, -1, stands[variant % stands.length], 6, 10);
+  station(.16 * finish, -1, lights, 9, 3);
+  if (!lowDetail) {
+    station(.76 * finish, 1, lights, 9, 3);
+    station(.39 * finish, -1, 'radar_equipment', 3, 3);
+    if (industrial) station(.82 * finish, 1, 'chimney_large', 24, 6);
+  }
+  if (track.pitEnabled) {
+    const garages = ['pits_garage', 'pits_office', 'pits_garage_closed'];
+    garages.forEach((asset, index) => {
+      const at = getPitPointAtP(track, .33 + .17 * index);
+      placeModel('kenney-venue-' + asset, at.x + at.rx * 36, at.z + at.rz * 36,
+        Math.atan2(at.tx, at.tz) + Math.PI / 2, index === 1 ? 10 : 5, 8);
+    });
+  } else {
+    station(RALLY_SERVICE_S, -1, 'press-tent', 3.6, 5);
+    for (const delta of [-.012, .012]) station(RALLY_SERVICE_S + delta, -1, 'pylon', 1.2, .8);
+  }
 
   for (const [index, fraction] of (lowDetail ? [.23, .58] : [.19, .46, .72]).entries()) {
     if (rallyFinish !== undefined && fraction > rallyFinish - .04) continue;
@@ -64,7 +110,7 @@ export function addVenueDistricts(group: THREE.Group, track: CompiledTrack, styl
       const at = coordinate(street + 15 + (block % 2) * 6, along);
       if (!clear(at.x, at.z, 16)) continue;
       const asset = urban ? block % 2 ? 'kenney-venue-offices' : 'kenney-venue-hotel'
-        : industrial ? 'kenney-venue-depot' : 'kenney-building-house';
+        : industrial ? 'kenney-venue-' + factories[(variant + block + index) % factories.length] : 'kenney-building-house';
       const height = urban ? 13 + block * 6 + index * 2 : industrial ? 5.5 + block * 1.25 : 4 + (block % 2);
       placeModel(asset, at.x, at.z, point.yaw + Math.PI / 2 * side, height);
     }

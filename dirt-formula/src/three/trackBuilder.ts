@@ -1,3 +1,5 @@
+import { createGantryTexture } from './proceduralTextures';
+import { billboardSites } from './venueSites';
 import * as THREE from 'three';
 import { getLiveryById } from '../data/cars';
 import { groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
@@ -758,7 +760,7 @@ export function buildTrackScene(
   boxSignMesh.position.set(-5.4, 3.6, 0);
   boxSignMesh.rotation.y = Math.PI;
   pitBoxGroup.add(boxSignMesh);
-  disposables.push(boxSignMat);
+  disposables.push(boxSignMat, boxSignMat.map!);
 
   if (track.pitEnabled) addVenuePaddock(pitBoxGroup, venue);
   const pitReleaseLamp = new THREE.Mesh(
@@ -804,10 +806,22 @@ export function buildTrackScene(
     const panelCanvas = document.createElement('canvas'); panelCanvas.width = 512; panelCanvas.height = 96;
     const panelContext = panelCanvas.getContext('2d');
     if (panelContext) {
-      panelContext.fillStyle = livery.secondary; panelContext.fillRect(0, 0, 512, 96);
-      panelContext.fillStyle = livery.primary; panelContext.fillRect(0, 0, 12, 96);
-      panelContext.fillStyle = livery.accent; panelContext.font = '700 38px Arial';
-      panelContext.fillText(String(bayIndex + 1).padStart(2, '0') + '  ' + team.name.toUpperCase(), 24, 62, 466);
+      panelContext.fillStyle = '#09121e';
+      panelContext.fillRect(0, 0, 512, 96);
+      panelContext.fillStyle = livery.primary;
+      panelContext.fillRect(0, 0, 92, 96);
+      panelContext.fillStyle = livery.accent;
+      panelContext.fillRect(92, 0, 8, 96);
+      panelContext.fillRect(100, 90, 412, 6);
+      panelContext.fillStyle = '#ffffff';
+      panelContext.font = 'italic 900 53px Arial';
+      panelContext.strokeStyle = '#0009';
+      panelContext.lineWidth = 5;
+      const number = String(bayIndex + 1).padStart(2, '0');
+      panelContext.strokeText(number, 16, 66);
+      panelContext.fillText(number, 16, 66);
+      panelContext.font = 'italic 900 37px Arial';
+      panelContext.fillText(team.name.toUpperCase(), 116, 60, 380);
     }
     const panelTexture = new THREE.CanvasTexture(panelCanvas); panelTexture.colorSpace = THREE.SRGBColorSpace;
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(7.1, 1.25), new THREE.MeshBasicMaterial({ map: panelTexture, toneMapped: false }));
@@ -816,6 +830,16 @@ export function buildTrackScene(
     panel.material.side = THREE.DoubleSide;
     panel.scale.x = .72;
     bay.add(panel);
+    // Strip lighting and recessed shutters sit behind the waiting crew, outside the driving lane.
+    const shutter = new THREE.Mesh(new THREE.BoxGeometry(.16, 3, 3.5),
+      new THREE.MeshStandardMaterial({ color: livery.secondary, roughness: .62, metalness: .35 }));
+    shutter.position.set(-3.58, 1.52, 0);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(.18, .34, 3.5), trimMat);
+    stripe.position.set(-3.56, 1.07, 0);
+    const workLight = new THREE.Mesh(new THREE.BoxGeometry(5.9, .06, .12),
+      new THREE.MeshBasicMaterial({ color: 0xdaf6ff, toneMapped: false }));
+    workLight.position.set(0, 3.12, -1.6);
+    bay.add(shutter, stripe, workLight);
     if (hasPitDivider(track, p)) {
       const wallBoard = new THREE.Mesh(new THREE.PlaneGeometry(4.6, .60), panel.material);
       wallBoard.position.set(stop.x + stop.rx * PIT_WALL_MID_LAT, stop.y + 1.16, stop.z + stop.rz * PIT_WALL_MID_LAT);
@@ -891,11 +915,13 @@ export function buildTrackScene(
   banner.position.set(0, 6.95, 0);
 
   // Mount crisp Cruze Games Sponsor faces on BOTH sides of the Start/Finish Gantry
+  const bridge = createGantryTexture(track.spec.name, venueSponsors[0], venue.trim);
+  disposables.push(bridge);
   const gantrySponsorMat = new THREE.MeshStandardMaterial({
-    map: sponsorTexPool[0],
+    map: bridge,
     roughness: 0.35,
     emissive: new THREE.Color(0xffffff),
-    emissiveMap: sponsorTexPool[0],
+    emissiveMap: bridge,
     emissiveIntensity: isNight ? 0.72 : 0.22,
   });
   const gantryFaceFront = new THREE.Mesh(new THREE.PlaneGeometry(startPt.width * 0.96, 1.9), gantrySponsorMat);
@@ -1079,27 +1105,16 @@ export function buildTrackScene(
   // 10. Official Cruze Games Storefront Sponsor Billboards (facing approaching drivers + double-sided!)
   const digitalBoards: Array<{ material: THREE.MeshStandardMaterial; offset: number }> = [];
   const screenCanvas = document.createElement('canvas');
-  screenCanvas.width = 256; screenCanvas.height = 128;
+  screenCanvas.width = 512; screenCanvas.height = 256;
   const screenContext = screenCanvas.getContext('2d');
+  screenContext?.scale(2, 2);
   const screenTexture = new THREE.CanvasTexture(screenCanvas);
   screenTexture.colorSpace = THREE.SRGBColorSpace;
   disposables.push(screenTexture);
   let screenSlot = -1;
   let screenStatus = '';
-  const billboardSpots = [0.06, 0.13, 0.22, 0.30, 0.38, 0.46, 0.54, 0.60, 0.68, 0.75, 0.82, 0.89, 0.94];
-  billboardSpots.forEach((frac, idx) => {
-    const s = getInterpolatedTrackPoint(track, frac);
+  billboardSites(track, rallyFinishS).forEach(({ x: bx, z: bz, yaw }, idx) => {
     const tex = sponsorTexPool[idx % sponsorTexPool.length];
-    let effSide = isPitOpeningOnRightSide(track, frac) ? -1 : idx % 2 === 0 ? -1 : 1;
-    let dist = s.width * 0.5 + 8.6;
-    let bx = s.x + s.rx * effSide * dist;
-    let bz = s.z + s.rz * effSide * dist;
-    if (!isClearOfPit(bx, bz, 8.2)) {
-      effSide = -1;
-      bx = s.x - s.rx * dist;
-      bz = s.z - s.rz * dist;
-    }
-
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.6 });
     const faceMat = new THREE.MeshStandardMaterial({
       map: tex,
@@ -1111,8 +1126,8 @@ export function buildTrackScene(
     if (idx % 3 === 0) digitalBoards.push({ material: faceMat, offset: idx });
     const bbGroup = new THREE.Group();
     bbGroup.position.set(bx, groundAt(bx, bz), bz);
-    // Aim +Z billboard face UPSTREAM toward oncoming drivers so artwork is clearly visible!
-    bbGroup.lookAt(s.x - s.tx * 28, s.y + 3.4, s.z - s.tz * 28);
+    bbGroup.rotation.y = yaw;
+    bbGroup.name = 'Trackside billboard';
     const panel = new THREE.Mesh(new THREE.BoxGeometry(9.8, 4.9, 0.35), frameMat);
     panel.position.y = 4.25;
     const faceFront = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 4.5), faceMat);
@@ -1120,33 +1135,19 @@ export function buildTrackScene(
     const faceBack = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 4.5), faceMat);
     faceBack.position.set(0, 4.25, -0.19);
     faceBack.rotation.y = Math.PI;
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.25, 8), frameMat);
-    legL.position.set(-3.6, 2.1, 0);
-    const legR = legL.clone();
-    legR.position.x = 3.6;
-    bbGroup.add(panel, faceFront, faceBack, legL, legR);
+    bbGroup.add(panel, faceFront, faceBack);
+    for (const side of [-3.6, 3.6]) {
+      const foot = groundAt(bx + side * Math.cos(yaw), bz - side * Math.sin(yaw)) - bbGroup.position.y - .15;
+      const height = Math.max(.2, 4.25 - foot);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(.18, .22, height, 8), frameMat);
+      leg.position.set(side, foot + height / 2, 0);
+      bbGroup.add(leg);
+    }
     group.add(bbGroup);
     disposables.push(frameMat, faceMat);
   });
 
-  // Double-sided Sponsor Banner Panels mounted flush on top/face of Pit Wall!
-  [0.25, 0.42, 0.58, 0.74].forEach((p, idx) => {
-    const pt = getPitPointAtP(track, p);
-    const tex = sponsorTexPool[idx % sponsorTexPool.length];
-    const pMat = new THREE.MeshStandardMaterial({
-      map: tex,
-      roughness: 0.38,
-      side: THREE.DoubleSide,
-      emissive: new THREE.Color(0xffffff),
-      emissiveMap: tex,
-      emissiveIntensity: isNight ? 0.65 : 0.22,
-    });
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 1.35), pMat);
-    panel.position.set(pt.x - pt.rx * 4.58, pt.y + 1.05, pt.z - pt.rz * 4.58);
-    panel.rotation.y = Math.atan2(pt.tx, pt.tz) - Math.PI / 2;
-    group.add(panel);
-    disposables.push(pMat);
-  });
+  // Divider sponsorship is painted directly on the physical wall by addBarrierAdvertising.
 
   // Grounded stands have structural frames, aisles and seated fans. Spectators are batched.
   const standTierMat = new THREE.MeshStandardMaterial({ color: 0x8c9399, roughness: .94 });
@@ -1687,6 +1688,11 @@ export function buildTrackScene(
         screenContext.fillText('DIRT FORMULA  /  LIVE', 14, 32);
         screenContext.fillStyle = '#effbff'; screenContext.font = 'bold 29px sans-serif';
         screenContext.fillText(status, 14, 79, 228);
+        screenContext.fillStyle = '#'+venue.trim.toString(16).padStart(6, '0');
+        screenContext.fillRect(0, 94, 256, 34);
+        screenContext.fillStyle = '#081426';
+        screenContext.font = '900 16px sans-serif';
+        screenContext.fillText(track.spec.name.toUpperCase(), 14, 117, 228);
         screenTexture.needsUpdate = true;
       }
       digitalBoards.forEach(({ material, offset }) => {
