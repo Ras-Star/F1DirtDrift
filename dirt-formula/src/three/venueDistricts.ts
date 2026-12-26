@@ -53,6 +53,11 @@ export function addVenueDistricts(group: THREE.Group, track: CompiledTrack, styl
       at.yaw + side * Math.PI / 2, height, radius);
   };
   const finish = rallyFinish ?? 1;
+  station(finish - .006, 1, 'flag_checkers_small', 3, 1.5);
+  if (!['dunes', 'mesas', 'breakwater'].includes(style.skyline)) {
+    station(.27 * finish, -1, 'tree_large', 8, 5);
+    station(.71 * finish, 1, 'tree_small', 5, 3);
+  }
   station(.011, 1, 'flag_green', 4, 2);
   station(finish - .012, -1, 'flag_checkers', 4, 2);
   station(.33 * finish, 1, tower, 8, 3);
@@ -64,6 +69,9 @@ export function addVenueDistricts(group: THREE.Group, track: CompiledTrack, styl
     if (industrial) station(.82 * finish, 1, 'chimney_large', 24, 6);
   }
   if (track.pitEnabled) {
+    const exit = getPitPointAtP(track, .85);
+    placeModel('kenney-venue-light_colored', exit.x + exit.rx * 10, exit.z + exit.rz * 10,
+      Math.atan2(exit.tx, exit.tz) + Math.PI, 3.2, 1.3);
     const garages = ['pits_garage', 'pits_office', 'pits_garage_closed'];
     garages.forEach((asset, index) => {
       const at = getPitPointAtP(track, .33 + .17 * index);
@@ -71,6 +79,8 @@ export function addVenueDistricts(group: THREE.Group, track: CompiledTrack, styl
         Math.atan2(at.tx, at.tz) + Math.PI / 2, index === 1 ? 10 : 5, 8);
     });
   } else {
+    station(RALLY_SERVICE_S - .022, -1, 'tent_closed_long', 4, 7);
+    station(RALLY_SERVICE_S + .022, -1, 'tent_long', 4, 7);
     station(RALLY_SERVICE_S, -1, 'press-tent', 3.6, 5);
     for (const delta of [-.012, .012]) station(RALLY_SERVICE_S + delta, -1, 'pylon', 1.2, .8);
   }

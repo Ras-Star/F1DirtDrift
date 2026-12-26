@@ -1371,6 +1371,15 @@ export function updateCarRigAnimation(
       (arm.shoulderPos.z + _vHand.z) * 0.45
     );
 
+    const win = rig.root.userData.victory;
+    if (win && !isRightHand) {
+      const t = (performance.now() - win.start) / 1000;
+      const lift = win.still ? 1 : Math.min(1, t * 3);
+      const beat = win.still ? 0 : Math.sin(Math.min(t, Math.PI) * 6);
+      const pump = win.gesture === 'pump';
+      _vElbow.lerp(_vHandbrakeGrip.set(_vShoulder.x + .14, _vShoulder.y + .19 + (pump ? beat * .07 : 0), _vShoulder.z + .1), lift);
+      _vHand.lerp(_vHandbrakeGrip.set(_vShoulder.x + .14 + (pump ? 0 : beat * .13), _vShoulder.y + .45 + (pump ? beat * .08 : 0), _vShoulder.z + .12), lift);
+    }
     positionLimbSegment(arm.upperArm, _vShoulder, _vElbow);
     positionLimbSegment(arm.forearm, _vElbow, _vHand);
 

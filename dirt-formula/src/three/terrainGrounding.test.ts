@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { BoxGeometry, Object3D, PlaneGeometry, Vector3 } from 'three';
-import { fitWheelContact, groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
+import { TRACKS } from '../data/tracks';
+import { compileTrack } from '../sim/trackMath';
+import { weekendLayout } from '../sim/rallyRoute';
+import { gradePitTerrain, fitWheelContact, groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
 
 test('The grounding sampler agrees with the actual two triangles; a rotated instance sits against the mesh', () => {
   const plane = new PlaneGeometry(10, 10, 1, 1);
@@ -42,4 +45,26 @@ test('Wheel contact follows the road triangles, pitches uphill and rolls toward 
   assert.ok(pose.pitch < 0, 'The nose rises as the front wheels climb');
   assert.ok(pose.roll > 0, 'The right tyres rise on the high side');
   assert.ok(Math.abs(pose.y - .5) < 1e-8);
+});
+
+test('Pit pavement stays above terrain on both detail levels across the calendar', () => {
+  for (const mode of [undefined, 'world'] as const) for (const venue of TRACKS) {
+    const track = compileTrack(weekendLayout(venue, mode));
+    const radius = Math.max(...track.samples.map(p => Math.max(Math.abs(p.x), Math.abs(p.z)))) + 240;
+    const size = Math.max(1560, Math.ceil(radius / 40) * 80);
+    for (const budget of [112, 144]) {
+      const segments = Math.min(budget, Math.round(size / 17.75));
+      const plane = new PlaneGeometry(size, size, segments, segments);
+      plane.rotateX(-Math.PI / 2);
+      const pos = plane.attributes.position;
+      // Stress the full ribbon with a hillside higher than any pit.
+      for (let i = 0; i < pos.count; i++) pos.setY(i, 1000);
+      gradePitTerrain(track, pos, size, segments);
+      const ground = makeRenderedGround(pos, size, segments);
+      for (const p of track.pitSamples) for (const offset of [-3.85, -1.7, 0, 2.55, 3.85]) {
+        assert.ok(ground(p.x + offset * p.rx, p.z + offset * p.rz) < p.y, venue.id);
+      }
+      plane.dispose();
+    }
+  }
 });

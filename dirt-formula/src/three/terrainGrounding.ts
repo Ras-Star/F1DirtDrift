@@ -1,3 +1,4 @@
+import type { CompiledTrack } from '../sim/trackMath';
 import type { BufferAttribute, BufferGeometry, InterleavedBufferAttribute, Object3D } from 'three';
 
 export function makeRenderedGround(
@@ -69,4 +70,23 @@ export function fitWheelContact(frontLeft: ContactPoint, frontRight: ContactPoin
     pitch: clampTilt(-Math.atan2(front - rear, wheelbase)),
     roll: clampTilt(Math.atan2(right - left, width)),
   };
+}
+
+/** Lower all four corners of each terrain cell touched by the paved pit ribbon.
+ * Sampling only the centre leaves triangles cutting across slopes between vertices. */
+export function gradePitTerrain(track: CompiledTrack, positions: BufferAttribute | InterleavedBufferAttribute,
+  size: number, segments: number) {
+  if (!track.pitEnabled) return;
+  const cell = size / segments;
+  const index = (v: number) => Math.max(0, Math.min(segments - 1, Math.floor((v + size / 2) / cell)));
+  for (let i = 1; i < track.pitSamples.length; i++) {
+    const a = track.pitSamples[i - 1], b = track.pitSamples[i];
+    const floor = Math.min(a.y, b.y) - .18;
+    for (let row = index(Math.min(a.z, b.z) - 4); row <= index(Math.max(a.z, b.z) + 4) + 1; row++) {
+      for (let col = index(Math.min(a.x, b.x) - 4); col <= index(Math.max(a.x, b.x) + 4) + 1; col++) {
+        const vertex = row * (segments + 1) + col;
+        positions.setY(vertex, Math.min(floor, positions.getY(vertex)));
+      }
+    }
+  }
 }

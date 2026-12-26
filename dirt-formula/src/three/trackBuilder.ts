@@ -2,7 +2,7 @@ import { createGantryTexture } from './proceduralTextures';
 import { billboardSites } from './venueSites';
 import * as THREE from 'three';
 import { getLiveryById } from '../data/cars';
-import { groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
+import { gradePitTerrain, groundInstance, makeRenderedGround, sampleRibbon } from './terrainGrounding';
 import { addGroundedBarriers, addPitApproachPaint, addPitDressing } from './safetyBarriers';
 import { addBarrierAdvertising } from './barrierAdvertising';
 import { addTracksideVerge } from './tracksideVerge';
@@ -212,6 +212,7 @@ export function buildTrackScene(
     groundVertex.copy(groundTint).lerp(exposedSoil, soil)
       .multiplyScalar(.93 + .12 * Math.sin(z * .027 - x * .011) + groundCover * .08).toArray(terrainColors, i * 3);
   }
+  gradePitTerrain(track, posAttr, terrainSize, segs);
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(terrainColors, 3));
   terrainGeo.computeVertexNormals();
   const terrainMat = new THREE.MeshStandardMaterial({
@@ -449,6 +450,7 @@ export function buildTrackScene(
     const s1 = samples[(i + 1) % n];
     if (Math.abs(s0.curvature) < 0.009) continue;
     const side = s0.curvature > 0 ? 1 : -1;
+    if (side > 0 && isPitOpeningOnRightSide(track, s0.s)) continue;
     const inner0 = s0.width * 0.5;
     const outer0 = inner0 + 1.15;
     const inner1 = s1.width * 0.5;
@@ -749,7 +751,7 @@ export function buildTrackScene(
   );
   stopLine.rotation.x = -Math.PI / 2;
   stopLine.position.set(0, 0.095, 2.2);
-  pitBoxGroup.add(stopLine);
+  if (!pitTeams.length) pitBoxGroup.add(stopLine);
 
   const boxSignMat = new THREE.MeshStandardMaterial({
     map: createPitSignTexture('box', track.spec.pitSpeedLimitKmh),
@@ -759,10 +761,17 @@ export function buildTrackScene(
   const boxSignMesh = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 0.14), boxSignMat);
   boxSignMesh.position.set(-5.4, 3.6, 0);
   boxSignMesh.rotation.y = Math.PI;
-  pitBoxGroup.add(boxSignMesh);
+  if (!pitTeams.length) pitBoxGroup.add(boxSignMesh);
   disposables.push(boxSignMat, boxSignMat.map!);
 
-  if (track.pitEnabled) addVenuePaddock(pitBoxGroup, venue);
+  if (track.pitEnabled) {
+    // Keep the hospitality row behind the team canopies instead of inside them.
+    const hospitality = new THREE.Group();
+    hospitality.position.x = -10;
+    addVenuePaddock(hospitality, venue);
+    addPitDressing(group, hospitality, getVenueRules(track.spec.id).access === 'closed');
+    pitBoxGroup.add(hospitality);
+  }
   const pitReleaseLamp = new THREE.Mesh(
     new THREE.BoxGeometry(0.18, 0.25, 0.72),
     new THREE.MeshBasicMaterial({ color: 0x52ec81 })
@@ -784,6 +793,10 @@ export function buildTrackScene(
     const bay = new THREE.Group();
     bay.position.set(stop.x + stop.rx * 8.6, stop.y, stop.z + stop.rz * 8.6);
     bay.rotation.y = Math.atan2(stop.tx, stop.tz);
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(8.8, .32, 4.1),
+      new THREE.MeshStandardMaterial({ color: venue.pad, roughness: .9 }));
+    apron.position.set(.3, -.11, 0);
+    bay.add(apron);
     const colorMat = new THREE.MeshStandardMaterial({ color: livery.primary, roughness: .62, metalness: .08 });
     const trimMat = new THREE.MeshStandardMaterial({ color: livery.accent, roughness: .4, metalness: .16 });
     const canopy = new THREE.Mesh(teamCrewRoof, colorMat); canopy.position.set(0, 3.25, 0); bay.add(canopy);
@@ -871,7 +884,7 @@ export function buildTrackScene(
   }
   if (track.pitEnabled) {
     group.add(pitBoxGroup);
-    addPitDressing(group, pitBoxGroup, getVenueRules(track.spec.id).access === 'closed');
+
   } else {
     // The rally service bay is marked separately on the actual route.
     group.add(pitBoxGroup);
@@ -1246,7 +1259,9 @@ export function buildTrackScene(
     const along = -22 + i * 6.2;
     const x = startPt.x - startPt.rx * 12 + startPt.tx * along;
     const z = startPt.z - startPt.rz * 12 + startPt.tz * along;
+    if (!isClearOfPit(x, z, 7)) continue;
     fan.position.set(x, groundAt(x, z) - .1, z);
+    fan.userData.baseY = fan.position.y;
     group.add(fan);
     cheeringSpectators.push(fan);
   }
@@ -1317,6 +1332,7 @@ export function buildTrackScene(
       const s = samples[sIdx % n];
       const px = s.x - s.rx * (s.width * 0.5 + 11);
       const pz = s.z - s.rz * (s.width * 0.5 + 11);
+      if (!isClearOfPit(px, pz, 8)) return;
       const py = groundAt(px, pz) - .18;
       const pole = new THREE.Mesh(towerPoleGeo, poleMat);
       pole.position.set(px, py + 8, pz);

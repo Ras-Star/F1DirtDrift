@@ -2968,6 +2968,7 @@ export class RaceEngine {
 
     // Animate pit box highlight pulse when pit stop requested or in corridor
     const boxMat = this.trackScene.pitBoxHighlight.material as THREE.MeshBasicMaterial;
+    this.trackScene.pitBoxHighlight.visible = player?.pitBayP === undefined;
     if (this.pitRequested || playerPhys?.inPitCorridor) {
       boxMat.opacity = 0.35 + Math.sin(this.elapsedTotal * 7) * 0.2;
       boxMat.color.setHex(playerPhys?.inPitBox ? 0x22c55e : 0xf59e0b);
@@ -2989,13 +2990,18 @@ export class RaceEngine {
     if (!this.settings.reducedMotion) {
       this.trackScene.cheeringSpectators.forEach((fan, idx) => {
         fan.position.y =
-          (this.compiledTrack?.samples[0].y ?? 0) +
-          0.05 +
+          fan.userData.baseY +
           Math.abs(Math.sin(this.elapsedTotal * 5 + idx)) * 0.18;
       });
 
     }
     void dt;
+  }
+
+  celebrateWin(gesture: 'pump' | 'salute') {
+    const player = this.physicsCars.find(c => c.isPlayer);
+    const rig = player && this.carRigs.get(player.id);
+    if (rig) rig.root.userData.victory = { gesture, start: performance.now(), still: this.settings.reducedMotion };
   }
 
   private updateRaceCamera(dt: number): void {
@@ -3012,6 +3018,11 @@ export class RaceEngine {
       if (this.camera.near !== 0.2) {
         this.camera.near = 0.2;
         this.camera.updateProjectionMatrix();
+      }
+      if (this.carRigs.get(player.id)?.root.userData.victory) {
+        this.camera.position.set(player.x + fx * 2.6 + fz * 1.6, player.y + 1.65, player.z + fz * 2.6 - fx * 1.6);
+        this.camera.lookAt(player.x, player.y + .92, player.z);
+        return;
       }
       _v1.set(player.x + 9, player.y + 4.5, player.z - 12);
       this.camPos.lerp(_v1, 1 - Math.exp(-3.5 * dt));

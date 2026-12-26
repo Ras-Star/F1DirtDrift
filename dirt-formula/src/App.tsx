@@ -112,6 +112,8 @@ export default function App() {
   const [lastConfig, setLastConfig] = useState<EngineRaceLaunchConfig | null>(null);
   const lastConfigRef = useRef<EngineRaceLaunchConfig | null>(null);
   const [entryNotice, setEntryNotice] = useState('');
+  const [pressRelease, setPressRelease] = useState('');
+  const [victory, setVictory] = useState(false);
   const [results, setResults] = useState<RaceResultSummary | null>(null);
   const [giftCarIds, setGiftCarIds] = useState<string[]>([]);
   const [championship, setChampionship] = useState<ChampionshipState | null>(
@@ -408,6 +410,11 @@ export default function App() {
       setResults(summary);
       const hasPodium = (summary.mode === 'championship' || summary.mode === 'quick_race') &&
         summary.classification.some((row) => row.finished && row.classified !== false && row.position === 1);
+      if (hasPodium && summary.classification.some(row => row.isPlayer && row.finished && !row.retirement && row.classified !== false && row.position === 1)) {
+        engineRef.current?.celebrateWin('salute');
+        setVictory(true);
+        return;
+      }
       if (hasPodium) engineRef.current?.enterPodium(summary);
       setScreen(hasPodium ? 'podium' : 'results');
     },
@@ -614,6 +621,7 @@ export default function App() {
         };
         championshipRef.current = freshChamp;
         setChampionship(freshChamp);
+        if (contract) setPressRelease(contract.teamName + ' confirms ' + currentSave.driverName + ' and ' + contract.teammate + ' for ' + freshChamp.seasonYear + '. ' + contract.reserve + ' joins as reserve.');
         updateSave((prev) => saveActiveChampionship(prev, freshChamp));
         setScreen('weekend');
         return;
@@ -1172,7 +1180,24 @@ export default function App() {
         />
       )}
 
-      {screen === 'race' && !isPortrait && hud && lastConfig && (
+      {screen === 'weekend' && pressRelease && <div className="absolute inset-0 z-50 grid place-items-center bg-black/75 p-4">
+        <section role="dialog" aria-label="Team announcement" className="max-w-lg rounded-xl border-l-4 border-teal-400 bg-slate-900 p-5 text-white">
+          <small className="uppercase tracking-widest text-teal-300">Team announcement / Driver line-up</small>
+          <h2 className="my-4 text-xl font-bold">{pressRelease}</h2>
+          <button className="career-button" onClick={() => setPressRelease('')}>Join the team</button>
+        </section>
+      </div>}
+      {screen === 'race' && victory && results && <div className="absolute inset-x-0 bottom-[8%] z-40 flex flex-wrap items-center justify-center gap-2 bg-black/75 p-2 text-white">
+        <strong className="text-amber-300">P1 / {save.driverName}</strong>
+        <button className="career-button" onClick={() => engineRef.current?.celebrateWin('pump')}>Fist pump</button>
+        <button className="career-button" onClick={() => engineRef.current?.celebrateWin('salute')}>Salute fans</button>
+        <button className="career-button" onClick={() => {
+          setVictory(false);
+          engineRef.current?.enterPodium(results);
+          setScreen('podium');
+        }}>To podium</button>
+      </div>}
+      {screen === 'race' && !victory && !isPortrait && hud && lastConfig && (
         <RaceHUD
           hud={hud}
           mode={lastConfig.mode}

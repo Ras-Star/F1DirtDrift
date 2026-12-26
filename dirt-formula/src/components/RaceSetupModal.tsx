@@ -114,6 +114,8 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   const [championshipFormat, setChampionshipFormat] = useState<ChampionshipFormat>('world');
   const [championshipDistance, setChampionshipDistance] = useState<WorldRaceDistance>('sprint');
   const [entryKind, setEntryKind] = useState<'contract' | 'custom'>('contract');
+  const [review, setReview] = useState(false);
+  const [scout, setScout] = useState('');
   const [offerId, setOfferId] = useState('');
   const [includeBonus, setIncludeBonus] = useState(false);
   const [seasonYear, setSeasonYear] = useState(SEASON_YEARS[0]);
@@ -137,7 +139,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
   const offer = contracted ? offers.find(({ id }) => id === offerId) : undefined;
   const correctSeriesCar = !worldSeries && !rallySeries ||
     getCarById(carId).cockpit.defaultWheelType === (rallySeries ? 'rally' : 'formula');
-  const validEntry = contracted ? Boolean(offer && !hasContract) :
+  const validEntry = contracted ? Boolean(offer && !hasContract && !isCarCommitted(save, offer.carId)) :
     (rallyLoan ? !isCarCommitted(save, carId) : canEnter(carId)) && correctSeriesCar;
   const bonusTrackIds = mode === 'championship' && !contracted && includeBonus ? bonusTracks.map(({ id }) => id) : undefined;
   const calendar = [...(championshipFormat === 'club' ? rallySeasonCalendar(seasonYear) : seasonCalendar(seasonYear)), ...(bonusTrackIds ?? []).map((trackId) => ({ trackId, date: '' }))];
@@ -217,7 +219,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
             ? 'Driver School & Hybrid Practice'
             : 'Race Weekend Setup';
 
-  const triggerLaunch = () =>
+  const triggerLaunch = () => contracted && !review ? setReview(true) :
     onLaunch({
       mode,
       trackId: activeTrackId,
@@ -239,6 +241,23 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
       startingCompound,
       tutorialLesson,
     });
+
+  if (review && offer) return (
+    <div className="absolute inset-0 z-40 overflow-auto bg-slate-950/95 p-5 text-white">
+      <section className="mx-auto max-w-lg rounded-xl border border-slate-600 bg-slate-900 p-5">
+        <small className="uppercase tracking-widest text-teal-300">{seasonYear} / Race seat</small>
+        <h2 className="text-2xl font-bold">{offer.teamName}</h2>
+        <p className="my-3">{save.driverName} & {offer.teammate} / Reserve: {offer.reserve}</p>
+        <p>{getCarById(offer.carId).name} / 24 rounds / {TEAM_STRATEGIES[teamStrategy].label}</p>
+        <p className="my-3 text-teal-200">Target: {TEAM_GOALS[offer.goal].label}</p>
+        <p className="text-sm text-slate-300">This car is reserved for the season. Leaving early costs reputation and the reserve takes your seat.</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button className="career-button" onClick={() => setReview(false)}>Back to setup</button>
+          <button className="career-button" disabled={!validEntry} onClick={triggerLaunch}>Sign as {save.driverName}</button>
+        </div>
+      </section>
+    </div>
+  );
 
   return (
     <div className="menu-dialog absolute inset-0 z-30 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-[#0B0F14]/94 safe-area-inset">
@@ -324,7 +343,7 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
               className="disabled:opacity-45 flex items-center gap-1.5 px-4 sm:px-6 py-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-bold uppercase tracking-wider text-xs sm:text-sm whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
-              {contracted ? 'Sign contract & enter' : mode === 'championship' ? 'Enter custom championship' : 'Go to Grid'}
+              {contracted ? 'Review contract' : mode === 'championship' ? 'Enter custom championship' : 'Go to Grid'}
             </button>
           )}
         </div>
@@ -465,11 +484,17 @@ export const RaceSetupModal: React.FC<RaceSetupModalProps> = ({
                   {contracted && <section className="career-card" aria-label="Available team offers">
                     <h3 className="font-bold">Available seats · Reputation {save.careerReputation ?? 50}/100</h3>
                     <p className="mb-2 text-slate-300">{hasContract ? 'Finish or leave your active team contract before signing another.' : 'Choose a team and review its line-up before signing. A team supplies its car.'}</p>
-                    <div className="grid gap-2">{offers.map((seat) => <button key={seat.id} type="button" className="career-button !justify-start !text-left" aria-pressed={offerId === seat.id}
+                    <div className="grid gap-2"><label>Scout by strategy
+                      <select className="ml-2 rounded bg-slate-800 p-2" value={scout} onChange={e => setScout(e.target.value)}>
+                        <option value="">All offers ({offers.length})</option>
+                        {[...new Set(offers.map(s => s.recommendedProfile))].map(p => <option key={p} value={p}>{TEAM_STRATEGIES[p].label}</option>)}
+                      </select></label>
+                    <small>Reputation {save.careerReputation ?? 50} / Market refresh in {2 - save.totalRaces % 2} race(s)</small>
+                    {offers.filter(s => !scout || scout === s.recommendedProfile).map((seat) => <button disabled={isCarCommitted(save, seat.carId)} key={seat.id} type="button" className="career-button !justify-start !text-left" aria-pressed={offerId === seat.id}
                       onClick={() => { setOfferId(seat.id); setCarId(seat.carId); setTeamStrategy(seat.recommendedProfile); }}>
-                      <span><strong>{seat.teamName}</strong> · {getCarById(seat.carId).name}<br />
+                      <span><strong>{seat.teamName}</strong> {isCarCommitted(save, seat.carId) && "Car committed"} · {getCarById(seat.carId).name}<br />
                         {save.driverName} / {seat.teammate} · Reserve: {seat.reserve}<br />
-                        {TEAM_GOALS[seat.goal].label} ? {TEAM_STRATEGIES[seat.recommendedProfile].label}</span>
+                        {TEAM_GOALS[seat.goal].label} / {TEAM_STRATEGIES[seat.recommendedProfile].label}</span>
                     </button>)}</div>
                   </section>}
                   {!contracted && bonusTracks.length > 0 && <label className="my-2 flex gap-2 text-sm">
