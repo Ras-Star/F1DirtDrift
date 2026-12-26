@@ -1,3 +1,4 @@
+import { driverIdentity } from '../data/driverIdentity';
 import { renderPixelRatio } from './renderBudget';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -1021,6 +1022,10 @@ export class RaceEngine {
       : 'No significant damage on our readings.';
     const tyreAdvice = player.tyreWear >= .62 ? 'Avoid sliding and consider stopping.' : 'Wear is still manageable; be smooth on throttle.';
     const replies: Record<RadioTopic, string> = {
+      rivals: [ranked[position - 2] ? ranked[position - 2].name + ' ahead.' : 'You lead.', ranked[position] ? ranked[position].name + ' behind.' : 'No car behind.'].join(' '),
+      distance: this.rules.rallyStage ? 'Stage progress: ' + Math.min(100, Math.round(player.splineS * 100 / (this.compiledTrack ? rallyFinishFraction(this.compiledTrack.spec) : 1))) + '% of the route.' : Math.max(0, this.rules.totalLaps - player.lap) + ' full laps after this one.',
+      pitlimit: this.rules.rallyStage ? 'Use the marked service area.' : 'Limit ' + this.compiledTrack?.spec.pitSpeedLimitKmh + ' km/h. Stops completed: ' + (this.rules.pitStopsByRacer.player ?? 0) + '.',
+      partner: teammate?.retirement ? teammate.name + ' retired: ' + teammate.retirement : team,
       position: 'P' + position + '. ' + team,
       tyres: 'Tyres at ' + life + ' percent. ' + tyreAdvice,
       damage: report + (damage.length ? 'Brake early and consider repairs in the pits.' : 'Tell us if the handling changes.'),
@@ -1609,7 +1614,10 @@ export class RaceEngine {
         racer.isPlayer ? config.equipped : undefined,
         racer.isPlayer,
         config.championshipGrid?.find((driver) => driver.racerId === racer.id)?.raceNumber,
-        racer.isPlayer ? config.driverAppearance : undefined
+        racer.isPlayer ? config.driverAppearance : {
+          suit: getLiveryById(racer.liveryId).primary,
+          helmet: driverIdentity(racer.name).helmet,
+        }
       );
       this.scene.add(rig.root);
       this.carRigs.set(racer.id, rig);

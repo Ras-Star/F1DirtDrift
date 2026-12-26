@@ -1,5 +1,9 @@
 export const RADIO_PROMPTS = {
   position: { label: 'Race position', driverText: 'What’s our position?', unlockAt: 0 },
+  rivals: { label: 'Who is around me?', driverText: 'Who am I racing right now?', unlockAt: 0 },
+  distance: { label: 'Laps remaining', driverText: 'How far to the flag?', unlockAt: 0 },
+  pitlimit: { label: 'Pit lane briefing', driverText: 'Confirm the pit limit and our stop count.', unlockAt: 0 },
+  partner: { label: 'Check on teammate', driverText: 'How is the other car doing?', unlockAt: 2 },
   tyres: { label: 'Tyres losing grip', driverText: 'I’m losing grip. How do the tyres look?', unlockAt: 0 },
   damage: { label: 'Check car damage', driverText: 'I felt contact. Can you check for damage?', unlockAt: 0 },
   balance: { label: 'Car feels unsettled', driverText: 'The car feels unsettled on entry. How should I manage it?', unlockAt: 3 },

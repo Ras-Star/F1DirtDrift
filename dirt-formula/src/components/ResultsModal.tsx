@@ -3,7 +3,7 @@ import { Award, ArrowRight, Home, RotateCcw, Trophy, Wrench } from 'lucide-react
 import { fastestTimedLap, formatRaceTime as fmt } from '../sim/raceTiming';
 import { getConstructorStandings } from '../sim/championship';
 import { getTrackById } from '../data/tracks';
-import { CARS, getCarById } from '../data/cars';
+import { getLiveryById, CARS, getCarById } from '../data/cars';
 import { rallyGiftProgress } from '../storage/saveSystem';
 import { CertificateDownload, TeamDebriefPanel } from './ChampionshipAwards';
 import { TeamMark, teamName } from './TeamMark';
@@ -45,6 +45,9 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
   const fastest = fastestTimedLap(summary.classification);
   const winningLaps = summary.classification[0]?.lapsCompleted ?? 0;
   const playerResult = summary.classification.find(row => row.isPlayer);
+  const [answer, setAnswer] = React.useState('');
+  const paint = getLiveryById(playerResult?.liveryId ?? 'savanna_gold');
+  const messages = summary.strategyLog?.filter(call => call.source !== 'Stewards' && call.source !== 'Commentary') ?? [];
   const teammate = summary.classification.find(row => row.teamId === 'player_team' && !row.isPlayer);
   const constructors = championship ? getConstructorStandings(championship.standings) : [];
   const nextTrack = championship && hasMoreRounds ? getTrackById(championship.trackIds[championship.roundIndex + 1]) : null;
@@ -207,18 +210,26 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
             <div><dt>Peak engine rev range</dt><dd>{(summary.telemetry.peakRpmRatio * 100).toFixed(0)}%</dd></div>
           </dl>
         </details>}
-        {!openSession && championship?.lastDebrief && <section className="career-card mt-3" aria-label="Post-race press conference">
+        {!openSession && summary.mode !== "tutorial" && <section className="career-card mt-3" aria-label="Post-race press conference">
           <h3 className="font-bold">Post-race press conference</h3>
           <p className="mt-1 text-xs text-slate-300">{playerResult?.classified
             ? 'You finished P' + playerResult.position + (teammate?.classified ? ' and ' + teammate.name + ' finished P' + teammate.position + '.' : '.')
             : 'Your car was not classified.'} {summary.rallyStage ? 'How did the crew manage the stages?' : 'What should the team take into the next round?'}</p>
+          {answer ? <div className="mt-2 space-y-1" aria-live="polite">
+            <p>You: {answer}</p>
+            <p>Engineer: {answer.startsWith('The crew') ? (teammate?.classified ? teammate.name + ' brought the other car home in P' + teammate.position + '. We will compare both runs.' : 'Thanks. We will take your feedback into the debrief.') :
+              playerResult?.retirement ? 'We will review the retirement with the garage before the next run.' : 'We will overlay the tyre data with your lap times and revisit the stop window.'}</p>
+            <p className="text-slate-300">Reporter: {answer.startsWith('The crew') ? 'A team effort, then. Thanks for joining us.' : 'We will look out for changes to the pit plan next time. Thank you.'}</p>
+          </div> : <div className="mt-2 flex flex-wrap gap-2">{['The crew deserves credit.', 'We need to review our strategy.'].map(text =>
+            <button key={text} className="career-button" onClick={() => setAnswer(text)}>{text}</button>)}</div>}
         </section>}
 
         {Boolean(summary.stewardReviews?.length) && <section className="career-card mt-3" aria-label="Steward decisions"><h3 className="font-bold">Stewards’ decisions</h3>
           <ul>{summary.stewardReviews?.map((entry) => <li key={entry.driverId + entry.filedAtMs}>{entry.driverName} · {entry.reason.replace('_', ' ')} · {entry.explanation}</li>)}</ul>
         </section>}
-        {Boolean(summary.strategyLog?.length) && <details className="career-card mt-2"><summary>Race radio transcript</summary><ul className="mt-2 space-y-1">
-          {summary.strategyLog?.map((call, index) => <li key={index}>{call.driverText && <p className="text-amber-200">Driver: {call.driverText}</p>}<p>{call.source}: {call.text}</p></li>)}
+        {messages.length > 0 && <details className="career-card mt-2" style={{borderLeft:'5px solid ' + paint.primary}}>
+          <summary className="cursor-pointer"><TeamMark id={playerResult?.teamId ?? paint.id} liveryId={paint.id}/> {championship?.contract?.teamName ?? paint.team} / Team messages ({messages.length})</summary><ul className="mt-2 space-y-1">
+          {messages.map((call, index) => <li className="rounded-lg bg-slate-950/70 p-3" key={index}>{call.driverText && <p className="text-amber-200">Driver: {call.driverText}</p>}<p>{call.source}: {call.text}</p>{call.teammateText && <p>{teammate?.name ?? "Teammate"}: {call.teammateText}</p>}</li>)}
         </ul></details>}
         {Boolean(summary.incidents?.length) && <details className="mt-4 rounded-lg border border-yellow-400/40 bg-slate-900 px-3 py-2">
           <summary className="cursor-pointer text-sm font-bold text-yellow-200">Dirt Racing Commission · {summary.incidents?.length} incidents</summary>

@@ -866,17 +866,17 @@ export function buildTrackScene(
     pitCrew.push(crewBay);
     group.add(bay);
     disposables.push(teamCrewRoof, teamCrewPost, colorMat, trimMat, station.geometry, stationMat, panelTexture, panel.geometry, panel.material, releaseLamp.geometry, releaseLamp.material);
-    for (let crewIndex = 0; crewIndex < (reducedSceneDetail ? 1 : 2); crewIndex++) {
-      const asset = crewIndex ? 'team-male-c' : 'team-female-a';
+    for (let crewIndex = 0; crewIndex < (reducedSceneDetail ? 2 : 4); crewIndex++) {
+      const asset = (crewIndex + bayIndex) % 2 ? 'team-male-c' : 'team-female-a';
       void loadImportedCharacter(asset).then((character) => {
         if (group.userData.disposed) {
           disposeResources(character.root);
           character.mixer.stopAllAction();
           return;
         }
-        character.root.scale.setScalar(1.02);
-        character.root.position.set(crewIndex ? 1.9 : -1.9, .08, 1.05);
-        character.root.rotation.y = crewIndex ? Math.PI : 0;
+        character.root.scale.setScalar(.96 + .035 * ((bayIndex + crewIndex) % 4));
+        character.root.position.set(crewIndex % 2 ? 1.9 : -1.9, .08, crewIndex < 2 ? 1.05 : -1.05);
+        character.root.rotation.y = crewIndex < 2 ? Math.PI : 0;
         bay.add(character.root);
         members.push(character);
       }).catch(() => { /* Race simulation remains playable if an optional local character cannot load. */ });
@@ -1167,7 +1167,7 @@ export function buildTrackScene(
   const standFrameMat = new THREE.MeshStandardMaterial({ color: 0x37414a, roughness: .58, metalness: .35 });
   const standSeatMat = new THREE.MeshStandardMaterial({ color: venue.trim, roughness: .72 });
   const crowdMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .92 });
-  const palette = [0xc13c42, 0xf59e0b, 0x3086aa, 0x277658, 0xeeeeed, 0x503967, 0x263648];
+  const palette = [...pitTeams.map(team => new THREE.Color(getLiveryById(team.liveryId).primary).getHex()), 0xc13c42, 0xf59e0b, 0x3086aa, 0x277658, 0xeeeeed, 0x503967, 0x263648];
   const skinTones = [0xddaa84, 0xab7854, 0x8a593e, 0x60402f, 0xe6bd9e];
   const seats: Array<{ position: THREE.Vector3; yaw: number; color: number; skin: number; size: number }> = [];
   const standFractions = rallyFinishS !== undefined ? [0, rallyFinishS] : getVenueRules(track.spec.id).access === 'closed' && !reducedSceneDetail ? [0, .28, .63] : [0, .53];
@@ -1201,7 +1201,7 @@ export function buildTrackScene(
         const i = seats.length;
         stand.updateMatrix();
         const position = new THREE.Vector3(row * 1.6 + .25, height + .18, along).applyMatrix4(stand.matrix);
-        seats.push({ position, yaw: point.yaw - Math.PI / 2, color: palette[i % palette.length],
+        seats.push({ position, yaw: point.yaw - Math.PI / 2, color: index === 0 && row === rows - 1 ? [0x101425, 0xfaf2df, 0x984768][i % 3] : palette[Math.floor(i / 4) % palette.length],
           skin: skinTones[i % skinTones.length], size: .86 + (i % 7) * .04 });
       }
     }
@@ -1211,6 +1211,22 @@ export function buildTrackScene(
       addStandPart(stand, .18, frameHeight + 1.5, .2, depth - 1, (frameHeight - 1.5) / 2, end * length * .46, standFrameMat);
     }
     if (index === 0) {
+      stand.name = 'Paddock Club and guest terrace';
+      const canvas = document.createElement('canvas');
+      canvas.width = 2048; canvas.height = 64;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#10182b'; ctx.fillRect(0, 0, 2048, 64);
+      ctx.fillStyle = '#f7d395'; ctx.font = 'bold 42px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('VIP GUESTS                  CRUZE   /   PADDOCK CLUB                  VIP GUESTS', 1024, 48);
+      const fascia = new THREE.CanvasTexture(canvas);
+      fascia.colorSpace = THREE.SRGBColorSpace;
+      const club = new THREE.MeshBasicMaterial({ map: fascia });
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(length + 2, 1.35), club);
+      panel.position.set(-1.06, frameHeight - .5, 0);
+      panel.rotation.y = -Math.PI / 2;
+      stand.add(panel);
+      disposables.push(fascia, club, panel.geometry);
+      addStandPart(stand, .08, .09, length, depth - 2.65, frameHeight - 1.85, 0, standFrameMat);
       addStandPart(stand, depth + 1.6, .24, length + 2, depth / 2 - 1.05, frameHeight, 0, standFrameMat);
       addStandPart(stand, .16, .85, length + 2, -.95, frameHeight - .38, 0, standSeatMat);
       addStandPart(stand, .12, 1.8, length, depth - 1, frameHeight - 1, 0, standFrameMat);
@@ -1220,6 +1236,8 @@ export function buildTrackScene(
   for (const [geometry, lift, head] of [
     [new THREE.CapsuleGeometry(.22, .38, 2, 5), .34, false],
     [new THREE.SphereGeometry(.15, 6, 5), .83, true],
+    [new THREE.CylinderGeometry(.16, .17, .1, 7), .957, false],
+    [new THREE.BoxGeometry(.46, .085, .32), .52, false],
     [new THREE.BoxGeometry(.34, .23, .38), .11, false],
   ] as const) {
     const crowd = new THREE.InstancedMesh(geometry, crowdMaterial, seats.length);

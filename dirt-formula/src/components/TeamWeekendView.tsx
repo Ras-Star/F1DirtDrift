@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
-import { COMPOUND_SPECS, getCarById } from '../data/cars';
+import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { getWeekendSponsor } from '../data/sponsors';
 import { getVenueRules } from '../data/venueRules';
@@ -273,6 +273,23 @@ export function TeamWeekendView({
             <h2 id="day-title" ref={heading} tabIndex={-1}>{!isToday && page === 'practice' ? titles.practice + ' report' : label[page]}</h2>
             {isToday && <span>{rally && day === 'race' ? phaseTitle : 'Day ' + (active + 1) + ' of ' + days.length}</span>}
           </header>
+          <details className="weekend-panel mb-3">
+            <summary className="cursor-pointer font-bold">Paddock news / Round {season.roundIndex + 1}</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {[...new Set(grid.map(({driver}) => driver.teamId ?? driver.liveryId))].map(id => {
+              const lineup = grid.filter(({driver}) => (driver.teamId ?? driver.liveryId) === id);
+              const ours = lineup.some(({driver}) => driver.isPlayer);
+              const paint = getLiveryById((ours && weekend.liveryId) || lineup[0].driver.liveryId);
+              return <article key={id} className="rounded bg-slate-950/70 p-3 text-sm">
+                <div className="mb-2 h-3 rounded" style={{background: 'linear-gradient(115deg,' + paint.primary + ' 60%,' + paint.accent + ' 60% 68%,' + paint.secondary + ' 68%)'}}/>
+                <strong>{ours && season.contract ? season.contract.teamName : paint.team}</strong> / {paint.name}
+                <p>{lineup.map(({driver}) => driver.name).join(' & ')} confirmed for {track.name}.</p>
+                {ours && season.contract && <small>Reserve: {season.contract.reserve}</small>}
+                {day === 'race' && <p>Grid: {lineup.map(row => 'P' + (grid.indexOf(row) + 1)).join(' / ')}</p>}
+              </article>;
+            })}
+            </div>
+          </details>
           <div className={isToday && day !== 'race' ? 'weekend-overview' : undefined}>
             {panels[page]}
             {isToday && day !== 'race' && <aside className="weekend-panel weekend-venue" aria-label="Session conditions">

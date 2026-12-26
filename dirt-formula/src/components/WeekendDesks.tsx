@@ -1,3 +1,4 @@
+import { driverIdentity } from '../data/driverIdentity';
 import { Fragment, useId, useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
@@ -51,6 +52,7 @@ export function WeekendTiming({ rows, title, rally = false }: { rows: TimingOrde
           <td>{rally ? '+' + index * 2 + ' s' : formatRaceTime(bestMs)}</td>
         </tr>
         {expanded && <tr id={detailId} className="weekend-grid-detail"><td colSpan={3}>
+          <DriverPortrait name={driver.name} liveryId={driver.liveryId} />
           <strong>{teamName(driver.teamId, driver.liveryId)}</strong>
           <span>{getCarById(driver.carId).name} · {getLiveryById(driver.liveryId).name}</span>
           <span>{rally ? 'Road order ' + (index + 1) : bestMs === null ? 'No timed lap' : 'Best lap ' + formatRaceTime(bestMs)}</span>
@@ -249,4 +251,23 @@ export function WeekendSeason({ season, onLeave, onDebrief }: { season: Champion
       <button type="button" className="weekend-secondary weekend-warning" onClick={onLeave}>Confirm withdrawal</button>
     </details>
   </div>;
+}
+
+function DriverPortrait({name, liveryId}: {name: string; liveryId: string}) {
+  const face = driverIdentity(name);
+  const paint = getLiveryById(liveryId);
+  return <svg role="img" aria-label={name + ' portrait'} width="64" height="72" viewBox="0 0 72 80" className="mr-3 inline-block rounded-lg">
+    <rect width="72" height="80" fill="#192739"/>
+    <path d="M0 0H72L0 62Z" fill={face.helmet} opacity=".36"/>
+    <path d="M3 80Q5 59 36 59T69 80" fill={paint.primary}/>
+    <path d="M14 65L26 80M58 65L46 80" stroke={paint.accent} strokeWidth="5"/>
+    <rect x="29" y="49" width="14" height="16" rx="5" fill={face.skin}/>
+    <ellipse cx="36" cy="36" rx={face.width} ry="21" fill={face.skin}/>
+    <path d={'M18 36Q12 6 36 10T54 36L49 23L28 '+(21+face.fringe)+'L22 24Z'} fill={face.hair}/>
+    {[-1,1].map(side => <g transform={'translate('+(36+side*face.eyes)+' 35)'} key={side}>
+      <path d="M-4 -4Q0 -6 4 -4" fill="none" stroke={face.hair} strokeWidth="2"/>
+      <ellipse rx="3.5" ry="1.9" fill="white"/><circle r="1.8" fill="#121723"/>
+    </g>)}
+    <path d={'M30 45Q36 '+face.smile+' 42 45'} fill="none" stroke="#562e29" strokeWidth="1.6"/>
+  </svg>;
 }

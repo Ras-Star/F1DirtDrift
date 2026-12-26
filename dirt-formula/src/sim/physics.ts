@@ -1273,7 +1273,15 @@ export function computeAiInput(
     const side = car.pitBayP === undefined || !car.inPitCorridor || pitProj.p <= .16 || pitProj.p >= .83 ? 0
       : myPitStatus !== 'released' && !anotherCarBusyInBox && Math.abs(pitProj.boxP - pitProj.p) < .09
         ? TEAM_SERVICE_LATERAL : PIT_FAST_LANE_LATERAL;
+    // Follow the bend before aiming at the fork; a direct chord cuts across the verge.
     const target = pitSteerTarget(track, car, car.inPitCorridor ? pitProj.p : 0, side);
+    if (!car.inPitCorridor && entryDistance > 24) {
+      const guide = getInterpolatedTrackPoint(track, proj.s + 21 / track.totalLength);
+      const blend = Math.min(1, (entryDistance - 24) / 32);
+      const offset = Math.min(guide.width * .28, 3);
+      target.x += (guide.x + guide.rx * offset - target.x) * blend;
+      target.z += (guide.z + guide.rz * offset - target.z) * blend;
+    }
     const dx = target.x - car.x;
     const dz = target.z - car.z;
     const targetYaw = Math.atan2(dx, dz);

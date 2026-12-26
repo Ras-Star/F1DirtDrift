@@ -1,3 +1,4 @@
+import { driverIdentity } from '../data/driverIdentity';
 import * as THREE from 'three';
 import { getLiveryById } from '../data/cars';
 import type { ClassificationRow } from '../types/game';
@@ -50,7 +51,7 @@ export function buildPodiumScene(rows: ClassificationRow[], liveries: Map<string
     const livery = getLiveryById(liveries.get(row.racerId) ?? 'savanna_gold');
     const suit = new THREE.MeshStandardMaterial({ color: livery.primary, roughness: 0.7 });
     const cuffs = new THREE.MeshStandardMaterial({ color: livery.secondary, roughness: 0.75 });
-    const helmet = new THREE.MeshStandardMaterial({ color: livery.accent, roughness: 0.28 });
+    const helmet = new THREE.MeshStandardMaterial({ color: row.isPlayer ? livery.accent : driverIdentity(row.name).helmet, roughness: 0.28 });
     const driver = new THREE.Group();
     driver.position.set(x + (row.position === 1 ? -0.38 : 0), y + 0.04, 0.1);
     group.add(driver);
@@ -70,6 +71,29 @@ export function buildPodiumScene(rows: ClassificationRow[], liveries: Map<string
       raisedArms.push(arm);
     }
     if (row.position === 1) {
+      // The engineer shares the winning step, behind the trophy, not a fourth place.
+      const engineer = new THREE.Group();
+      engineer.name = 'Winning race engineer';
+      engineer.position.set(x + .64, y + .05, -.45);
+      group.add(engineer);
+      const skin = new THREE.MeshStandardMaterial({color: 0xb77754});
+      place(engineer, new THREE.CapsuleGeometry(.225, .36, 4, 9), suit, 0, 1.04, 0);
+      place(engineer, new THREE.SphereGeometry(.18, 14, 12), skin, 0, 1.59, 0);
+      place(engineer, new THREE.CylinderGeometry(.185,.19,.105,16), cuffs, 0, 1.72, 0);
+      place(engineer, new THREE.BoxGeometry(.29,.028,.19), cuffs, 0, 1.68, .15);
+      for (const side of [-1,1]) {
+        place(engineer, new THREE.CapsuleGeometry(.09,.62,4,8), dark, side*.115,.42,0);
+        place(engineer, new THREE.BoxGeometry(.18,.12,.31), dark, side*.115,.065,.055);
+        place(engineer, new THREE.SphereGeometry(.018,6,6), dark, side*.065,1.6,.165);
+        place(engineer, new THREE.BoxGeometry(.07,.17,.145), dark, side*.18,1.57,0);
+        const arm = new THREE.Group();
+        engineer.add(arm);
+        arm.position.set(side*.26,1.25,0);
+        arm.rotation.z = arm.userData.restAngle = side > 0 ? 2.65 : -.25;
+        place(arm,new THREE.CapsuleGeometry(.074,.38,4,8),suit,0,-.25,0);
+        place(arm,new THREE.SphereGeometry(.08,8,6),skin,0,-.51,0);
+        raisedArms.push(arm);
+      }
       place(group, new THREE.CylinderGeometry(0.24, 0.3, 0.12, 16), gold, x + 0.65, y + 0.12, 0.45);
       place(group, new THREE.CylinderGeometry(0.08, 0.1, 0.62, 12), gold, x + 0.65, y + 0.46, 0.45);
       place(group, new THREE.CylinderGeometry(0.34, 0.12, 0.42, 20), gold, x + 0.65, y + 0.91, 0.45);

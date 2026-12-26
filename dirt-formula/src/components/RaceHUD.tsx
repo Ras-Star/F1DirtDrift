@@ -158,6 +158,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onFinishFreeRun,
 }) => {
   const [selectedCompound, setSelectedCompound] = useState<TyreCompound>(hud.compound);
+  const [radioOpen, setRadioOpen] = useState(false);
+  useEffect(() => { if (hud.phase !== "racing") setRadioOpen(false); }, [hud.phase]);
   const [mapExpanded, setMapExpanded] = useState(false);
   const steerPadRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -686,15 +688,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </button>
               {touchControls && <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive}
                 onHorn={onHorn} onSignal={onToggleIndicator} showSignals={false} className="signal-controls-left" />}
-              {hud.phase === 'racing' && <details className="race-radio-picker">
-                <summary className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
+              {hud.phase === 'racing' && <div className="race-radio-picker">
+                <button type="button" aria-expanded={radioOpen} onClick={() => setRadioOpen(!radioOpen)} className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
                   <Headphones size={14} /> Radio
-                </summary>
-                <div className="radio-content">
+                </button>
+                {radioOpen && <div className="radio-content">
                   {mode === 'championship' && hud.liveStrategy && <section aria-label="Live race strategy" className="mb-2 border-b border-slate-600 pb-2">
                     <p className="px-1 text-xs font-bold text-amber-300">{hud.liveStrategy.label}{hud.liveStrategy.stop ? ' · Box L' + hud.liveStrategy.stop.lap + ' · ' + COMPOUND_SPECS[hud.liveStrategy.stop.compound].short : ''}</p>
                     <div className="mt-1 grid grid-cols-2 gap-1">{(Object.keys(STRATEGY_CALLS) as RaceStrategyCall[]).map((call) => <button key={call} type="button" className="career-button" onClick={(event) => {
-                      event.currentTarget.closest('details')?.removeAttribute('open'); onStrategyCall(call);
+                      setRadioOpen(false); onStrategyCall(call);
                     }}>{STRATEGY_CALLS[call].label}</button>)}</div>
                   </section>}
                 <ul aria-label="Driver radio calls">
@@ -703,7 +705,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     const locked = !radioUnlocked(topic, completedRaces, driveMs);
                     return <li key={topic}><button type="button" className="career-button" disabled={locked}
                       onClick={(event) => {
-                        event.currentTarget.closest('details')?.removeAttribute('open');
+                        setRadioOpen(false);
                         onTeamRadio(topic);
                       }}>{prompt.label}{locked && <small>{prompt.unlockAt} races{'minutes' in prompt ? ' / ' + prompt.minutes + ' min' : ''}</small>}</button></li>;
                   })}
@@ -713,8 +715,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     {message.driverText && <p className="text-amber-200">Driver: {message.driverText}</p>}
                     <p>{message.source}: {message.text}</p>
                   </li>)}</ol></details> : null}
-                </div>
-              </details>}
+                </div>}
+              </div>}
               {mode !== 'time_trial' && (!hud.rallyStage || hud.rallyServiceOpen) && hud.phase === 'racing' && (
                 <button
                   type="button"
