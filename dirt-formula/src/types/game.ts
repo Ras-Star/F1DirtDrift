@@ -644,6 +644,7 @@ export type EnduranceDistance = 'quarter' | 'half' | 'full';
 export type WorldRaceDistance = EnduranceDistance | 'sprint' | 'short' | 'standard' | 'long';
 
 export interface ChampionshipStanding {
+  lastRound?: { trackId: string; position: number | null; points: number };
   teamId?: string;
   raceNumber?: string;
   racerId: string;

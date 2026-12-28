@@ -1,3 +1,5 @@
+import { approachHeadline, rivalWeekendPlan } from '../sim/paddockWorld';
+import { getConstructorStandings } from '../sim/championship';
 import { DriverPhoto } from './DriverPhoto';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
@@ -129,6 +131,7 @@ export function TeamWeekendView({
   const year = season.seasonYear ?? 2026;
   const date = savedSeasonCalendar(season)[season.roundIndex]?.date;
   const sponsor = getWeekendSponsor(roundTrack, year);
+  const constructorOrder = getConstructorStandings(season.standings);
   const gridPosition = grid.findIndex(row => row.driver.isPlayer) + 1;
   const setupLocked = rally ? stage > 0 : day === 'race';
   const stopsValid = rally || weekend.stops.every((stop, index) => Number.isInteger(stop.lap) && stop.lap >= 2 &&
@@ -281,12 +284,20 @@ export function TeamWeekendView({
               const lineup = grid.filter(({driver}) => (driver.teamId ?? driver.liveryId) === id);
               const ours = lineup.some(({driver}) => driver.isPlayer);
               const paint = getLiveryById((ours && weekend.liveryId) || lineup[0].driver.liveryId);
+              const constructor = constructorOrder.find(team => team.id === id);
+              const members = season.standings.filter(driver => driver.teamId === id);
+              const last = members.find(driver => driver.lastRound)?.lastRound;
               return <article key={id} className="rounded bg-slate-950/70 p-3 text-sm">
                 <div className="mb-2 h-3 rounded" style={{background: 'linear-gradient(115deg,' + paint.primary + ' 60%,' + paint.accent + ' 60% 68%,' + paint.secondary + ' 68%)'}}/>
                 <div className="paddock-team-photo" style={{backgroundColor:paint.primary}}>{lineup.map(({driver}) => <DriverPhoto key={driver.racerId} name={driver.name} grid />)}</div>
                 <strong>{ours && season.contract ? season.contract.teamName : paint.team}</strong> / {paint.name}
                 <p>{lineup.map(({driver}) => driver.name).join(' & ')} confirmed for {track.name}.</p>
                 {ours && season.contract && <small>Reserve: {season.contract.reserve}</small>}
+                {constructor && <p>P{constructorOrder.indexOf(constructor) + 1} in constructors / {constructor.points} pts</p>}
+                {!ours && <strong>{approachHeadline[rivalWeekendPlan(id, season.standings, season.roundIndex)]}</strong>}
+                {last && <details><summary>Last round / {getTrackById(last.trackId).name}</summary>
+                  {members.map(driver => driver.lastRound && <p key={driver.racerId}>{driver.name}: {driver.lastRound.position ? 'P' + driver.lastRound.position : 'Unclassified'} / +{driver.lastRound.points} pts</p>)}
+                </details>}
                 {day === 'race' && <p>Grid: {lineup.map(row => 'P' + (grid.indexOf(row) + 1)).join(' / ')}</p>}
               </article>;
             })}

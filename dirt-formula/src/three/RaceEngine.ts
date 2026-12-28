@@ -1,3 +1,4 @@
+import { rivalWeekendPlan } from '../sim/paddockWorld';
 import { driverIdentity } from '../data/driverIdentity';
 import { renderPixelRatio } from './renderBudget';
 import * as THREE from 'three';
@@ -1632,12 +1633,12 @@ export class RaceEngine {
     rules.racers.forEach((racer, index) => {
       if (racer.isPlayer) return;
       const teammatePlan = racer.id === 'ai_teammate' ? config.strategy : undefined;
-      const palette: StrategyProfile[] = ['adaptive', 'attack', 'conserve', 'weather'];
+      const weekendRound = config.strategy?.roundIndex ?? 0;
       const identity = racer.teamId ?? racer.id;
-      const seed = Array.from(identity).reduce((sum, char) => sum + char.charCodeAt(0), 0) + (config.strategy?.roundIndex ?? 0);
+
       const profile = racer.id === 'ai_teammate'
         ? (teammatePlan?.numberOneDriverRacerId === racer.id ? 'attack' : teammatePlan?.profile ?? 'adaptive')
-        : palette[((seed % palette.length) + palette.length) % palette.length];
+        : rivalWeekendPlan(identity, config.championshipGrid ?? [], weekendRound);
       const plan = recommendedStrategy(compiled.spec.id, rules.totalLaps, config.weather, profile, compiled);
       this.aiStops.set(racer.id, teammatePlan?.stops ?? plan.stops);
       this.aiRacePaces.set(racer.id, profile);

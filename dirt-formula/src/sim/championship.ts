@@ -80,7 +80,9 @@ export function scoreChampionshipRound(state: ChampionshipState, result: RaceRes
     const finishes = [...(driver.finishes ?? [])];
     if (row.finished) finishes[row.position - 1] = (finishes[row.position - 1] ?? 0) + 1;
     return {
-      ...driver, finishes, name: driver.isPlayer ? row.name : driver.name, points: driver.points + row.points,
+      ...driver, finishes,
+      lastRound: { trackId: result.trackId, position: row.finished && row.classified !== false ? row.position : null, points: row.points },
+      name: driver.isPlayer ? row.name : driver.name, points: driver.points + row.points,
       wins: driver.wins + Number(row.finished && row.position === 1),
     };
   });
