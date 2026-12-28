@@ -138,6 +138,8 @@ export function loadSaveDataWithStatus(
         ...fallback,
         ...parsed,
         driverName: normalizeDriverName(parsed.driverName),
+        avatarSlot: Number.isInteger(parsed.avatarSlot) && parsed.avatarSlot! >= 0 && parsed.avatarSlot! < 12 ? parsed.avatarSlot : undefined,
+        photoHeadwear: parsed.photoHeadwear === 'cap' || parsed.photoHeadwear === 'helmet' ? parsed.photoHeadwear : 'bare',
         medals: { ...fallback.medals, ...(parsed.medals ?? {}) },
         equippedByCar: { ...fallback.equippedByCar, ...(parsed.equippedByCar ?? {}) },
         cameraByCar: { ...(parsed.cameraByCar ?? {}) },

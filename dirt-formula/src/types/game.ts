@@ -282,7 +282,10 @@ export interface LastRaceSetup {
   chassisSetup?: ChassisSetup;
 }
 
+export type PhotoHeadwear = 'bare' | 'cap' | 'helmet';
 export interface SaveData {
+  avatarSlot?: number;
+  photoHeadwear?: PhotoHeadwear;
   careerReputation?: number;
   careerWithdrawals?: CareerWithdrawal[];
   competitiveDriveMs?: number;
@@ -448,7 +451,10 @@ export interface RaceMapGuide {
 }
 
 export interface RaceHudSnapshot {
+  requiredStops?: number;
+  completedStops?: number;
   introTeamIndex?: number;
+  introTeamId?: string;
   retirement?: string;
   neutralization?: 'virtual' | 'physical' | 'restart';
   rallyServiceOpen?: boolean;
@@ -735,6 +741,7 @@ export interface LiveRaceStrategy {
 }
 
 export interface StewardReview {
+  incidentMs?: number;
   driverId: string;
   driverName: string;
   reason: 'contact' | 'unsafe_rejoin';

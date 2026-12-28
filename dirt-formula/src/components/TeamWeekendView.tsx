@@ -1,5 +1,7 @@
 import { approachHeadline, rivalWeekendPlan } from '../sim/paddockWorld';
+import { minimumStops, missedStopSeconds } from '../sim/stopRules';
 import { getConstructorStandings } from '../sim/championship';
+import { WeekendSocial, PostActions } from './WeekendSocial';
 import { DriverPhoto } from './DriverPhoto';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
@@ -208,6 +210,7 @@ export function TeamWeekendView({
       <div className="weekend-panel-heading"><Flag size={19} /><h3>{rally ? 'Road order' : 'Starting grid'}</h3></div>
       <p>{rally ? 'Crews run against their own clock, leaving two seconds apart.' :
         qualified != null ? 'You start P' + gridPosition + ' · ' + formatRaceTime(qualified) : 'You start P' + gridPosition + ' · No qualifying time'}</p>
+      {!rally && minimumStops(laps) > 0 && <p>Required pit stops: {minimumStops(laps)}. Each missed service adds {missedStopSeconds}s.</p>}
       <WeekendTiming rows={grid} title={rally ? 'Rally road order' : 'Grand Prix starting grid'} rally={rally} />
     </section>
     <section className="weekend-panel">
@@ -277,24 +280,42 @@ export function TeamWeekendView({
             <h2 id="day-title" ref={heading} tabIndex={-1}>{!isToday && page === 'practice' ? titles.practice + ' report' : label[page]}</h2>
             {isToday && <span>{rally && day === 'race' ? phaseTitle : 'Day ' + (active + 1) + ' of ' + days.length}</span>}
           </header>
-          <details className="weekend-panel mb-3">
-            <summary className="cursor-pointer font-bold">Paddock news / Round {season.roundIndex + 1}</summary>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <details className="weekend-panel mb-3 paddock-social">
+            <summary className="cursor-pointer font-bold">Paddock Wire / Round {season.roundIndex + 1}</summary>
+            <WeekendSocial key={season.enteredAt + trackId} scope={[season.enteredAt, season.carId, season.roundIndex].join(':')} name={grid.find(row => row.driver.isPlayer)?.driver.name ?? "Driver"} venue={track.name} liveryId={weekend.liveryId ?? season.standings.find(row => row.isPlayer)?.liveryId}>
+            <div className="wire-posts">
+              <article className="wire-post wire-feature">
+                <header><b>Race Weekend Journal</b><small>Trackside / {day}</small></header>
+                <img className="wire-editorial-photo" src={import.meta.env.BASE_URL + 'portraits/dispatch-' + day + '.webp'} alt={day + ' trackside editorial'}/>
+                <h3>{track.name} / {day === 'media' ? 'The paddock opens' : day === 'practice' ? 'First running' : day === 'qualifying' ? 'One lap to set the grid' : 'Race day'}</h3>
+                <PostActions id={'journal:' + day}/>
+              </article>
             {[...new Set(grid.map(({driver}) => driver.teamId ?? driver.liveryId))].map(id => {
               const lineup = grid.filter(({driver}) => (driver.teamId ?? driver.liveryId) === id);
               const ours = lineup.some(({driver}) => driver.isPlayer);
               const paint = getLiveryById((ours && weekend.liveryId) || lineup[0].driver.liveryId);
               const constructor = constructorOrder.find(team => team.id === id);
               const members = season.standings.filter(driver => driver.teamId === id);
+              const practiceTimes = lineup.flatMap(({driver}) => {
+                const lap = weekend.practiceTimesByDriver?.[driver.racerId];
+                return lap ? [{name:driver.name, lap}] : [];
+              }).sort((a,b) => a.lap-b.lap);
+              const lead = lineup[0].driver.name;
               const last = members.find(driver => driver.lastRound)?.lastRound;
-              return <article key={id} className="rounded bg-slate-950/70 p-3 text-sm">
+              return <article key={id} className="wire-post"><header><b>{ours && season.contract ? season.contract.teamName : paint.team}</b><small>{track.name} / {day}</small></header>
                 <div className="mb-2 h-3 rounded" style={{background: 'linear-gradient(115deg,' + paint.primary + ' 60%,' + paint.accent + ' 60% 68%,' + paint.secondary + ' 68%)'}}/>
-                <div className="paddock-team-photo" style={{backgroundColor:paint.primary}}>{lineup.map(({driver}) => <DriverPhoto key={driver.racerId} name={driver.name} grid />)}</div>
+                <div className="paddock-team-photo" style={{backgroundColor:paint.primary}}>{lineup.map(({driver}) => <DriverPhoto player={driver.isPlayer} key={driver.racerId} name={driver.name} grid liveryId={paint.id} />)}</div>
                 <strong>{ours && season.contract ? season.contract.teamName : paint.team}</strong> / {paint.name}
-                <p>{lineup.map(({driver}) => driver.name).join(' & ')} confirmed for {track.name}.</p>
+                <p>{day === 'media' ? lineup.map(({driver}) => driver.name).join(' & ') + ' confirmed for ' + track.name + '.'
+                  : day === 'practice' ? lead + ' leads the setup runs at ' + track.name + '. Focus: ' + approachHeadline[ours ? profile : rivalWeekendPlan(id, season.standings, season.roundIndex)].toLowerCase() + '.'
+                  : day === 'qualifying' ? practiceTimes[0] ? practiceTimes[0].name + ' set our practice benchmark: ' + formatRaceTime(practiceTimes[0].lap) + '. Next up: qualifying.' : lead + ' is preparing for the first timed run.'
+                  : lead + ' starts P' + (grid.indexOf(lineup[0]) + 1) + ' at ' + track.name + '.'}</p>
+                {ours && weekend.announceUpgrade && weekend.upgrade && weekend.upgrade !== 'standard' &&
+                  <p>Team release: {weekend.upgrade === 'low_drag' ? 'low-drag bodywork' : 'loose-surface package'} this weekend.</p>}
                 {ours && season.contract && <small>Reserve: {season.contract.reserve}</small>}
                 {constructor && <p>P{constructorOrder.indexOf(constructor) + 1} in constructors / {constructor.points} pts</p>}
                 {!ours && <strong>{approachHeadline[rivalWeekendPlan(id, season.standings, season.roundIndex)]}</strong>}
+                <PostActions id={id + ":" + day}/>
                 {last && <details><summary>Last round / {getTrackById(last.trackId).name}</summary>
                   {members.map(driver => driver.lastRound && <p key={driver.racerId}>{driver.name}: {driver.lastRound.position ? 'P' + driver.lastRound.position : 'Unclassified'} / +{driver.lastRound.points} pts</p>)}
                 </details>}
@@ -302,6 +323,7 @@ export function TeamWeekendView({
               </article>;
             })}
             </div>
+            </WeekendSocial>
           </details>
           <div className={isToday && day !== 'race' ? 'weekend-overview' : undefined}>
             {panels[page]}

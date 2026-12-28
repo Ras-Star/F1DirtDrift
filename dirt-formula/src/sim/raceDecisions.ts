@@ -46,7 +46,7 @@ export function structuralFailure(parts: PartDamage) {
 
 export function resolveStewardReport(report: StewardReview, incidents: RaceIncident[]): StewardReview {
   const support = incidents.find((event) => event.kind === 'contact' && (event.severity ?? 0) >= .55 &&
-    (event.driverIds ?? []).includes('player') && (event.driverIds ?? []).includes(report.driverId) &&
+    (report.incidentMs === undefined ? (event.driverIds ?? []).includes('player') : event.timeMs === report.incidentMs) && (event.driverIds ?? []).includes(report.driverId) &&
     Math.abs(report.filedAtMs - event.timeMs) <= 14_000 &&
     (report.reason === 'unsafe_rejoin' ? event.unsafeRejoinId === report.driverId : event.responsibleId === report.driverId));
   return { ...report, verdict: support ? 'penalty' : 'no_action',

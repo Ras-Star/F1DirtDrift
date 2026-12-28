@@ -7,6 +7,7 @@ import { TeamWeekendView } from './components/TeamWeekendView';
 import { aggregateRallyWeekendResult, getTeamWeekend, getWeekendDay, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, RALLY_STAGES_PER_EVENT, recordRallyStageTimes, recordWeekendSession, recommendedStrategy, seasonCalendar } from './sim/weekend';
 import { weekendLayout } from './sim/rallyRoute';
 import { evaluateTeamGoal, makeChampionshipCertificate } from './sim/teamProgress';
+import { DriverLook } from './components/DriverPhoto';
 import { careerRewardProgress, CAREER_REWARDS, equippedAppearance } from './data/careerRewards';
 import { getVenueRules } from './data/venueRules';
 import { PodiumCeremony } from './components/PodiumCeremony';
@@ -414,7 +415,7 @@ export default function App() {
       const hasPodium = (summary.mode === 'championship' || summary.mode === 'quick_race') &&
         summary.classification.some((row) => row.finished && row.classified !== false && row.position === 1);
       if (hasPodium && summary.classification.some(row => row.isPlayer && row.finished && !row.retirement && row.classified !== false && row.position === 1)) {
-        engineRef.current?.celebrateWin('salute');
+        engineRef.current?.celebrateWin('signature');
         setVictory(true);
         return;
       }
@@ -987,7 +988,7 @@ export default function App() {
   }, [isPortrait, returnToHome, screen]);
 
   return (
-    <main ref={viewportRef} data-touch-device={mobileDevice} data-ipad={ipad} data-fullscreen={fullscreenActive} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
+    <DriverLook.Provider value={{slot:save.avatarSlot,headwear:save.photoHeadwear}}><main ref={viewportRef} data-touch-device={mobileDevice} data-ipad={ipad} data-fullscreen={fullscreenActive} className="game-viewport relative w-full overflow-hidden bg-[#0B0F14]" data-reduced-motion={save.settings.reducedMotion}>
       <div inert={displayBlocked} className="absolute inset-0">
       {/* Dedicated WebGL Mount Container */}
       <div
@@ -1023,8 +1024,8 @@ export default function App() {
             </div>
           )}
           save={save}
-          onSaveDriverName={(value) => {
-            updateSave(previous => setDriverName(previous, value));
+          onSaveDriverName={(value, avatarSlot, photoHeadwear) => {
+            updateSave(previous => ({...setDriverName(previous, value),avatarSlot,photoHeadwear}));
             setChampionship(previous => previous ? {
               ...previous,
               standings: previous.standings.map(row => row.isPlayer ? { ...row, name: value } : row),
@@ -1193,6 +1194,7 @@ export default function App() {
       {screen === 'race' && victory && results && <div className="absolute inset-x-0 bottom-[8%] z-40 flex flex-wrap items-center justify-center gap-2 bg-black/75 p-2 text-white">
         <strong className="text-amber-300">P1 / {save.driverName}</strong>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('pump')}>Fist pump</button>
+        <button className="career-button" onClick={() => engineRef.current?.celebrateWin('signature')}>Signature</button>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('badge')}>Tap team badge</button>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('salute')}>Salute fans</button>
         <button className="career-button" onClick={() => {
@@ -1348,6 +1350,6 @@ export default function App() {
           racing={screen === 'race'}
         />
       )}
-    </main>
+    </main></DriverLook.Provider>
   );
 }

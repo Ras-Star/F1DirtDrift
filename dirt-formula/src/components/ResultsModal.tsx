@@ -265,7 +265,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                   }`}
                 >
                   <td className="py-2 pr-3 font-display font-bold">P{row.position}</td>
-                  <td className="py-2 pr-3"><span className="flex items-center gap-1.5"><DriverPhoto name={row.name} />{row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}{row.name}{row.isPlayer ? ' · You' : row.teamId === 'player_team' ? ' · Teammate' : ''}</span>{row.teamId && <small className="text-slate-400">{teamName(row.teamId, row.liveryId)}</small>}</td>
+                  <td className="py-2 pr-3"><span className="flex items-center gap-1.5"><DriverPhoto player={row.isPlayer} liveryId={row.liveryId} name={row.name} />{row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}{row.name}{row.isPlayer ? ' · You' : row.teamId === 'player_team' ? ' · Teammate' : ''}</span>{row.teamId && <small className="text-slate-400">{teamName(row.teamId, row.liveryId)}</small>}</td>
                   <td className="py-2 pr-3 text-slate-400">{row.carName}</td>
                   <td className="py-2 pr-3 font-mono-num">{row.finished ? fmt(row.rawTimeMs) : '—'}</td>
                   <td className="py-2 pr-3 font-mono-num text-rose-400">

@@ -877,6 +877,13 @@ export function buildTrackScene(
         character.root.scale.setScalar(.96 + .035 * ((bayIndex + crewIndex) % 4));
         character.root.position.set(crewIndex % 2 ? 1.9 : -1.9, .08, crewIndex < 2 ? 1.05 : -1.05);
         character.root.rotation.y = crewIndex < 2 ? Math.PI : 0;
+        const helmetBand = new THREE.Mesh(new THREE.CylinderGeometry(.14, .145, .048, 10), colorMat);
+        const headBone = character.root.getObjectByName('head');
+        if (headBone) {
+          helmetBand.position.set(0,.14,0);
+          headBone.add(helmetBand);
+          disposables.push(helmetBand.geometry);
+        } else helmetBand.geometry.dispose();
         bay.add(character.root);
         members.push(character);
       }).catch(() => { /* Race simulation remains playable if an optional local character cannot load. */ });
@@ -1285,6 +1292,16 @@ export function buildTrackScene(
     );
     arm.position.set(0.26, 1.15, 0);
     fan.add(shirt, head, arm);
+    if (i % 2 === 0) {
+      const flag = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,.80,5), standFrameMat);
+      const cloth = new THREE.Mesh(new THREE.BoxGeometry(.52,.28,.025), shirt.material);
+      flag.position.set(.28,1.36,0);
+      cloth.position.set(.25,.24,0);
+      flag.add(pole,cloth); fan.add(flag);
+      fan.userData.flag = flag;
+      disposables.push(pole.geometry, cloth.geometry);
+    }
     const along = -22 + i * 6.2;
     const x = startPt.x - startPt.rx * 12 + startPt.tx * along;
     const z = startPt.z - startPt.rz * 12 + startPt.tz * along;

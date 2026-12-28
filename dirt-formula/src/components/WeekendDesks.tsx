@@ -44,7 +44,7 @@ export function WeekendTiming({ rows, title, rally = false }: { rows: TimingOrde
                 event.stopPropagation();
                 toggleDriver(driver.racerId);
               }}>
-              <DriverPhoto name={driver.name} /><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} />
+              <DriverPhoto player={driver.isPlayer} liveryId={driver.liveryId} name={driver.name} /><TeamMark id={driver.teamId ?? driver.liveryId} liveryId={driver.liveryId} />
               {driver.name}{driver.isPlayer ? ' · You' : teammate ? ' · Teammate' : ''}
               <ChevronDown size={13} aria-hidden="true" />
             </button>

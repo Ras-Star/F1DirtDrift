@@ -177,7 +177,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const [wheelSteer, setWheelSteer] = useState(0);
 
   const radioPaint = getLiveryById(hud.standings.find(r => r.isPlayer)?.liveryId ?? 'savanna_gold');
-  const introTeam = [...new Set(hud.standings.map(row => row.teamId ?? row.liveryId))][hud.introTeamIndex ?? 0];
+  const introTeam = hud.introTeamId;
   const introDrivers = hud.phase === 'intro_cam' ? hud.standings.filter(row => (row.teamId ?? row.liveryId) === introTeam) : [];
   const touchSettings = settings.touch;
   const touchLayout = useTouchDrivingLayout();
@@ -293,7 +293,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
           {introDrivers.length > 0 && <section className="grid-reveal" style={{borderColor:getLiveryById(introDrivers[0].liveryId ?? 'savanna_gold').primary}}>
             <strong>{getLiveryById(introDrivers[0].liveryId ?? 'savanna_gold').team}</strong>
-            <div>{introDrivers.map(row => <figure key={row.id}><DriverPhoto grid name={row.name}/><figcaption>{row.name}</figcaption></figure>)}</div>
+            <div>{introDrivers.map(row => <figure key={row.id}><DriverPhoto grid player={row.isPlayer} name={row.name} liveryId={introDrivers.find(r => r.isPlayer)?.liveryId ?? introDrivers[0].liveryId}/><figcaption>{row.name}</figcaption></figure>)}</div>
           </section>}
           <button
             type="button"
@@ -753,7 +753,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                       ? 'Box: Wing'
                       : hud.recommendedPitNow
                         ? 'Box Lap'
-                        : 'Pit'}
+                        : 'Pit'}{Boolean(hud.requiredStops) && <small> {hud.completedStops}/{hud.requiredStops}</small>}
                 </button>
               )}
 

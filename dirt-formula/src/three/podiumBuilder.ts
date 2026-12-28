@@ -57,6 +57,9 @@ export function buildPodiumScene(rows: ClassificationRow[], liveries: Map<string
     const helmet = new THREE.MeshStandardMaterial({ color: row.isPlayer ? livery.accent : driverIdentity(row.name).helmet, roughness: 0.28 });
     const driver = new THREE.Group();
     driver.position.set(x + (row.position === 1 ? -0.38 : 0), y + 0.04, 0.1);
+    driver.userData.signature = driverIdentity(row.name).portrait;
+    driver.userData.cadence = driverIdentity(row.name).signature;
+    driver.userData.standingY = driver.position.y;
     group.add(driver);
     drivers.push(driver);
     place(driver, new THREE.CapsuleGeometry(0.25, 0.43, 4, 9), suit, 0, 1.03, 0);

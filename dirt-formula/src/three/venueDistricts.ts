@@ -58,6 +58,8 @@ export function addVenueDistricts(group: THREE.Group, track: CompiledTrack, styl
     station(.27 * finish, -1, 'tree_large', 8, 5);
     station(.71 * finish, 1, 'tree_small', 5, 3);
   }
+  station(.67 * finish - .004, -1, 'fence_curved', 1.45, 5);
+  station(.012, -1, 'rail_double', 1.1, 5);
   station(.011, 1, 'flag_green', 4, 2);
   station(finish - .012, -1, 'flag_checkers', 4, 2);
   station(.33 * finish, 1, tower, 8, 3);

@@ -1,4 +1,5 @@
 import { rivalWeekendPlan } from '../sim/paddockWorld';
+import { minimumStops } from '../sim/stopRules';
 import { driverIdentity } from '../data/driverIdentity';
 import { renderPixelRatio } from './renderBudget';
 import * as THREE from 'three';
@@ -99,6 +100,7 @@ import { buildDirtFormulaCar, CarMeshRig, disposeCarRig, updateCarRigAnimation }
 import { createProceduralTextureSet, ProceduralTextureSet } from './proceduralTextures';
 import { buildTrackScene, TrackSceneObjects } from './trackBuilder';
 import { loadImportedModel } from './importedModels';
+import { weekendHeadwear } from './weekendHeadwear';
 import { fitDriver } from './driverFigure';
 import { buildPodiumScene } from './podiumBuilder';
 import { disposeResources } from './disposeResources';
@@ -128,6 +130,8 @@ export interface EngineRaceLaunchConfig {
   trackId: string;
   carId: string;
   driverName?: string;
+  avatarSlot?: number;
+  photoHeadwear?: import('../types/game').PhotoHeadwear;
   driverAppearance?: DriverAppearance;
   venueSkinColor?: string;
   championshipGrid?: ChampionshipStanding[];
@@ -236,6 +240,7 @@ export class RaceEngine {
   private introTeamCount = 1;
   private aiPitCalls = new Map<string, { compound: TyreCompound; lap: number }>();
   private aiLastStopLaps = new Map<string, number>();
+  private swapDirection: 'take' | 'give' = 'take';
   private teammateYieldUntilMs = 0;
   private resultsSent = false;
   private raceTiming: RaceTiming | null = null;
@@ -1037,6 +1042,7 @@ export class RaceEngine {
       surface: this.compiledTrack ? 'In 120 metres: ' + getInterpolatedTrackPoint(this.compiledTrack, player.splineS + 120 / this.compiledTrack.totalLength).surface + '. Make your steering inputs smooth.' : 'No surface report.',
       restart: this.neutralization ? 'Neutralised. Hold position and follow the speed target.' : 'No safety car in effect. Respect local flags.',
       pitintel: [...this.radioLog].reverse().find(call => call.rivalTeam)?.text ?? 'Nothing confirmed. Stay with the agreed plan.',
+      swap: teammate ? 'Checking the gap and track status.' : 'No teammate on this grid.',
       rivals: [ranked[position - 2] ? ranked[position - 2].name + ' ahead.' : 'You lead.', ranked[position] ? ranked[position].name + ' behind.' : 'No car behind.'].join(' '),
       distance: this.rules.rallyStage ? 'Stage progress: ' + Math.min(100, Math.round(player.splineS * 100 / (this.compiledTrack ? rallyFinishFraction(this.compiledTrack.spec) : 1))) + '% of the route.' : Math.max(0, this.rules.totalLaps - player.lap) + ' full laps after this one.',
       pitlimit: this.rules.rallyStage ? 'Use the marked service area.' : 'Limit ' + this.compiledTrack?.spec.pitSpeedLimitKmh + ' km/h. Stops completed: ' + (this.rules.pitStopsByRacer.player ?? 0) + '.',
@@ -1052,13 +1058,14 @@ export class RaceEngine {
       traffic: team + ' ' + strategy + ' If traffic is costing time, look for a clean release rather than forcing a pass.',
     };
     let teammateText: string | undefined;
-    if (topic === 'traffic' && teammate && !teammate.finished && !teammate.retirement && this.compiledTrack) {
+    if (topic === 'swap' && teammate && !teammate.finished && !teammate.retirement && this.compiledTrack) {
       const separation = (teammate.totalProgress - player.totalProgress) * this.compiledTrack.totalLength;
       const canSwap = !this.rules.rallyStage && !this.neutralization && player.pitStatus === 'on_track' &&
-        teammate.pitStatus === 'on_track' && separation > 0 && separation < 65 &&
+        teammate.pitStatus === 'on_track' && player.lap === teammate.lap && Math.abs(separation) < 65 &&
+        Math.abs(ranked.indexOf(teammate) - ranked.indexOf(player)) === 1 &&
         !isUnderLocalYellow(this.incidents, teammate.splineS, this.rules.raceElapsedMs);
-      if (canSwap) this.teammateYieldUntilMs = this.rules.raceElapsedMs + 7000;
-      teammateText = canSwap ? 'I will lift on the next straight. Pass when clear.'
+      if (canSwap) { this.teammateYieldUntilMs = this.rules.raceElapsedMs + 18000; this.swapDirection = separation > 0 ? 'take' : 'give'; }
+      teammateText = canSwap ? (this.swapDirection === 'take' ? 'I will hold my line and lift on the straight. Pass when clear.' : 'Hold your line and lift on the straight. I will come through.')
         : 'No safe swap right now. I will hold position.';
     }
     this.queueRadio('Engineer', replies[topic], prompt.driverText, teammateText);
@@ -1101,7 +1108,7 @@ export class RaceEngine {
     const racer = this.rules.racers.find((driver) => driver.id === driverId && !driver.isPlayer);
     const filedAtMs = this.rules.raceElapsedMs;
     if (!racer) return;
-    if (this.stewardReviews.length >= 12 || this.stewardReviews.some((review) =>
+    if (this.stewardReviews.filter(review => review.incidentMs === undefined).length >= 12 || this.stewardReviews.some((review) =>
       review.driverId === driverId && (review.verdict === 'pending' || filedAtMs - review.filedAtMs < 28_000))) {
       this.queueRadio('Stewards', 'No new case opened. The recent report remains on record.');
       this.pushHudSnapshot();
@@ -1220,6 +1227,8 @@ export class RaceEngine {
   }
 
   public enterPodium(summary: RaceResultSummary): void {
+    const avatarSlot = this.launchConfig?.avatarSlot;
+    const photoHeadwear = this.launchConfig?.photoHeadwear;
     const rows = summary.classification.slice(0, 3);
     if (!rows.length) return;
     const liveries = new Map(this.rules?.racers.map((racer) => [racer.id, racer.liveryId]));
@@ -1230,7 +1239,7 @@ export class RaceEngine {
     this.scene.add(this.podium.group);
     const podiumScene = this.podium;
     rows.forEach((row, index) => {
-      const slot = driverIdentity(row.name).portrait;
+      const slot = (row.isPlayer ? avatarSlot : undefined) ?? driverIdentity(row.name).portrait;
       void loadImportedModel(slot % 2 ? 'driver-casual' : 'driver-long-sleeve').then(model => {
         if (this.podium !== podiumScene) { disposeResources(model); return; }
         const figure = fitDriver(model, slot, row.position === 1);
@@ -1238,6 +1247,7 @@ export class RaceEngine {
         figure.traverse(part => {
           if (part instanceof THREE.Mesh && part.material.name === 'Shirt') part.material.color.set(paint.primary);
         });
+        figure.add(weekendHeadwear(row.isPlayer ? photoHeadwear ?? 'bare' : 'cap', paint.primary));
         const step = podiumScene.drivers[index];
         for (const part of step.children) part.visible = false;
         step.add(figure);
@@ -1266,8 +1276,11 @@ export class RaceEngine {
     if (!this.podium) return;
     const time = this.settings.reducedMotion ? 0 : this.elapsedTotal - this.podiumStarted;
     const distance = Math.max(11.0, 11.3 / Math.max(0.67, this.camera.aspect));
-    this.camera.position.set(Math.sin(time * 0.46) * 0.88, 3.95, distance);
-    this.camera.lookAt(0, 1.8, 0);
+    // Hold a wide shot for the arrival, then ease in for the trophy presentation.
+    const close = this.settings.reducedMotion ? 0 :
+      THREE.MathUtils.smoothstep(time, 1.4, 4.5) * (1 - THREE.MathUtils.smoothstep(time, 6.4, 9.8));
+    this.camera.position.set(Math.sin(time * .39) * .88, 3.95 - close * .45, distance - close * 3.4);
+    this.camera.lookAt(0, 1.8 + close * .7, 0);
     this.camera.updateProjectionMatrix();
     const lift = this.settings.reducedMotion ? 1 : THREE.MathUtils.smoothstep(time, 1, 3.2);
     this.podium.trophy.position.set(-.83 * lift, 1.45 * lift, -.28 * lift);
@@ -1286,7 +1299,11 @@ export class RaceEngine {
     }
     this.podium.drivers.forEach((driver, index) => {
       const wave = Math.sin(time * 4 + index) * Math.min(1, time);
-      driver.rotation.z = wave * (index === 0 ? .045 : .015);
+      const slot = driver.userData.signature ?? 0;
+      const rhythm = Math.sin(time * (2.8 + driver.userData.cadence * 2.5)) * Math.min(1,time);
+      driver.rotation.z = rhythm * (index === 0 ? .05 : .025);
+      driver.position.y = driver.userData.standingY + (slot % 3 === 0 ? Math.max(0, rhythm) * .095 : 0);
+      driver.rotation.x = slot % 3 === 1 ? rhythm * .085 : 0;
       driver.rotation.y = Math.sin(time * .85 + index) * Math.min(1, time) * .19;
     });
     this.podium.raisedArms.forEach((arm, index) => {
@@ -1668,7 +1685,8 @@ export class RaceEngine {
         racer.isPlayer ? config.equipped : undefined,
         racer.isPlayer,
         config.championshipGrid?.find((driver) => driver.racerId === racer.id)?.raceNumber,
-        racer.isPlayer ? config.driverAppearance : {
+        racer.isPlayer ? { ...config.driverAppearance, suit: getLiveryById(racer.liveryId).primary,
+          helmet: config.driverAppearance?.helmet ?? getLiveryById(racer.liveryId).accent } : {
           suit: getLiveryById(racer.liveryId).primary,
           helmet: driverIdentity(racer.name).helmet,
         }
@@ -2253,13 +2271,19 @@ export class RaceEngine {
             const teamBoxBusy = rules.racers.some(other => other !== racer && other.teamId === racer.teamId &&
               (this.aiPitCalls.has(other.id) || (other.pitStatus !== 'on_track' && other.pitStatus !== 'released')));
             const laneBusy = this.aiPitCalls.size >= 3;
+            const required = rules.mode === 'championship' ? minimumStops(rules.totalLaps) : 0;
+            const served = rules.pitStopsByRacer[racer.id] ?? 0;
+            const dueLap = Math.max(1,Math.min(rules.totalLaps - (required - served),
+              Math.floor(rules.totalLaps * (served + 1) / (required + 1)) + i % 3 - 1));
+            const compulsory = served < required && racer.lap >= dueLap && racer.lap > lastStopLap &&
+              (!teamBoxBusy || racer.lap >= rules.totalLaps - (required - served));
             const compound = rivalPitCompound({
               profile: this.aiRacePaces.get(racer.id) ?? 'adaptive', wetness, weather: rules.weather,
               driverOrder: teamKeys.indexOf(racer.teamId ?? racer.id), teams: teamKeys.length, current: racer.compound,
               dry: this.dryCompound, wear: racer.tyreWear, lap: racer.lap, totalLaps: rules.totalLaps, lastStopLap,
               teamBoxBusy: teamBoxBusy || laneBusy, damage: structuralFailure(racer.partDamage) ? 1 : racer.partDamage.frontWing,
               scheduled,
-            });
+            }) ?? (compulsory ? wetness > .55 ? 'wet_tread' : this.dryCompound : null);
             if (compound) {
               pitCall = { compound, lap: racer.lap };
               this.aiPitCalls.set(racer.id, pitCall);
@@ -2319,10 +2343,15 @@ export class RaceEngine {
           if (racer.id === 'ai_teammate' && rules.raceElapsedMs < this.teammateYieldUntilMs &&
               !this.neutralization && !underYellow && racer.pitStatus === 'on_track') {
             const player = rules.racers.find(driver => driver.isPlayer);
-            if (player && player.totalProgress >= racer.totalProgress) this.teammateYieldUntilMs = 0;
-            else if (phys.lastProj && Math.abs(phys.lastProj.curvature) < .005) {
-              input.throttle = Math.min(input.throttle, .23);
-              phys.paceMode = 'eco';
+            const gap = player ? (player.totalProgress - racer.totalProgress) * track.totalLength : 0;
+            const passed = this.swapDirection === 'take' ? gap > 5 : gap < -5;
+            if (!player || player.pitStatus !== 'on_track' || Math.abs(gap) > 75 || player.retirement) {
+              this.teammateYieldUntilMs = 0;
+            } else if (passed) {
+              this.teammateYieldUntilMs = 0;
+              this.queueRadio('Engineer', 'Swap complete. Both cars back to race pace.');
+            } else if (this.swapDirection === 'take' && phys.lastProj && Math.abs(phys.lastProj.curvature) < .005) {
+              input.throttle = Math.min(input.throttle, .18);
             }
           }
           if (racer.finished) {
@@ -2443,6 +2472,20 @@ export class RaceEngine {
       this.raceTiming?.record(rules.racers, rules.raceElapsedMs);
       if (!rules.rallyStage && (rules.mode === 'championship' || rules.mode === 'quick_race')) {
         const incident = collectRaceIncidents(this.incidents, rules.racers, this.physicsCars, collisionEvents, rules.raceElapsedMs);
+        if (incident) {
+          for (const evidence of this.incidents) {
+            if (evidence.timeMs !== rules.raceElapsedMs || evidence.kind !== 'contact' || (evidence.severity ?? 0) < .55) continue;
+            const accused = evidence.unsafeRejoinId ?? evidence.responsibleId;
+            const driver = rules.racers.find(r => r.id === accused);
+            if (!driver) continue;
+            const reason = evidence.unsafeRejoinId ? 'unsafe_rejoin' : 'contact';
+            const pending = this.stewardReviews.find(r => r.driverId === accused && r.reason === reason &&
+              r.verdict === 'pending' && r.incidentMs === undefined && evidence.timeMs - r.filedAtMs <= 14000);
+            if (pending) pending.incidentMs = evidence.timeMs;
+            else this.stewardReviews.push({driverId:driver.id, driverName:driver.name, reason, filedAtMs:evidence.timeMs,
+              incidentMs:evidence.timeMs, verdict:'pending'});
+          }
+        }
         if (incident && (incident.severity ?? 0) >= .7 && incident.kind !== 'spin' && !this.neutralization) {
           this.neutralization = startNeutralization(incident.severity!, rules.raceElapsedMs, getSortedStandings(rules.racers), track.totalLength);
           this.queueRadio('Stewards', this.neutralization.kind === 'physical'
@@ -3087,6 +3130,7 @@ export class RaceEngine {
 
     if (!this.settings.reducedMotion) {
       this.trackScene.cheeringSpectators.forEach((fan, idx) => {
+        if (fan.userData.flag) fan.userData.flag.rotation.z = .2 + Math.sin(this.elapsedTotal * 2.7 + idx) * .29;
         fan.position.y =
           fan.userData.baseY +
           Math.abs(Math.sin(this.elapsedTotal * 5 + idx)) * 0.18;
@@ -3096,10 +3140,12 @@ export class RaceEngine {
     void dt;
   }
 
-  celebrateWin(gesture: 'pump' | 'salute' | 'badge') {
+  celebrateWin(gesture: 'signature' | 'pump' | 'salute' | 'badge') {
     const player = this.physicsCars.find(c => c.isPlayer);
     const rig = player && this.carRigs.get(player.id);
-    if (rig) rig.root.userData.victory = { gesture, start: performance.now(), still: this.settings.reducedMotion };
+    const identity = driverIdentity(this.rules?.racers.find(r => r.isPlayer)?.name ?? 'Driver');
+    const signature = ['pump', 'salute', 'badge'][identity.portrait % 3];
+    if (rig) rig.root.userData.victory = { gesture: gesture === 'signature' ? signature : gesture, signature: gesture === 'signature', slot: identity.signature * 12, start: performance.now(), still: this.settings.reducedMotion };
   }
 
   private updateRaceCamera(dt: number): void {
@@ -3352,6 +3398,9 @@ export class RaceEngine {
 
     const liveStrategy: LiveRaceStrategy = { label: this.livePlanLabel, stop: this.liveStops[this.rules.pitStopsByRacer.player ?? 0],
       compound: player.pitTargetCompound, transcript: this.radioLog };
+    const introTeamIndex = Math.max(0, Math.min(this.introTeamCount - 1, this.introTeamCount - Math.ceil(this.introCamTimer / 2.8)));
+    const introTeamId = this.racePhase === 'intro_cam'
+      ? [...new Set(this.rules.racers.map(r => r.teamId ?? r.liveryId))][introTeamIndex] : undefined;
     this.onHudUpdate({
       driverName: player.name,
       retirement: player.retirement,
@@ -3366,7 +3415,9 @@ export class RaceEngine {
       stewardReviews: this.stewardReviews,
       recentlyInvolved: [...new Set(this.incidents.filter((event) => this.rules!.raceElapsedMs - event.timeMs < 14_000 && event.driverIds?.includes(player.id)).flatMap((event) => event.driverIds ?? []))].filter((id) => id !== player.id),
       phase: this.racePhase,
-      introTeamIndex: Math.max(0, Math.min(this.introTeamCount - 1, this.introTeamCount - Math.ceil(this.introCamTimer / 2.8))),
+      introTeamIndex, introTeamId,
+      requiredStops:this.rules.mode === 'championship' && !this.rules.rallyStage ? minimumStops(this.rules.totalLaps) : 0,
+      completedStops:this.rules.pitStopsByRacer[player.id] ?? 0,
       formationProgress: this.racePhase === 'formation' ? this.formationDistance / this.compiledTrack.totalLength : undefined,
       countdownLights: this.rules.countdownLights,
       startCue: getVenueRules(this.compiledTrack.spec.id).cue,

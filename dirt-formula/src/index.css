@@ -691,3 +691,30 @@ select:focus-visible,
 .race-team-radio { pointer-events:none !important; left:auto; right:max(10px,env(safe-area-inset-right)); bottom:39%; width:min(16rem,29vw); }
 .race-radio-picker { position:absolute; pointer-events:auto; z-index:32; right:max(12px,env(safe-area-inset-right)); top:38%; }
 .race-radio-picker > .radio-content { bottom:auto; top:0; right:calc(100% + 4px); left:auto; max-height:32dvh; }
+
+.team-suit { position:relative; display:inline-block; line-height:0; }
+.team-suit i { position:absolute; inset:0; mask:var(--suit-mask) center / 100% 100% no-repeat; background:linear-gradient(117deg,var(--panel) 17%,var(--fabric) 18% 44%,var(--piping) 45% 48%,var(--fabric) 49% 76%,var(--panel) 77%); }
+.paddock-team-photo { background-image:repeating-linear-gradient(125deg,transparent 0 26px,#ffffff12 27px 29px),linear-gradient(110deg,#050c1dd9,transparent,#050c1dbb); }
+.grid-reveal { min-width:min(440px,85vw); background:linear-gradient(115deg,#0b1727fa,#1a2b42ed); }
+.grid-reveal figure { min-width:35%; }
+.wire-posts { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;align-items:start; }
+.wire-post { overflow:hidden;border:1px solid #32495e;border-radius:10px;background:#101d2b;padding:12px;font-size:.82rem; margin-block:8px; }
+.wire-post header,.wire-tabs,.wire-compose,.wire-actions,.wire-actions form {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wire-post header {justify-content:space-between;margin-bottom:8px}.wire-post header small {color:#a7b9c7}
+.wire-post .paddock-team-photo {height:110px}.wire-post .paddock-team-photo img {height:126px}
+.wire-tabs,.wire-compose {margin:10px 0}.wire-compose input:not([type=checkbox]),.wire-actions input {background:#08111b;border:1px solid #465569;border-radius:5px;padding:7px;min-width:0;flex:1;color:white}
+.wire-tabs button,.wire-compose button,.wire-actions button {padding:6px 12px;border:1px solid #54687c;border-radius:5px}
+.wire-actions {border-top:1px solid #364959;margin-top:10px;padding-top:7px}.wire-actions details {flex:1}.wire-actions form {margin-top:6px}
+.wire-tabs [aria-pressed=true],.wire-actions [aria-pressed=true] {background:#214452;color:#adf4ec}
+@media(max-height:520px){.grid-reveal {padding:2px 12px}.grid-reveal figure img {height:18dvh}.wire-posts {grid-template-columns:repeat(2,minmax(0,1fr))}.wire-post .paddock-team-photo {height:80px}.wire-post .paddock-team-photo img {height:94px}}
+
+.paddock-team-photo .team-suit {align-self:flex-start}
+
+.wire-feature {grid-column:1/-1}.wire-editorial-photo {width:100%;height:clamp(100px,23vh,240px);object-fit:cover;border-radius:6px}.wire-feature h3 {margin:8px 0;font-size:1.2rem;font-weight:750}
+.driver-look {position:relative;display:inline-block;line-height:0;align-self:flex-start;flex:none}
+.photo-headwear {position:absolute;inset:0;mask:var(--headwear) center / 100% 100% no-repeat;background:var(--headwear) center / 100% 100% no-repeat,var(--fabric);background-blend-mode:multiply}
+.driver-profile-dialog {max-height:90dvh;overflow:auto}
+.driver-profile-dialog .avatar-picker {display:grid;grid-template-columns:repeat(6,1fr);gap:4px;border:0;padding:4px 0}
+.avatar-picker button {border-radius:4px;border:2px solid transparent;padding:1px;background:#1b2e3e}
+.avatar-picker [aria-pressed=true] {border-color:#60e6dd;background:#325257}
+.driver-profile-dialog select {background:#162b37;color:white;padding:5px;border-radius:4px}

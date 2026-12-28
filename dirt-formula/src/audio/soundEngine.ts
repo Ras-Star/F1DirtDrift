@@ -640,11 +640,16 @@ class SoundEngine {
     src.buffer = this.noiseBuffer;
     const f = this.ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.value = 720;
-    f.Q.value = 1.4;
+    src.loop = true;
+    f.frequency.setValueAtTime(540, now);
+    f.frequency.exponentialRampToValueAtTime(1050, now + .48);
+    f.frequency.exponentialRampToValueAtTime(640, now + 1.8);
+    f.Q.value = .78;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.45, now + 0.25);
+    g.gain.linearRampToValueAtTime(.29, now + .28);
+    g.gain.linearRampToValueAtTime(.16, now + .72);
+    g.gain.linearRampToValueAtTime(.22, now + .96);
     g.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
     src.connect(f);
     f.connect(g);
@@ -699,7 +704,8 @@ class SoundEngine {
       chirp.type = 'sine';
       chirp.frequency.setValueAtTime(920, now);
       chirp.frequency.setValueAtTime(1280, now + 0.045);
-      g.gain.setValueAtTime(0.08, now);
+      g.gain.setValueAtTime(.001, now);
+      g.gain.exponentialRampToValueAtTime(.032, now + .009);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
       chirp.connect(g);
       g.connect(this.effectsGain);
@@ -775,21 +781,26 @@ class SoundEngine {
       clearTimeout(this.radioDeadline);
       this.radioLoading = false;
       this.duckEngine(true);
-      if (!coDriver) this.radioChirp();
+      if (!coDriver && role !== 'adviser') this.radioChirp();
     };
     const speak = () => {
       if (!synth || !canStart()) { finish(); return; }
       try {
-        const utter = new SpeechSynthesisUtterance(message);
+        const spoken = message.replace(/\bP(\d+)\b/g, 'position $1').replace(/km\/h/g, 'kilometres per hour')
+          .replace(/\bDRC\b/g, 'race control').replace(/\bDNF\b/g, 'did not finish');
+        const utter = new SpeechSynthesisUtterance(spoken);
         const voices = synth.getVoices();
         const genderPattern = profile.gender === 'feminine'
           ? /\bfemale\b|\bwoman\b|samantha|karen|victoria|susan|tessa|moira|fiona|ava|zira|jenny|aria|siri/i
           : /\bmale\b|\bman\b|daniel|david|alex|james|mark|george|oliver|guy|tom/i;
         const language = 'en';
         utter.lang = 'en-GB';
-        const voice = voices.find((item) => genderPattern.test(item.name) && item.lang.toLowerCase().startsWith(language))
-          ?? voices.find((item) => item.lang.toLowerCase().startsWith(language));
-        if (voice) utter.voice = voice;
+        const rank = (voice: SpeechSynthesisVoice) => Number(genderPattern.test(voice.name)) * 8
+          + Number(/natural|neural|enhanced|premium/i.test(voice.name)) * 4
+          + Number(voice.localService) * 2 + Number(voice.lang === 'en-GB');
+        const voice = voices.filter(item => item.lang.toLowerCase().startsWith(language))
+          .sort((a,b) => rank(b) - rank(a))[0];
+        if (voice) { utter.voice = voice; utter.lang = voice.lang; }
         const style = profile.style;
         utter.rate = style === 'calm' || style === 'relaxed' ? .96 : style === 'competitive' ? 1.08 : 1;
         utter.pitch = style === 'funny' ? 1.05 : 1;

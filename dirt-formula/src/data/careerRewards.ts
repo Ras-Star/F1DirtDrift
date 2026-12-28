@@ -42,6 +42,7 @@ export function careerRewardProgress(save: SaveData, reward: CareerReward): numb
 export function equippedAppearance(save: SaveData) {
   const unlocked = CAREER_REWARDS.filter((reward) => careerRewardProgress(save, reward) === reward.amount);
   return {
+    avatarSlot: save.avatarSlot, photoHeadwear:save.photoHeadwear,
     driverAppearance: unlocked.find((item) => item.id === save.driverKit && item.slot === 'driverKit')?.appearance,
     venueSkinColor: unlocked.find((item) => item.id === save.venueSkin && item.slot === 'venueSkin')?.color,
   };

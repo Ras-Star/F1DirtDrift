@@ -29,7 +29,7 @@ import { useOfflineReadiness, usePWAInstall } from '../pwa/usePWA';
 interface HomeMenuProps {
   displayControl?: React.ReactNode;
   save: SaveData;
-  onSaveDriverName: (name: string) => void;
+  onSaveDriverName: (name: string, slot: number, hat: import('../types/game').PhotoHeadwear) => void;
   audioUnlocked: boolean;
   onUnlockAudio: () => void;
   saveRecoveryNotice?: string | null;
@@ -161,7 +161,7 @@ export const HomeMenu: React.FC<HomeMenuProps> = ({
           )}
 
           {/* Credits Display */}
-          <DriverProfile name={save.driverName} onSave={onSaveDriverName} />
+          <DriverProfile avatarSlot={save.avatarSlot} headwear={save.photoHeadwear} name={save.driverName} onSave={onSaveDriverName} />
           <div className="px-4 py-1.5 rounded bg-[#141B24] border border-amber-500/40 font-mono-num text-sm font-bold text-amber-400">
             {save.credits.toLocaleString()} CR
           </div>

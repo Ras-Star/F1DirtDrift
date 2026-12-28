@@ -1,3 +1,4 @@
+import { minimumStops, missedStopSeconds } from './stopRules';
 import { rallyFinishFraction, RALLY_SERVICE_START_S, RALLY_SERVICE_END_S, RALLY_SERVICE_SECONDS } from './rallyRoute';
 export { RALLY_FINISH_S } from './rallyRoute';
 import { structuralFailure } from './raceDecisions';
@@ -100,7 +101,7 @@ export function createInitialRaceRules(
           name: driver.isPlayer ? playerName : driver.name,
           isPlayer: driver.isPlayer,
           carId: driver.isPlayer ? playerCarId : driver.carId,
-          liveryId: driver.isPlayer ? playerLiveryId : driver.liveryId,
+          liveryId: driver.isPlayer || driver.teamId === 'player_team' ? playerLiveryId : driver.liveryId,
           teamId: driver.teamId,
           raceNumber: driver.raceNumber ?? String(11 + gridIndex * 3),
         }))
@@ -308,6 +309,12 @@ export function resetHybridPracticeRun(
     tone: 'info',
     ttl: 2.2,
   };
+}
+
+function checkCompulsoryStops(rules: RaceSessionRules, racer: RacerRaceState) {
+  if (rules.mode !== 'championship' || rules.rallyStage || racer.retirement) return;
+  const missed = minimumStops(rules.totalLaps) - (rules.pitStopsByRacer[racer.id] ?? 0);
+  if (missed > 0) applyPenalty(rules,racer,'stewards','Missed compulsory service: ' + missed,missed * missedStopSeconds);
 }
 
 export function applyPenalty(
@@ -578,6 +585,7 @@ export function stepRaceRules(
         racer.sectorTimesMs = [null, null, null];
 
         if (racer.completedLaps >= rules.totalLaps && rules.mode !== 'time_trial' && rules.mode !== 'free_run') {
+          checkCompulsoryStops(rules, racer);
           racer.finished = true;
           racer.rawFinishTimeMs = Math.max(0, crossingMs);
           if (circuitRace) rules.checkeredFlagMs = Math.min(rules.checkeredFlagMs ?? crossingMs, crossingMs);
@@ -785,6 +793,7 @@ export function stepRaceRules(
   if (rules.checkeredFlagMs !== null) {
     for (const { racer, time } of lapCrossings) {
       if (racer.finished || racer.retirement || time < rules.checkeredFlagMs) continue;
+      checkCompulsoryStops(rules,racer);
       racer.finished = true;
       racer.rawFinishTimeMs = time;
       if (racer.isPlayer) playerFinishedJustNow = true;

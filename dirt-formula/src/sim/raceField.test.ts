@@ -147,3 +147,22 @@ test('The same starting venue has a longer World layout and progressively longer
     }
   }
 });
+
+test('Short and full championship distances enforce their published service quota at the finish, once per driver', () => {
+  for (const [laps, served, expected] of [[3,0,45],[3,1,0],[18,1,45],[40,1,90]]) {
+    const track = compileTrack(TRACKS[0]);
+    const {rules, physicsCars} = createInitialRaceRules(track,'championship','vanguard','savanna_gold',laps,'pro','clear');
+    rules.countdownLights = -1;
+    rules.raceElapsedMs = 100000;
+    const racer = rules.racers[0];
+    Object.assign(racer,{lap:laps,completedLaps:laps-1,splineS:.9997,totalProgress:laps-.0003,
+      currentLapStartMs:50000,nextCheckpoint:track.spec.checkpointFractions.length});
+    const afterLine = getInterpolatedTrackPoint(track,.0002);
+    physicsCars[0].lastProj = projectOntoTrack(track,afterLine.x,afterLine.z);
+    rules.pitStopsByRacer[racer.id] = served;
+    stepRaceRules(rules,track,physicsCars,1/60,false);
+    stepRaceRules(rules,track,physicsCars,1/60,false);
+    assert.ok(racer.finished);
+    assert.equal(racer.penaltySeconds,expected);
+  }
+});
