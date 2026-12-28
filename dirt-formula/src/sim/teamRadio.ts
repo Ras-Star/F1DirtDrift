@@ -1,5 +1,8 @@
 export const RADIO_PROMPTS = {
   position: { label: 'Race position', driverText: 'What’s our position?', unlockAt: 0 },
+  surface: { label: 'Read the road ahead', driverText: 'What surface is next?', unlockAt: 0 },
+  restart: { label: 'Flag status', driverText: 'Can we race or hold station?', unlockAt: 0 },
+  pitintel: { label: 'Rival pit report', driverText: 'Anything on the other team channels?', unlockAt: 3 },
   rivals: { label: 'Who is around me?', driverText: 'Who am I racing right now?', unlockAt: 0 },
   distance: { label: 'Laps remaining', driverText: 'How far to the flag?', unlockAt: 0 },
   pitlimit: { label: 'Pit lane briefing', driverText: 'Confirm the pit limit and our stop count.', unlockAt: 0 },

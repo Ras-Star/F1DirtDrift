@@ -448,6 +448,7 @@ export interface RaceMapGuide {
 }
 
 export interface RaceHudSnapshot {
+  introTeamIndex?: number;
   retirement?: string;
   neutralization?: 'virtual' | 'physical' | 'restart';
   rallyServiceOpen?: boolean;
@@ -619,6 +620,7 @@ export interface RaceResultSummary {
 
 export type ChampionshipFormat = 'club' | 'world';
 export interface RaceRadioMessage {
+  rivalTeam?: string;
   driverText?: string;
   teammateText?: string;
   voiceRole?: RadioVoiceRole;

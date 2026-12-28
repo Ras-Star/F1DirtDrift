@@ -1,3 +1,4 @@
+import { DriverPhoto } from './DriverPhoto';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
@@ -282,6 +283,7 @@ export function TeamWeekendView({
               const paint = getLiveryById((ours && weekend.liveryId) || lineup[0].driver.liveryId);
               return <article key={id} className="rounded bg-slate-950/70 p-3 text-sm">
                 <div className="mb-2 h-3 rounded" style={{background: 'linear-gradient(115deg,' + paint.primary + ' 60%,' + paint.accent + ' 60% 68%,' + paint.secondary + ' 68%)'}}/>
+                <div className="paddock-team-photo" style={{backgroundColor:paint.primary}}>{lineup.map(({driver}) => <DriverPhoto key={driver.racerId} name={driver.name} grid />)}</div>
                 <strong>{ours && season.contract ? season.contract.teamName : paint.team}</strong> / {paint.name}
                 <p>{lineup.map(({driver}) => driver.name).join(' & ')} confirmed for {track.name}.</p>
                 {ours && season.contract && <small>Reserve: {season.contract.reserve}</small>}

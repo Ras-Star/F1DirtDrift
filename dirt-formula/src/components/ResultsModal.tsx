@@ -1,3 +1,4 @@
+import { DriverPhoto } from './DriverPhoto';
 import React from 'react';
 import { Award, ArrowRight, Home, RotateCcw, Trophy, Wrench } from 'lucide-react';
 import { fastestTimedLap, formatRaceTime as fmt } from '../sim/raceTiming';
@@ -229,7 +230,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
         </section>}
         {messages.length > 0 && <details className="career-card mt-2" style={{borderLeft:'5px solid ' + paint.primary}}>
           <summary className="cursor-pointer"><TeamMark id={playerResult?.teamId ?? paint.id} liveryId={paint.id}/> {championship?.contract?.teamName ?? paint.team} / Team messages ({messages.length})</summary><ul className="mt-2 space-y-1">
-          {messages.map((call, index) => <li className="rounded-lg bg-slate-950/70 p-3" key={index}>{call.driverText && <p className="text-amber-200">Driver: {call.driverText}</p>}<p>{call.source}: {call.text}</p>{call.teammateText && <p>{teammate?.name ?? "Teammate"}: {call.teammateText}</p>}</li>)}
+          {messages.map((call, index) => <li className="rounded-lg bg-slate-950/70 p-3" key={index}>{call.driverText && <p className="text-amber-200">Driver: {call.driverText}</p>}<p>{call.rivalTeam ? call.rivalTeam + " / Rival radio" : call.source}: {call.text}</p>{call.teammateText && <p>{teammate?.name ?? "Teammate"}: {call.teammateText}</p>}</li>)}
         </ul></details>}
         {Boolean(summary.incidents?.length) && <details className="mt-4 rounded-lg border border-yellow-400/40 bg-slate-900 px-3 py-2">
           <summary className="cursor-pointer text-sm font-bold text-yellow-200">Dirt Racing Commission · {summary.incidents?.length} incidents</summary>
@@ -264,7 +265,7 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
                   }`}
                 >
                   <td className="py-2 pr-3 font-display font-bold">P{row.position}</td>
-                  <td className="py-2 pr-3"><span className="flex items-center gap-1.5">{row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}{row.name}{row.isPlayer ? ' · You' : row.teamId === 'player_team' ? ' · Teammate' : ''}</span>{row.teamId && <small className="text-slate-400">{teamName(row.teamId, row.liveryId)}</small>}</td>
+                  <td className="py-2 pr-3"><span className="flex items-center gap-1.5"><DriverPhoto name={row.name} />{row.teamId && <TeamMark id={row.teamId} liveryId={row.liveryId} />}{row.name}{row.isPlayer ? ' · You' : row.teamId === 'player_team' ? ' · Teammate' : ''}</span>{row.teamId && <small className="text-slate-400">{teamName(row.teamId, row.liveryId)}</small>}</td>
                   <td className="py-2 pr-3 text-slate-400">{row.carName}</td>
                   <td className="py-2 pr-3 font-mono-num">{row.finished ? fmt(row.rawTimeMs) : '—'}</td>
                   <td className="py-2 pr-3 font-mono-num text-rose-400">

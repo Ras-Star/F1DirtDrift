@@ -615,6 +615,20 @@ export function buildDirtFormulaCar(
     })
   );
   visor.position.set(0, cockpitCfg.shoulderLocal[1] + 0.185, cockpitCfg.shoulderLocal[2] + 0.085);
+  if (!isGhost) {
+    // A narrow eye opening behind the smoked visor, visible in trackside shots.
+    const opening = new THREE.Mesh(new THREE.BoxGeometry(.15, .036, .007),
+      new THREE.MeshStandardMaterial({color: 0xab785a, roughness: .82}));
+    opening.position.copy(visor.position);
+    opening.position.z += .067;
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(.008, 6, 4), helmetMat.clone());
+    (eye.material as THREE.MeshStandardMaterial).color.setHex(0x211d1a);
+    eye.position.set(.036, .001, .005);
+    const secondEye = eye.clone();
+    secondEye.position.x *= -1;
+    opening.add(eye, secondEye);
+    driverHeadGroup.add(opening);
+  }
   driverHeadGroup.add(helmet, visor);
   bodyGroup.add(driverHeadGroup);
 
@@ -1372,7 +1386,12 @@ export function updateCarRigAnimation(
     );
 
     const win = rig.root.userData.victory;
-    if (win && !isRightHand) {
+    if (win?.gesture === 'badge' && !isRightHand) {
+      const time = (performance.now() - win.start) / 1000;
+      const beat = win.still ? 0 : Math.sin(Math.min(time, Math.PI) * 6);
+      _vHand.set(.045, _vShoulder.y - .05, _vShoulder.z + .16 + beat * .035);
+      _vElbow.set(_vShoulder.x + .12, _vShoulder.y - .13, _vShoulder.z + .09);
+    } else if (win && !isRightHand) {
       const t = (performance.now() - win.start) / 1000;
       const lift = win.still ? 1 : Math.min(1, t * 3);
       const beat = win.still ? 0 : Math.sin(Math.min(t, Math.PI) * 6);

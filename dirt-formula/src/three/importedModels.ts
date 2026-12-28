@@ -51,6 +51,25 @@ export async function loadImportedCharacter(name: string): Promise<ImportedChara
     object.geometry = object.geometry.clone();
     object.material = Array.isArray(object.material) ? object.material.map((material) => material.clone()) : object.material.clone();
   });
+  // Anchor the face to the animated head, rather than the scene or the suit.
+  const head = root.getObjectByName('head');
+  const headMesh = root.getObjectByName('head-mesh');
+  if (head && headMesh && name.startsWith('team-')) {
+    root.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(headMesh, true);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const ink = new THREE.MeshBasicMaterial({color: 0x2a211e});
+    const eyeShape = new THREE.SphereGeometry(1, 6, 4);
+    const scale = head.getWorldScale(new THREE.Vector3());
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(eyeShape, ink);
+      eye.position.copy(head.worldToLocal(new THREE.Vector3(center.x + side * size.x * .17,
+        center.y + size.y * .04, bounds.max.z - size.z * .035)));
+      eye.scale.set(size.x * .047 / scale.x, size.y * .036 / scale.y, size.z * .05 / scale.z);
+      head.add(eye);
+    }
+  }
   const mixer = new THREE.AnimationMixer(root);
   const idleClip = clips.find((clip) => /idle|stand/i.test(clip.name));
   const workClip = clips.find((clip) => /interact-right|interact-left|holding-both|\|wave$|clapping/i.test(clip.name));

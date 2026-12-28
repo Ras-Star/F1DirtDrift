@@ -9,6 +9,9 @@ const LANES = [0, -3.0, 3.0];
 
 export function buildPodiumScene(rows: ClassificationRow[], liveries: Map<string, string>) {
   const group = new THREE.Group();
+  const trophy = new THREE.Group();
+  group.add(trophy);
+  const drivers: THREE.Group[] = [];
   const raisedArms: THREE.Group[] = [];
   const dark = new THREE.MeshStandardMaterial({ color: 0x131c2a, roughness: 0.5 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x192b43, roughness: 0.23, metalness: 0.55 });
@@ -55,6 +58,7 @@ export function buildPodiumScene(rows: ClassificationRow[], liveries: Map<string
     const driver = new THREE.Group();
     driver.position.set(x + (row.position === 1 ? -0.38 : 0), y + 0.04, 0.1);
     group.add(driver);
+    drivers.push(driver);
     place(driver, new THREE.CapsuleGeometry(0.25, 0.43, 4, 9), suit, 0, 1.03, 0);
     place(driver, new THREE.SphereGeometry(0.215, 14, 10), helmet, 0, 1.66, 0);
     place(driver, new THREE.SphereGeometry(0.157, 12, 8), glass, 0, 1.68, 0.095).scale.set(1, 0.47, 0.78);
@@ -94,14 +98,19 @@ export function buildPodiumScene(rows: ClassificationRow[], liveries: Map<string
         place(arm,new THREE.SphereGeometry(.08,8,6),skin,0,-.51,0);
         raisedArms.push(arm);
       }
-      place(group, new THREE.CylinderGeometry(0.24, 0.3, 0.12, 16), gold, x + 0.65, y + 0.12, 0.45);
-      place(group, new THREE.CylinderGeometry(0.08, 0.1, 0.62, 12), gold, x + 0.65, y + 0.46, 0.45);
-      place(group, new THREE.CylinderGeometry(0.34, 0.12, 0.42, 20), gold, x + 0.65, y + 0.91, 0.45);
-      place(group, new THREE.CircleGeometry(0.30, 20), dark, x + 0.65, y + 1.125, 0.45).rotation.x = -Math.PI / 2;
+      place(trophy, new THREE.CylinderGeometry(0.24, 0.3, 0.12, 16), gold, x + 0.65, y + 0.12, 0.45);
+      place(trophy, new THREE.CylinderGeometry(0.08, 0.1, 0.62, 12), gold, x + 0.65, y + 0.46, 0.45);
+      place(trophy, new THREE.CylinderGeometry(0.34, 0.12, 0.42, 20), gold, x + 0.65, y + 0.91, 0.45);
+      place(trophy, new THREE.CircleGeometry(0.30, 20), dark, x + 0.65, y + 1.125, 0.45).rotation.x = -Math.PI / 2;
       for (const side of [-1, 1]) {
-        place(group, new THREE.TorusGeometry(0.135, 0.035, 6, 14), gold, x + 0.65 + side * 0.32, y + 0.96, 0.45);
+        place(trophy, new THREE.TorusGeometry(0.135, 0.035, 6, 14), gold, x + 0.65 + side * 0.32, y + 0.96, 0.45);
       }
     }
   }
-  return { group, raisedArms };
+  const confetti = new THREE.InstancedMesh(new THREE.PlaneGeometry(.07, .13),
+    new THREE.MeshBasicMaterial({side: THREE.DoubleSide}), 110);
+  confetti.frustumCulled = false;
+  for (let i = 0; i < confetti.count; i++) confetti.setColorAt(i, new THREE.Color(COLORS[i % COLORS.length]));
+  group.add(confetti);
+  return { group, raisedArms, drivers, confetti, trophy };
 }

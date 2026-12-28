@@ -114,6 +114,9 @@ export default function App() {
   const [entryNotice, setEntryNotice] = useState('');
   const [pressRelease, setPressRelease] = useState('');
   const [victory, setVictory] = useState(false);
+  const handleRadioPanelChange = useCallback((open: boolean) => {
+    if (engineRef.current) engineRef.current.setRadioPanel(open);
+  }, []);
   const [results, setResults] = useState<RaceResultSummary | null>(null);
   const [giftCarIds, setGiftCarIds] = useState<string[]>([]);
   const [championship, setChampionship] = useState<ChampionshipState | null>(
@@ -1190,6 +1193,7 @@ export default function App() {
       {screen === 'race' && victory && results && <div className="absolute inset-x-0 bottom-[8%] z-40 flex flex-wrap items-center justify-center gap-2 bg-black/75 p-2 text-white">
         <strong className="text-amber-300">P1 / {save.driverName}</strong>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('pump')}>Fist pump</button>
+        <button className="career-button" onClick={() => engineRef.current?.celebrateWin('badge')}>Tap team badge</button>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('salute')}>Salute fans</button>
         <button className="career-button" onClick={() => {
           setVictory(false);
@@ -1221,6 +1225,7 @@ export default function App() {
           onTouchInput={handleTouchInput}
           onToggleDrivingMode={() => engineRef.current?.toggleDrivingMode()}
           onCyclePaceMode={() => engineRef.current?.cyclePaceMode()}
+          onRadioPanelChange={handleRadioPanelChange}
           onTeamRadio={(topic) => engineRef.current?.requestTeamRadio(save.totalRaces, save.competitiveDriveMs ?? 0, topic)}
           onHorn={(down) => engineRef.current?.setHornPressed(down)}
           onToggleIndicator={(dir) => engineRef.current?.toggleIndicator(dir)}

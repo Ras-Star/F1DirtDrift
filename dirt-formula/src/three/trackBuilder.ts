@@ -1233,6 +1233,17 @@ export function buildTrackScene(
     }
     group.add(stand);
   });
+  // One shared face texture keeps the entire seated crowd in one head draw call.
+  const faces = document.createElement('canvas');
+  faces.width = 128; faces.height = 64;
+  const ink = faces.getContext('2d')!;
+  ink.fillStyle = '#ffffff'; ink.fillRect(0, 0, 128, 64);
+  ink.fillStyle = '#372827';
+  for (const x of [25, 38]) { ink.beginPath(); ink.ellipse(x, 30, 2.2, 2.7, 0, 0, 2*Math.PI); ink.fill(); }
+  ink.beginPath(); ink.arc(32, 37, 5, .2, Math.PI - .2); ink.stroke();
+  const faceTexture = new THREE.CanvasTexture(faces); faceTexture.colorSpace = THREE.SRGBColorSpace;
+  const faceMaterial = new THREE.MeshStandardMaterial({map:faceTexture});
+  disposables.push(faceTexture, faceMaterial);
   for (const [geometry, lift, head] of [
     [new THREE.CapsuleGeometry(.22, .38, 2, 5), .34, false],
     [new THREE.SphereGeometry(.15, 6, 5), .83, true],
@@ -1240,7 +1251,7 @@ export function buildTrackScene(
     [new THREE.BoxGeometry(.46, .085, .32), .52, false],
     [new THREE.BoxGeometry(.34, .23, .38), .11, false],
   ] as const) {
-    const crowd = new THREE.InstancedMesh(geometry, crowdMaterial, seats.length);
+    const crowd = new THREE.InstancedMesh(geometry, head ? faceMaterial : crowdMaterial, seats.length);
     seats.forEach(({ position, yaw, color, skin, size }, index) => {
       dummy.position.copy(position).setY(position.y + lift * size);
       dummy.rotation.set(0, yaw, 0);
@@ -1265,7 +1276,7 @@ export function buildTrackScene(
     shirt.position.y = 0.65;
     const head = new THREE.Mesh(
       new THREE.SphereGeometry(0.17, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0x7c4a2d, roughness: 0.7 })
+      new THREE.MeshStandardMaterial({ color: skinTones[i % skinTones.length], map: faceTexture, roughness: 0.7 })
     );
     head.position.y = 1.28;
     const arm = new THREE.Mesh(

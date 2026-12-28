@@ -15,7 +15,8 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
-import { COMPOUND_SPECS } from '../data/cars';
+import { DriverPhoto } from "./DriverPhoto";
+import { getLiveryById, COMPOUND_SPECS } from '../data/cars';
 import { STRATEGY_CALLS } from '../sim/raceDecisions';
 import { SignalControls } from './SignalControls';
 import { RADIO_PROMPTS, radioUnlocked, type RadioTopic } from '../sim/teamRadio';
@@ -56,6 +57,7 @@ interface RaceHUDProps {
   onStrategyCall: (call: RaceStrategyCall) => void;
   onReportDriver: (id: string, reason: StewardReview['reason']) => void;
   onSkipFormation: () => void;
+  onRadioPanelChange: (open: boolean) => void;
   onTeamRadio: (topic: RadioTopic) => void;
   trackId: string;
   settings: GameSettings;
@@ -129,6 +131,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onTouchInput,
   onToggleDrivingMode,
   onCyclePaceMode,
+  onRadioPanelChange,
   onTeamRadio,
   driveMs,
   onStrategyCall,
@@ -160,6 +163,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const [selectedCompound, setSelectedCompound] = useState<TyreCompound>(hud.compound);
   const [radioOpen, setRadioOpen] = useState(false);
   useEffect(() => { if (hud.phase !== "racing") setRadioOpen(false); }, [hud.phase]);
+  useEffect(() => {
+    onRadioPanelChange(radioOpen);
+    return () => onRadioPanelChange(false);
+  }, [radioOpen, onRadioPanelChange]);
   const [mapExpanded, setMapExpanded] = useState(false);
   const steerPadRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -169,6 +176,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const [steerKnobX, setSteerKnobX] = useState(0);
   const [wheelSteer, setWheelSteer] = useState(0);
 
+  const radioPaint = getLiveryById(hud.standings.find(r => r.isPlayer)?.liveryId ?? 'savanna_gold');
+  const introTeam = [...new Set(hud.standings.map(row => row.teamId ?? row.liveryId))][hud.introTeamIndex ?? 0];
+  const introDrivers = hud.phase === 'intro_cam' ? hud.standings.filter(row => (row.teamId ?? row.liveryId) === introTeam) : [];
   const touchSettings = settings.touch;
   const touchLayout = useTouchDrivingLayout();
   const touchControls = touchLayout || isTouchPrimaryDevice();
@@ -281,6 +291,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           <div className="px-4 py-1.5 rounded bg-[#0B0F14]/85 border border-slate-700 text-xs font-semibold uppercase tracking-widest text-amber-400">
             {getTrackById(trackId).name} · {hud.drivingMode.toUpperCase()} ({hud.modeAssist}) · {cameraMode.replace('_', ' ')}
           </div>
+          {introDrivers.length > 0 && <section className="grid-reveal" style={{borderColor:getLiveryById(introDrivers[0].liveryId ?? 'savanna_gold').primary}}>
+            <strong>{getLiveryById(introDrivers[0].liveryId ?? 'savanna_gold').team}</strong>
+            <div>{introDrivers.map(row => <figure key={row.id}><DriverPhoto grid name={row.name}/><figcaption>{row.name}</figcaption></figure>)}</div>
+          </section>}
           <button
             type="button"
             onClick={onSkipIntro}
@@ -654,45 +668,24 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       </div>
 
         {hud.radio && (hud.phase === 'racing' || hud.phase === 'formation') && <section role="status" aria-label={'Team radio message'}
-          className="race-radio-chat race-team-radio" data-touch={touchControls}>
+          className="race-radio-chat race-team-radio" style={{borderLeftColor:radioPaint.primary}} data-touch={touchControls}>
           <span className="race-radio-avatar" aria-hidden="true">
             <img alt="" width="32" height="32" src={import.meta.env.BASE_URL + 'portraits/' +
               (hud.radio.source === 'Co-driver' ? 'codriver' : hud.radio.source === 'Teammate' ? 'teammate' : 'engineer') + '.svg'} />
           </span>
           <div className="race-radio-copy">
-            <strong>{hud.radio.source === 'Co-driver' ? 'Co-driver' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate' : 'Engineer'}</strong>
-            {hud.radio.driverText && <p className="race-radio-driver">You: {hud.radio.driverText}</p>}
+            <strong>{hud.radio.rivalTeam ? 'Rival feed / ' + hud.radio.rivalTeam : radioPaint.team} / {hud.radio.source === 'Co-driver' ? 'Co-driver' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate' : 'Engineer'}</strong>
+
             <p>{hud.radio.text}</p>
-            {hud.radio.teammateText && <p className="race-radio-teammate">Teammate: {hud.radio.teammateText}</p>}
+
           </div>
         </section>}
 
-      {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
-      {spectatorSession && hud.phase !== 'paused' && hud.phase !== 'finished' && <aside className="reserve-spectator-panel" aria-label="Reserve driver practice">
-        <div><strong>Reserve practice · watch-only</strong><span>{hud.driverName} · Lap {hud.lap}/{hud.totalLaps} · P{hud.position}/{hud.totalCars}</span></div>
-        <button type="button" className="career-button" onClick={onFinishTimeTrialEarly}>Finish practice</button>
-      </aside>}
-      {showDriveControls && (
-        <div
-          className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
-          data-layout={touchControls ? 'touch' : 'keyboard'}
-          style={{ bottom: touchControls ? `calc(${12 + touchSettings.bottomOffset}px + env(safe-area-inset-bottom, 0px))` : '12px' }}
-        >
-          {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
-          <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${touchControls ? sizeScale : ''}`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={onCyclePaceMode} data-testid="hud-pace-toggle"
-                className="race-deployment" data-pace={hud.paceMode} aria-label={'Cycle energy deployment: ' + hud.paceMode}
-                title={touchControls ? 'Change energy mode' : 'Change energy mode [O]'}>
-                Energy · {hud.paceMode === 'overtake' ? 'Boost' : hud.paceMode === 'eco' ? 'Save' : 'Balanced'}
-              </button>
-              {touchControls && <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive}
-                onHorn={onHorn} onSignal={onToggleIndicator} showSignals={false} className="signal-controls-left" />}
               {hud.phase === 'racing' && <div className="race-radio-picker">
                 <button type="button" aria-expanded={radioOpen} onClick={() => setRadioOpen(!radioOpen)} className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
                   <Headphones size={14} /> Radio
                 </button>
-                {radioOpen && <div className="radio-content">
+                {radioOpen && <div className="radio-content"><p className="text-xs text-slate-300">Race held during radio selection</p>
                   {mode === 'championship' && hud.liveStrategy && <section aria-label="Live race strategy" className="mb-2 border-b border-slate-600 pb-2">
                     <p className="px-1 text-xs font-bold text-amber-300">{hud.liveStrategy.label}{hud.liveStrategy.stop ? ' · Box L' + hud.liveStrategy.stop.lap + ' · ' + COMPOUND_SPECS[hud.liveStrategy.stop.compound].short : ''}</p>
                     <div className="mt-1 grid grid-cols-2 gap-1">{(Object.keys(STRATEGY_CALLS) as RaceStrategyCall[]).map((call) => <button key={call} type="button" className="career-button" onClick={(event) => {
@@ -717,6 +710,27 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   </li>)}</ol></details> : null}
                 </div>}
               </div>}
+      {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
+      {spectatorSession && hud.phase !== 'paused' && hud.phase !== 'finished' && <aside className="reserve-spectator-panel" aria-label="Reserve driver practice">
+        <div><strong>Reserve practice · watch-only</strong><span>{hud.driverName} · Lap {hud.lap}/{hud.totalLaps} · P{hud.position}/{hud.totalCars}</span></div>
+        <button type="button" className="career-button" onClick={onFinishTimeTrialEarly}>Finish practice</button>
+      </aside>}
+      {showDriveControls && (
+        <div
+          className="race-controls absolute inset-x-3 md:inset-x-5 flex items-end justify-between gap-2 md:gap-4"
+          data-layout={touchControls ? 'touch' : 'keyboard'}
+          style={{ bottom: touchControls ? `calc(${12 + touchSettings.bottomOffset}px + env(safe-area-inset-bottom, 0px))` : '12px' }}
+        >
+          {/* Left-Thumb Steering + Contextual Pit/Recover + Horn & Indicators */}
+          <div className={`race-controls-left flex flex-col items-start gap-1.5 pointer-events-auto origin-bottom-left ${touchControls ? sizeScale : ''}`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" onClick={onCyclePaceMode} data-testid="hud-pace-toggle"
+                className="race-deployment" data-pace={hud.paceMode} aria-label={'Cycle energy deployment: ' + hud.paceMode}
+                title={touchControls ? 'Change energy mode' : 'Change energy mode [O]'}>
+                Energy · {hud.paceMode === 'overtake' ? 'Boost' : hud.paceMode === 'eco' ? 'Save' : 'Balanced'}
+              </button>
+              {touchControls && <SignalControls indicator={hud.indicator} blinking={hud.indicatorBlinkOn} horn={hud.hornActive}
+                onHorn={onHorn} onSignal={onToggleIndicator} showSignals={false} className="signal-controls-left" />}
               {mode !== 'time_trial' && (!hud.rallyStage || hud.rallyServiceOpen) && hud.phase === 'racing' && (
                 <button
                   type="button"
