@@ -4,7 +4,8 @@ import { getConstructorStandings } from '../sim/championship';
 import { WeekendSocial, PostActions } from './WeekendSocial';
 import { DriverPhoto } from './DriverPhoto';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
+import { parts, labels, quote, setPrice, type Part } from '../sim/weekendStock';
+import { Newspaper, Wrench, Palette, CircleDot, ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { getWeekendSponsor } from '../data/sponsors';
@@ -40,6 +41,8 @@ const DESKS: Array<{ page: Desk; label: string }> = [
 ];
 
 interface WeekendProps {
+  credits:number;
+  workshop:(action:Part | 'buy' | number)=>void;
   season: ChampionshipState;
   weekend: TeamWeekend;
   laps: number;
@@ -101,7 +104,7 @@ function RallyItinerary({ weekend }: { weekend: TeamWeekend }) {
 }
 
 export function TeamWeekendView({
-  season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onNumberOne, onMeeting, onDrive, onLeave, onRace, onBack,
+  credits, workshop, season, weekend, laps, weather, grid, ownedLiveryIds, onChange, onNumberOne, onMeeting, onDrive, onLeave, onRace, onBack,
 }: WeekendProps) {
   const rally = season.format === 'club';
   const roundTrack = season.trackIds[season.roundIndex];
@@ -220,9 +223,9 @@ export function TeamWeekendView({
         {!rally && <div><dt>Planned stops</dt><dd>{weekend.stops.length ? 'Laps ' + weekend.stops.map(stop => stop.lap).join(', ') : 'None'}</dd></div>}
         {rally && weekend.rallyCarCondition && <div><dt>Tyre life</dt><dd>{Math.round((1 - weekend.rallyCarCondition.tyreWear) * 100)}%</dd></div>}
       </dl>
-      {rally && weekend.rallyCarCondition && !weekend.rallyServiced &&
+      {rally && weekend.rallyCarCondition && !weekend.stock && !weekend.rallyServiced &&
         <button type="button" className="weekend-secondary" onClick={() => onChange({ ...weekend, rallyServiced: true })}>Service the car</button>}
-      {rally && weekend.rallyServiced && <p className="weekend-confirmed">Service completed. Fresh tyres fitted.</p>}
+      {rally && !weekend.stock && weekend.rallyServiced && <p className="weekend-confirmed">Service completed. Fresh tyres fitted.</p>}
       {rally && <><p>One optional 8-second service stop during the stage. The clock keeps running.</p><RallyItinerary weekend={weekend} /></>}
       {rally && weekend.powerStage && <p className="weekend-confirmed">Bonus points for the five fastest crews.</p>}
       {!rally && <p>Formation lap before the start. Chassis setup is locked.</p>}
@@ -247,6 +250,26 @@ export function TeamWeekendView({
     debrief: season.lastDebrief && <TeamDebriefPanel debrief={season.lastDebrief} />,
   };
 
+  const stock = weekend.stock;
+  if (day === 'media' && !weekend.paintConfirmed) {
+    const team = grid.filter(({driver})=>driver.isPlayer || driver.teamId === 'player_team');
+    const paint = getLiveryById(weekend.liveryId ?? team[0]?.driver.liveryId ?? 'savanna_gold');
+    const options = [...new Set([season.standings.find(r=>r.isPlayer)?.liveryId,paint.id,...ownedLiveryIds].filter((id):id is string=>Boolean(id)))];
+    return <section className="paint-launch">
+      <div><button className="weekend-secondary" onClick={onBack}><ArrowLeft size={15}/> Paddock</button>
+        <h2><Palette/> Weekend livery</h2><p>{track.name} / {season.contract?.teamName ?? paint.team}</p>
+        <div className="paddock-team-photo" style={{backgroundColor:paint.primary}}>
+          {team.map(({driver})=><DriverPhoto key={driver.racerId} name={driver.name} player={driver.isPlayer} grid liveryId={paint.id}/>)}
+        </div>
+        <div className="kit-options">{options.map(id=>{
+          const kit=getLiveryById(id);
+          return <button key={id} aria-pressed={paint.id===id} style={{borderLeft:'6px solid '+kit.primary}}
+            onClick={()=>onChange({...weekend,liveryId:id})}>{kit.name}</button>;
+        })}</div>
+        <button className="weekend-primary" onClick={()=>onChange({...weekend,liveryId:paint.id,paintConfirmed:true})}>Lock livery &amp; enter media day</button>
+      </div>
+    </section>;
+  }
   return <section className="weekend-shell" aria-labelledby="weekend-title" data-weekend-day={day}>
     <div className="weekend-top">
       <header className="weekend-width weekend-topline">
@@ -280,8 +303,22 @@ export function TeamWeekendView({
             <h2 id="day-title" ref={heading} tabIndex={-1}>{!isToday && page === 'practice' ? titles.practice + ' report' : label[page]}</h2>
             {isToday && <span>{rally && day === 'race' ? phaseTitle : 'Day ' + (active + 1) + ' of ' + days.length}</span>}
           </header>
-          <details className="weekend-panel mb-3 paddock-social">
-            <summary className="cursor-pointer font-bold">Paddock Wire / Round {season.roundIndex + 1}</summary>
+          {stock && <details className="weekend-panel service-desk">
+            <summary><Wrench size={17}/> Workshop / {credits} CR / {stock.sets.length} tyre sets</summary>
+            <div className="kit-options">{stock.sets.map((set,index)=><button type="button" key={index}
+              aria-pressed={stock.selected===index} onClick={()=>workshop(index)}>
+              <CircleDot size={15}/> Set {index+1} / {set.compound ? COMPOUND_SPECS[set.compound].short : 'New'} / {Math.round(100*(1-set.wear))}% life
+            </button>)}<button disabled={credits<setPrice} onClick={()=>workshop('buy')}>Buy fresh set / {setPrice} CR</button></div>
+            <p>Race service: wing repair up to 60 CR. Steering and suspension need the garage.</p>
+            <p>Used sets keep their compound. If no suitable set remains, the crew buys a fresh set for {setPrice} CR if affordable.</p>
+            {parts.map(part=>{
+              const damage=stock.damage[part], cost=quote(part,damage);
+              return <div className="part-row" key={part}><span>{labels[part]} / {Math.round(damage*100)}% damage</span>
+                <meter min={0} max={1} value={damage}/><button disabled={!cost || credits<cost} onClick={()=>workshop(part)}>{cost ? 'Repair / '+cost+' CR' : 'Ready'}</button></div>;
+            })}
+          </details>}
+          <details className="weekend-panel mb-3 paddock-social" key={day}>
+            <summary className="cursor-pointer font-bold"><Newspaper size={17}/> Paddock Wire / {titles[day]} / Round {season.roundIndex + 1}</summary>
             <WeekendSocial day={day} country={track.country} location={track.location} key={season.enteredAt + trackId} scope={[season.enteredAt, season.carId, season.roundIndex].join(':')} name={grid.find(row => row.driver.isPlayer)?.driver.name ?? "Driver"} venue={track.name} liveryId={weekend.liveryId ?? season.standings.find(row => row.isPlayer)?.liveryId}>
             <div className="wire-posts">
               <article className="wire-post wire-feature">

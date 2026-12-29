@@ -731,3 +731,34 @@ select:focus-visible,
 .wire-post header b {color:#85edda}
 .wire-actions details p {background:#24364b;border-radius:10px 10px 10px 0;padding:8px}
 @media(max-height:520px){.race-right-toolbar .race-radio-picker button {min-height:32px}.race-right-toolbar .race-radio-picker > button {font-size:0;gap:0}.race-right-toolbar .race-radio-picker svg {width:19px;height:19px}.race-team-radio {font-size:10px;bottom:44%}}
+
+.paint-launch {position:absolute;inset:0;z-index:35;background:radial-gradient(ellipse at 72% 35%,#243648,#060b13 76%);color:#f7fafc;overflow:auto;padding:max(14px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-left)) 32px}
+.paint-launch>div {max-width:720px;margin:auto}
+.paint-launch h2,.service-desk summary,.paddock-social>summary,.part-row,.kit-options button {display:flex;align-items:center;gap:9px}
+.paint-launch h2 {font:800 clamp(1.3rem,4vw,2.6rem) var(--font-display);margin-top:12px}
+.paint-launch .paddock-team-photo {height:clamp(100px,32dvh,285px);margin:14px 0;border-radius:12px}
+.paint-launch .paddock-team-photo img {height:clamp(120px,36dvh,315px)}
+.paint-launch button,.service-desk button {min-height:38px;padding:7px 12px;border-radius:6px;font-size:13px;font-weight:700}
+.paint-launch .weekend-primary {background:#fed058;color:#141b24;display:block;margin-top:10px}
+.kit-options {display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.kit-options button,.part-row button {background:#1a2a39;border:1px solid #45586a;color:#f1f6fa}
+.kit-options button[aria-pressed=true] {background:#163e44;border-color:#71f7dd;box-shadow:0 0 0 1px #71f7dd}
+.service-desk {margin-bottom:8px}
+.service-desk summary,.paddock-social>summary {cursor:pointer;font-weight:750;font-size:14px}
+.service-desk summary:after,.paddock-social>summary:after {content:'+';margin-left:auto;color:#75eada;font-size:18px}
+.service-desk[open] summary:after,.paddock-social[open]>summary:after {content:'-'}
+.part-row {justify-content:space-between;border-top:1px solid #334559;padding:6px 0;flex-wrap:wrap}
+.part-row meter {max-width:70px}.service-desk button:disabled {opacity:.55}
+.service-desk p {font-size:12px;color:#cbd5e1;margin-bottom:7px}
+.race-session-top .timing-ribbon {font-variant-numeric:tabular-nums;background:#070e19ee;border:1px solid #42596d;border-left:5px solid;border-radius:5px;overflow:hidden;box-shadow:0 3px 10px #02081155;align-items:stretch}
+.race-session-top .timing-ribbon>div {border:none;border-radius:0;background:transparent;padding:6px 11px}
+.race-session-top .timing-ribbon>div+div {border-left:1px solid #3e5268}
+.race-session-top .race-weather-strip {border-radius:4px;background:#0d1927e8;border:1px solid #314456;padding:4px 7px;font-size:10px}
+[data-testid=damage-hud]>div:last-child {flex-wrap:wrap;max-width:260px;gap:4px 9px}
+@media(max-height:520px){
+  .race-session-top .timing-ribbon>div {padding:3px 6px}
+  .race-session-top .timing-ribbon .font-display {font-size:17px;line-height:1.1}
+  .race-session-top .race-weather-strip {font-size:9px;padding:2px 5px}
+  [data-testid=damage-hud]>div:last-child {display:grid;grid-template-columns:1fr;font-size:9px;gap:1px}
+  .paint-launch .paddock-team-photo {float:right;width:41%;margin:5px 0 10px 12px}
+}

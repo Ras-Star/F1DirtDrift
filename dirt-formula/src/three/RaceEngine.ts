@@ -1,3 +1,4 @@
+import { beginStint, captureStock } from '../sim/weekendStock';
 import { PIT_LIMIT_START } from '../sim/trackMath';
 import { rivalWeekendPlan } from '../sim/paddockWorld';
 import { minimumStops } from '../sim/stopRules';
@@ -143,6 +144,7 @@ export interface EngineRaceLaunchConfig {
   seasonYear?: number;
   sponsorTrackId?: string;
   strategy?: TeamWeekend;
+  serviceBudget?: number;
   chassisSetup?: ChassisSetup;
   mediaFocus?: MediaFocus;
   equipped: EquippedSetup;
@@ -1159,7 +1161,7 @@ export class RaceEngine {
       this.compiledTrack,
       this.lastRecordedBestLapMs
     );
-    this.onRaceFinished?.({ ...summary, telemetry: { ...this.telemetry } });
+    this.onRaceFinished?.({ ...summary, serviceLedger: this.rules.ledger && player ? captureStock(this.rules.ledger,player) : undefined, telemetry: { ...this.telemetry } });
   }
 
   private clearActiveSceneContent(): void {
@@ -1252,10 +1254,26 @@ export class RaceEngine {
         const figure = fitDriver(model, slot, row.position === 1);
         const paint = getLiveryById(liveries.get(row.racerId) ?? 'savanna_gold');
         figure.traverse(part => {
-          if (part instanceof THREE.Mesh && part.material.name === 'Shirt') part.material.color.set(paint.primary);
+          if (!(part instanceof THREE.Mesh)) return;
+          if (part.material.name === 'Pants') part.material.color.set(paint.secondary);
+          if (part.material.name !== 'Shirt') return;
+          const vertices = part.geometry.attributes.position;
+          const colors = new Float32Array(vertices.count*3);
+          const base = new THREE.Color(paint.primary);
+          const accent = new THREE.Color(paint.accent);
+          const side = new THREE.Color(paint.secondary);
+          for (let v=0;v<vertices.count;v++) {
+            const x=vertices.getX(v), y=vertices.getY(v);
+            const stripe=Math.abs(y-1.24-x*.26)<.035 || Math.abs(y-.94)<.02;
+            (stripe ? accent : Math.abs(x)>.16 ? side : base).toArray(colors,v*3);
+          }
+          part.geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+          part.material.color.set(0xffffff);
+          part.material.vertexColors=true;
         });
         figure.add(weekendHeadwear(row.isPlayer ? photoHeadwear ?? 'bare' : 'cap', paint.primary));
         const step = podiumScene.drivers[index];
+        step.userData.signature = slot;
         for (const part of step.children) part.visible = false;
         step.add(figure);
       }).catch(() => { /* The animated podium figures remain available offline. */ });
@@ -1282,7 +1300,7 @@ export class RaceEngine {
   private updatePodium(): void {
     if (!this.podium) return;
     const time = this.settings.reducedMotion ? 0 : this.elapsedTotal - this.podiumStarted;
-    const distance = Math.max(11.0, 11.3 / Math.max(0.67, this.camera.aspect));
+    const distance = Math.max(9.1, 11.3 / Math.max(0.67, this.camera.aspect));
     // Hold a wide shot for the arrival, then ease in for the trophy presentation.
     const close = this.settings.reducedMotion ? 0 :
       THREE.MathUtils.smoothstep(time, 1.4, 4.5) * (1 - THREE.MathUtils.smoothstep(time, 6.4, 9.8));
@@ -1614,6 +1632,12 @@ export class RaceEngine {
       rallyDriver.compound = rallyCarryover.compound;
       rallyDriver.partDamage = { ...rallyCarryover.damage };
       rallyDriver.damage = aggregateDamage(rallyDriver.partDamage);
+    }
+    if (rallyDriver && config.strategy?.stock) {
+      if (!rallyCarryover) rallyDriver.compound = config.strategy.startingCompound;
+      rules.ledger = beginStint(config.strategy.stock, config.serviceBudget ?? 0, rallyDriver);
+      rallyDriver.damage = aggregateDamage(rallyDriver.partDamage);
+      rallyDriver.pitTargetCompound = rallyDriver.compound;
     }
     rules.rallyPowerStage = Boolean(config.strategy?.powerStage);
     const bayForTeam = new Map<string, number>();
@@ -2874,7 +2898,7 @@ export class RaceEngine {
         soundEngine.silenceLooping();
         this.onRaceFinished?.({ ...buildRaceSummary(
           this.launchConfig.raceId, rules, track, this.lastRecordedBestLapMs, this.playerFinishMs,
-        ), incidents: [...this.incidents], stewardReviews: [...this.stewardReviews], strategyLog: [...this.radioLog],
+        ), serviceLedger: rules.ledger && player ? captureStock(rules.ledger,player) : undefined, incidents: [...this.incidents], stewardReviews: [...this.stewardReviews], strategyLog: [...this.radioLog],
           telemetry: { ...this.telemetry }, rallyCarCondition: rules.rallyStage && player
             ? { tyreWear: player.tyreWear, compound: player.compound, damage: { ...player.partDamage } } : undefined });
       }

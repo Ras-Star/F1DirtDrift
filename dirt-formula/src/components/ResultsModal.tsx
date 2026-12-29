@@ -1,3 +1,4 @@
+import { labels, parts, quote } from '../sim/weekendStock';
 import { DriverPhoto } from './DriverPhoto';
 import React from 'react';
 import { Award, ArrowRight, Home, RotateCcw, Trophy, Wrench } from 'lucide-react';
@@ -201,6 +202,12 @@ export const ResultsModal: React.FC<ResultsModalProps> = ({
           </div>
         )}
 
+        {summary.serviceLedger && <section className="career-card mt-3"><h3>Workshop report / Service bill: {summary.serviceLedger.bill} CR</h3>
+          {parts.map(part=>{
+            const value = summary.serviceLedger!.damage[part];
+            return <p key={part}>{labels[part]}: {Math.round(value*100)}% damage / {value ? 'Garage repair: '+quote(part,value)+' CR' : 'Ready'}</p>;
+          })}
+        </section>}
         {summary.telemetry && <details className="career-card mt-3">
           <summary className="cursor-pointer font-bold">{summary.rallyStage ? 'Stage telemetry' : 'Run telemetry'}</summary>
           <dl className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">

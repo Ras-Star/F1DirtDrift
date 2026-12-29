@@ -122,7 +122,7 @@ export function WeekendTeam({ season, weekend, onChange, grid, ownedLiveryIds, m
     <section className="weekend-panel">
       <h3>Liveries</h3>
       <label className="weekend-field">Weekend team livery
-        <select value={player?.liveryId ?? ''} disabled={!media}
+        <select value={player?.liveryId ?? ''} disabled={!media || weekend.paintConfirmed}
           onChange={event => onChange({ ...weekend, liveryId: event.target.value })}>
           {[...new Set([player?.liveryId, ...ownedLiveryIds].filter((id): id is string => !!id))]
             .map(id => <option key={id} value={id}>{getLiveryById(id).name}</option>)}
@@ -163,7 +163,7 @@ export function WeekendStrategy({ season, weekend, onChange, laps, recommended, 
       <h3>{rally ? 'Special stage tyres' : 'Opening stint'}</h3>
       <p>{Math.round(recommended.looseShare * 100)}% loose surface. {rally ? 'Fit tyres before the start.' : 'Choose how hard to push the first set.'}</p>
       <label className="weekend-field">Starting tyre
-        <select value={weekend.startingCompound} disabled={rally && weekend.rallyServiced} onChange={event =>
+        <select value={weekend.startingCompound} disabled={Boolean(weekend.stock?.sets[weekend.stock.selected]?.compound) || Boolean(rally && weekend.rallyServiced)} onChange={event =>
           onChange({ ...weekend, startingCompound: event.target.value as TyreCompound })}>
           {COMPOUNDS.map(compound => <option key={compound} value={compound}>{COMPOUND_SPECS[compound].name}</option>)}
         </select>

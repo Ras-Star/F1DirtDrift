@@ -308,7 +308,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       {/* Top-Left Telemetry Cluster */}
       {hud.phase !== 'intro_cam' && (
         <div className="race-session-top absolute top-2.5 left-2.5 md:top-4 md:left-4 flex flex-col items-start gap-1.5">
-          <div className="flex items-stretch gap-1.5 md:gap-2">
+          <div className="timing-ribbon flex items-stretch" style={{borderLeftColor:radioPaint.primary}}>
             {mode === 'free_run' ? (
               <div className="px-2.5 md:px-3 py-1.5 rounded bg-[#0B0F14]/88 border border-emerald-500/60 flex items-center gap-2 pointer-events-auto">
                 <div>
@@ -334,7 +334,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               mode !== 'tutorial' && (
                 <div className="px-2.5 md:px-3.5 py-1.5 md:py-2 rounded bg-[#0B0F14]/88 border border-slate-700/80 flex flex-col justify-center">
                   <div className="text-[9px] md:text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-                    POS
+                    Position
                   </div>
                   <div className="font-display text-xl md:text-3xl font-bold text-amber-400 leading-none">
                     P{hud.position}
@@ -407,17 +407,17 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                   className="px-2.5 py-1 rounded bg-[#0B0F14]/92 border border-amber-500/70 flex flex-col justify-center"
                 >
                   <div className="text-[9px] font-bold uppercase tracking-widest text-amber-400">
-                      CAR DAMAGE
+                      Damage / repair window
                   </div>
                   <div className="flex items-center gap-2 text-[10px] md:text-[11px] font-mono-num font-bold mt-0.5">
                     <span className={partLabelClass(hud.partDamage.frontWing)}>
-                      WING {Math.round(hud.partDamage.frontWing * 100)}%
+                      Wing {Math.round(hud.partDamage.frontWing * 100)}% / pit
                     </span>
                     <span className={partLabelClass(hud.partDamage.suspension)}>
-                      SUSP {Math.round(hud.partDamage.suspension * 100)}%
+                      Suspension {Math.round(hud.partDamage.suspension * 100)}% / garage
                     </span>
                     <span className={partLabelClass(hud.partDamage.steering)}>
-                      STR {Math.round(hud.partDamage.steering * 100)}%
+                      Steering {Math.round(hud.partDamage.steering * 100)}% / garage
                     </span>
                   </div>
                 </div>

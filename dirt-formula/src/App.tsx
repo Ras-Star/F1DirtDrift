@@ -7,6 +7,7 @@ import { TeamWeekendView } from './components/TeamWeekendView';
 import { aggregateRallyWeekendResult, getTeamWeekend, getWeekendDay, qualifyingOrder, rallyRoadOrder, rallySeasonCalendar, RALLY_STAGES_PER_EVENT, recordRallyStageTimes, recordWeekendSession, recommendedStrategy, seasonCalendar } from './sim/weekend';
 import { weekendLayout } from './sim/rallyRoute';
 import { evaluateTeamGoal, makeChampionshipCertificate } from './sim/teamProgress';
+import { allocation, quote, setPrice, type Part } from './sim/weekendStock';
 import { DriverLook } from './components/DriverPhoto';
 import { careerRewardProgress, CAREER_REWARDS, equippedAppearance } from './data/careerRewards';
 import { getVenueRules } from './data/venueRules';
@@ -341,12 +342,15 @@ export default function App() {
   const handleRaceComplete = useCallback(
     (summary: RaceResultSummary) => {
       const champ = championshipRef.current;
+      const ledger = summary.serviceLedger;
+      const stock = ledger && {sets:ledger.sets,selected:ledger.selected,damage:ledger.damage};
+      const settle = (save: SaveData) => ({...save,credits:Math.max(0,save.credits-(ledger?.bill ?? 0))});
       const session = lastConfigRef.current?.teamSession;
       if (session && champ?.weekend) {
-        const next = { ...champ, weekend: recordWeekendSession(champ.weekend, session, summary) };
+        const next = { ...champ, weekend: {...recordWeekendSession(champ.weekend, session, summary),stock} };
         championshipRef.current = next;
         setChampionship(next);
-        updateSave((prev) => saveActiveChampionship(prev, next));
+        updateSave((prev) => saveActiveChampionship(settle(prev), next));
         engineRef.current?.enterMenuFlyover(champ.carId, champ.weekend.liveryId ?? getEquippedForCar(saveRef.current, champ.carId).liveryId);
         setScreen('weekend');
         return;
@@ -360,18 +364,18 @@ export default function App() {
           const nextStagePlan = recommendedStrategy(nextStageTrackId, 1, 'auto', champ.weekend.profile ?? champ.teamStrategy, compileTrack(nextRoute));
           const next = { ...champ, weekend: {
             ...champ.weekend,
-            rallyStageIndex: stageIndex + 1,
+            stock, rallyStageIndex: stageIndex + 1,
             rallyStageTimesByRacer: stageTimes,
             rallyCarCondition: summary.rallyCarCondition,
             rallyServiced: false,
-            startingCompound: nextStagePlan.startingCompound,
+            startingCompound: stock?.sets[stock.selected]?.compound ?? nextStagePlan.startingCompound,
             pace: nextStagePlan.pace,
             stops: [],
             powerStage: stageIndex + 1 === RALLY_STAGES_PER_EVENT - 1,
           } };
           championshipRef.current = next;
           setChampionship(next);
-          updateSave((prev) => saveActiveChampionship(prev, next));
+          updateSave((prev) => saveActiveChampionship(settle(prev), next));
           engineRef.current?.enterMenuFlyover(next.carId, next.weekend!.liveryId ?? getEquippedForCar(saveRef.current, next.carId).liveryId);
           setResults(null);
           setScreen('weekend');
@@ -386,7 +390,7 @@ export default function App() {
         if (summary.trackId !== champ.trackIds[champ.roundIndex] && champ.format !== 'club') return;
         nextChampState = scoreChampionshipRound(champ, summary);
         if (nextChampState === champ) return;
-        nextChampState = { ...nextChampState, lastDebrief: evaluateTeamGoal(champ, summary) };
+        nextChampState = { ...nextChampState, workshopDamage:stock?.damage, lastDebrief: evaluateTeamGoal(champ, summary) };
         championshipRef.current = nextChampState;
         setChampionship(nextChampState);
       }
@@ -394,7 +398,7 @@ export default function App() {
       const certificate = nextChampState && makeChampionshipCertificate(nextChampState, summary, new Date().toISOString());
       setGiftCarIds(applyRaceRewardToSave(saveRef.current, summary).giftCarIds);
       updateSave((prev) => {
-        let nextSave = applyRaceRewardToSave(prev, summary).save;
+        let nextSave = applyRaceRewardToSave(settle(prev), summary).save;
         if (nextChampState) {
           if (nextChampState.contract) {
             const adjustment = nextChampState.lastDebrief?.achieved ? 2 : summary.classification.some((row) => row.isPlayer && row.retirement) ? 0 : -1;
@@ -623,6 +627,7 @@ export default function App() {
         freshChamp.weekend = {
           ...getTeamWeekend(freshChamp, weekendDetails(freshChamp).laps, opts.weather), chassisSetup: opts.chassisSetup,
         };
+        freshChamp.weekend.stock = allocation(weekendDetails(freshChamp).laps);
         championshipRef.current = freshChamp;
         setChampionship(freshChamp);
         if (contract) setPressRelease(contract.teamName + ' confirms ' + currentSave.driverName + ' and ' + contract.teammate + ' for ' + freshChamp.seasonYear + '. ' + contract.reserve + ' joins as reserve.');
@@ -698,7 +703,7 @@ export default function App() {
         rallyStage: Boolean(opts.keepChamp && championshipRef.current?.format === 'club' &&
           (opts.mode === 'championship' || opts.teamSession === 'practice')),
         weekendLayout: opts.keepChamp ? championshipRef.current?.format === 'club' ? 'rally' : championshipRef.current?.format : undefined,
-        strategy: opts.strategy,
+        strategy: opts.strategy, serviceBudget:currentSave.credits,
         chassisSetup: opts.chassisSetup,
         mediaFocus: opts.strategy?.mediaFocus,
         seasonYear: opts.strategy ? championshipRef.current?.seasonYear : undefined,
@@ -761,6 +766,15 @@ export default function App() {
     if (!event) return;
     const { laps, weather } = weekendDetails(event);
     event.weekend = getTeamWeekend(event, laps, weather);
+    if (!event.weekend.stock) {
+      event.weekend.stock = allocation(laps);
+      if (event.workshopDamage) event.weekend.stock.damage = {...event.workshopDamage};
+      const carried = event.weekend.rallyCarCondition;
+      if (carried) {
+        event.weekend.stock.damage = {...carried.damage};
+        event.weekend.stock.sets[0] = {compound:carried.compound,wear:carried.tyreWear};
+      }
+    }
     championshipRef.current = event;
     setChampionship(event);
     updateSave((prev) => saveActiveChampionship(prev, event));
@@ -782,6 +796,32 @@ export default function App() {
     setScreen('home');
   }, [updateSave]);
 
+  const workshop = (action: Part | 'buy' | number) => {
+    const season = championshipRef.current;
+    const weekend = season?.weekend;
+    if (!season || !weekend?.stock) return;
+    const stock = structuredClone(weekend.stock);
+    let cost = 0;
+    if (action === 'buy') {
+      cost = setPrice;
+      stock.sets.push({wear:0});
+      stock.selected = stock.sets.length-1;
+    } else if (typeof action === 'number') {
+      if (!stock.sets[action]) return;
+      stock.selected = action;
+    } else {
+      cost = quote(action,stock.damage[action]);
+      stock.damage[action] = 0;
+    }
+    if (cost > saveRef.current.credits) return;
+    const startingCompound = stock.sets[stock.selected].compound ?? weekend.startingCompound;
+    const rallyCarCondition = weekend.rallyCarCondition && {compound:startingCompound,damage:stock.damage,tyreWear:stock.sets[stock.selected].wear};
+    const next = {...season,weekend:{...weekend,stock,startingCompound,rallyCarCondition}};
+    championshipRef.current = next;
+    setChampionship(next);
+    updateSave(prev => saveActiveChampionship({...prev,credits:prev.credits-cost},next));
+  };
+
   const handleWeekendChange = useCallback((weekend: TeamWeekend) => {
     const season = championshipRef.current;
     const previous = season?.weekend;
@@ -799,10 +839,10 @@ export default function App() {
       ...weekend,
       mediaFocus: mediaClosed ? previous.mediaFocus : weekend.mediaFocus,
       mediaPublished: previous.mediaPublished || (!mediaClosed && weekend.mediaPublished && Boolean(weekend.mediaFocus)),
-      liveryId: mediaClosed ? previous.liveryId : weekend.liveryId,
+      liveryId: mediaClosed || previous.paintConfirmed ? previous.liveryId : weekend.liveryId,
       announceUpgrade: mediaClosed ? previous.announceUpgrade : weekend.announceUpgrade,
       upgrade: setupLocked || (mediaClosed && previous.announceUpgrade) ? previous.upgrade : weekend.upgrade,
-      startingCompound: season.format === 'club' && previous.rallyServiced ? previous.startingCompound : weekend.startingCompound,
+      startingCompound: previous.stock?.sets[previous.stock.selected]?.compound ?? weekend.startingCompound,
       chassisSetup: setupLocked ? previous.chassisSetup : weekend.chassisSetup,
       rallyCarCondition,
       rallyServiced: previous.rallyServiced || weekend.rallyServiced,
@@ -1147,7 +1187,7 @@ export default function App() {
       {screen === 'weekend' && championship?.weekend && (() => {
         const { laps, length, weather } = weekendDetails(championship);
         return <TeamWeekendView ownedLiveryIds={save.ownedLiveryIds} season={championship} weekend={championship.weekend} laps={laps} weather={weather}
-          grid={championship.format === 'club' ? rallyRoadOrder(championship) : qualifyingOrder(championship, length, weather)} onChange={handleWeekendChange}
+          credits={save.credits} workshop={workshop} grid={championship.format === 'club' ? rallyRoadOrder(championship) : qualifyingOrder(championship, length, weather)} onChange={handleWeekendChange}
           onNumberOne={handleNumberOneDriver}
           onDrive={handleWeekendDrive} onMeeting={handleMeetingDecision} onLeave={handleLeaveSeason} onRace={() => handleWeekendDrive()} onBack={returnToHome} />;
       })()}

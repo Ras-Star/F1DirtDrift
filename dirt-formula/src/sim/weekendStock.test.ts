@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { allocation, beginStint, captureStock, serviceCar } from './weekendStock';
+import { TRACKS } from '../data/tracks';
+import { compileTrack } from './trackMath';
+import { createInitialRaceRules } from './raceRules';
+
+test('Weekend stock carries wear through sessions and bills only completed work', () => {
+  const {rules} = createInitialRaceRules(compileTrack(TRACKS[0]),'championship','vanguard','savanna_gold',3,'pro','clear');
+  const player = rules.racers.find(r=>r.isPlayer)!;
+  const initial = allocation(3);
+  const stock = beginStint(initial,100,player);
+  player.tyreWear=.42;
+  player.partDamage={frontWing:.5, steering:.16,suspension:.35};
+  captureStock(stock,player);
+  const race = beginStint(stock,100,player);
+  assert.equal(player.tyreWear,.42);
+  assert.equal(initial.sets[0].wear,0);
+  player.pitServiceCompound=player.compound;
+  player.pitServiceWing=true;
+  serviceCar(race,player);
+  assert.equal(race.bill,30);
+  assert.equal(player.tyreWear,0);
+  assert.equal(race.sets[0].wear,.42);
+  assert.deepEqual(player.partDamage,{frontWing:0,steering:.16,suspension:.35});
+  race.sets=race.sets.slice(0,2);
+  player.tyreWear=.72;
+  serviceCar(race,player);
+  assert.equal(player.tyreWear,.42);
+  player.tyreWear=.8;
+  serviceCar(race,player);
+  assert.equal(race.bill,95);
+  assert.equal(player.tyreWear,0);
+  player.tyreWear=.9;
+  serviceCar(race,player);
+  assert.equal(race.bill,95);
+  assert.equal(player.tyreWear,.72);
+});

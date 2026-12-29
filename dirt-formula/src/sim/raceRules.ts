@@ -1,3 +1,4 @@
+import { serviceCar } from './weekendStock';
 import { minimumStops, missedStopSeconds } from './stopRules';
 import { rallyFinishFraction, RALLY_SERVICE_START_S, RALLY_SERVICE_END_S, RALLY_SERVICE_SECONDS } from './rallyRoute';
 export { RALLY_FINISH_S } from './rallyRoute';
@@ -45,6 +46,7 @@ export interface HybridPracticeState {
 }
 
 export interface RaceSessionRules {
+  ledger?: import('./weekendStock').ServiceLedger;
   mode: RaceMode;
   rallyStage: boolean;
   rallyPowerStage?: boolean;
@@ -645,11 +647,14 @@ export function stepRaceRules(
         racer.pitTimer = Math.max(0, racer.pitTimer - dt);
         if (racer.pitTimer === 0) {
           racer.pitStatus = 'released';
-          racer.compound = racer.pitServiceCompound ?? racer.compound;
-          racer.tyreWear = 0;
-          racer.partDamage.frontWing = 0;
-          racer.partDamage.steering *= .8;
-          racer.partDamage.suspension *= .8;
+          if (rules.ledger && racer.isPlayer) serviceCar(rules.ledger,racer);
+          else {
+            racer.compound = racer.pitServiceCompound ?? racer.compound;
+            racer.tyreWear = 0;
+            racer.partDamage.frontWing = 0;
+            racer.partDamage.steering *= .8;
+            racer.partDamage.suspension *= .8;
+          }
           racer.damage = aggregateDamage(racer.partDamage);
           phys.tyreTemperatureC = freshTyreTemperature(racer.compound);
           rules.pitStopsByRacer[racer.id] = 1;
@@ -716,7 +721,8 @@ export function stepRaceRules(
       if (phys.inPitBox && (racer.pitStatus === 'in_lane' || racer.pitStatus === 'queueing') && !anotherCarServicing) {
         if (speedKmh < 1.8) {
           racer.pitStatus = 'servicing';
-          racer.pitServiceWing = racer.partDamage.frontWing > 0.08;
+          racer.pitServiceWing = racer.partDamage.frontWing > 0.08 &&
+            (!racer.isPlayer || !rules.ledger || rules.ledger.budget-rules.ledger.bill >= Math.ceil(racer.partDamage.frontWing*60));
           racer.pitServiceCompound = racer.pitTargetCompound;
           racer.pitServicePenaltySeconds = racer.penalties
             .filter((penalty) => !penalty.served && (penalty.reason === 'jump_start' || penalty.reason === 'stewards'))
@@ -763,16 +769,19 @@ export function stepRaceRules(
             racer.pitServedPenaltySeconds += racer.pitServicePenaltySeconds;
             racer.pitServicePenaltySeconds = 0;
           }
-          racer.tyreWear = 0;
-          if (racer.pitServiceWing) racer.partDamage.frontWing = 0;
+          if (rules.ledger && racer.isPlayer) serviceCar(rules.ledger,racer);
+          else {
+            racer.tyreWear = 0;
+            if (racer.pitServiceWing) racer.partDamage.frontWing = 0;
+            racer.compound = racer.pitServiceCompound ?? racer.compound;
+          }
           racer.damage = aggregateDamage(racer.partDamage);
-          racer.compound = racer.pitServiceCompound ?? racer.compound;
           phys.tyreTemperatureC = freshTyreTemperature(racer.compound);
           rules.pitStopsByRacer[racer.id] = (rules.pitStopsByRacer[racer.id] ?? 0) + 1;
           if (racer.isPlayer) {
             pitEvent = 'released';
             rules.activeNotice = {
-              text: `PIT EXIT — FRESH ${racer.compound.replace('_', ' ').toUpperCase()}`,
+              text: `PIT EXIT — ${racer.compound.replace('_', ' ').toUpperCase()}`,
               tone: 'good',
               ttl: 2.8,
             };

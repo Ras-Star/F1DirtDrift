@@ -517,6 +517,28 @@ export function buildTrackScene(
     const base = rlVerts.length / 3 - 4;
     rlIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
+  // Raised, dark-edged chevrons stay legible against snow, gravel and wet asphalt.
+  for (let i=0; i<n; i++) {
+    const p=line[i], next=line[(i+1)%n];
+    if (rallyFinishS !== undefined && samples[i].s >= rallyFinishS && i !== n-1) continue;
+    const road=samples[i];
+    for (const edge of [true,false]) {
+      const base=rlVerts.length/3;
+      const width=edge ? 1.12 : .91;
+      const height=edge ? .34 : .38;
+      const length=Math.min(3.3,Math.hypot(next.x-p.x,next.z-p.z)*.78);
+      for (const [side,t] of [[-1,0],[0,1],[1,0],[1,.38],[0,1.38],[-1,.38]]) {
+        const along=length*t*.7;
+        rlVerts.push(p.x+road.rx*side*width+road.tx*along,
+          p.y+height-side*width*Math.sin(road.banking)+(next.y-p.y)*along/Math.max(.1,Math.hypot(next.x-p.x,next.z-p.z)),
+          p.z+road.rz*side*width+road.tz*along);
+        if (edge) rlColors.push(.004,.012,.026);
+        else if (p.brake) rlColors.push(1,.024,.005);
+        else rlColors.push(.02,1,.57);
+      }
+      for (const index of [0,1,4,0,4,5,1,2,3,1,3,4]) rlIdx.push(base+index);
+    }
+  }
   const rlGeo = new THREE.BufferGeometry();
   rlGeo.setAttribute('position', new THREE.Float32BufferAttribute(rlVerts, 3));
   rlGeo.setAttribute('color', new THREE.Float32BufferAttribute(rlColors, 3));
@@ -524,7 +546,7 @@ export function buildTrackScene(
   const rlMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: .78, side: THREE.DoubleSide,
+    opacity: .94, side: THREE.DoubleSide, toneMapped: false,
     depthWrite: false,
   });
   const racingLineMesh = new THREE.Mesh(rlGeo, rlMat);

@@ -598,6 +598,7 @@ export interface RallyCarCondition {
 }
 
 export interface RaceResultSummary {
+  serviceLedger?: import('../sim/weekendStock').ServiceLedger;
   raceId: string;
   mode: RaceMode;
   rallyStage?: boolean;
@@ -755,6 +756,8 @@ export interface StewardReview {
 export type WeekendUpgrade = 'standard' | 'low_drag' | 'rough_surface';
 
 export interface TeamWeekend {
+  paintConfirmed?: boolean;
+  stock?: import('../sim/weekendStock').WeekendStock;
   upgrade?: WeekendUpgrade;
   announceUpgrade?: boolean;
   rallyStageIndex?: number;
@@ -787,6 +790,7 @@ export interface TeamWeekend {
 }
 
 export interface ChampionshipState {
+  workshopDamage?: PartDamage;
   contract?: TeamContract;
   enteredAt?: string;
   teamStrategy?: StrategyProfile;
