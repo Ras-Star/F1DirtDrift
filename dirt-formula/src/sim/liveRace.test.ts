@@ -153,8 +153,8 @@ test('The map uses the active championship geometry and draws rally as an open s
   const finish = getInterpolatedTrackPoint(rally, rallyFinishFraction(rally.spec));
   assert.equal(stage.closed, false);
   assert.equal(stage.pit.length, 0);
-  assert.deepEqual(stage.route[0], { x: start.x, z: start.z });
-  assert.deepEqual(stage.route.at(-1), { x: finish.x, z: finish.z });
+  assert.deepEqual(stage.route[0], { x: start.x, y:start.y, z: start.z });
+  assert.deepEqual(stage.route.at(-1), { x: finish.x, y:finish.y, z: finish.z });
   assert.ok(Math.hypot(start.x - finish.x, start.z - finish.z) > 50);
 });
 

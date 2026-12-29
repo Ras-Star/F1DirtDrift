@@ -1,3 +1,4 @@
+import { PIT_LIMIT_START } from '../sim/trackMath';
 import { rivalWeekendPlan } from '../sim/paddockWorld';
 import { minimumStops } from '../sim/stopRules';
 import { driverIdentity } from '../data/driverIdentity';
@@ -235,6 +236,8 @@ export class RaceEngine {
     this.radioPanelOpen = open;
     if (open) soundEngine.silenceLooping();
   }
+  private interviewIndex = 0;
+  private interviewDueMs = 24000;
   private lastTeamNote = -1;
   private nextTeamUpdateMs = 0;
   private introTeamCount = 1;
@@ -1043,6 +1046,10 @@ export class RaceEngine {
       restart: this.neutralization ? 'Neutralised. Hold position and follow the speed target.' : 'No safety car in effect. Respect local flags.',
       pitintel: [...this.radioLog].reverse().find(call => call.rivalTeam)?.text ?? 'Nothing confirmed. Stay with the agreed plan.',
       swap: teammate ? 'Checking the gap and track status.' : 'No teammate on this grid.',
+      quota: this.rules.mode !== 'championship' || this.rules.rallyStage ? 'No compulsory circuit service.' :
+        Math.max(0, minimumStops(this.rules.totalLaps) - (this.rules.pitStopsByRacer.player ?? 0)) + ' compulsory stops remaining.',
+      best: player.bestLapMs ? 'Your best lap is ' + (player.bestLapMs / 1000).toFixed(2) + ' seconds.' : 'No timed lap yet.',
+      outlook: this.neutralization ? 'Hold position.' : player.tyreWear > .65 ? 'Protect the tyres. ' + strategy : position === 1 ? 'Control the gap.' : 'Build a run on ' + ranked[position-2]?.name + '.',
       rivals: [ranked[position - 2] ? ranked[position - 2].name + ' ahead.' : 'You lead.', ranked[position] ? ranked[position].name + ' behind.' : 'No car behind.'].join(' '),
       distance: this.rules.rallyStage ? 'Stage progress: ' + Math.min(100, Math.round(player.splineS * 100 / (this.compiledTrack ? rallyFinishFraction(this.compiledTrack.spec) : 1))) + '% of the route.' : Math.max(0, this.rules.totalLaps - player.lap) + ' full laps after this one.',
       pitlimit: this.rules.rallyStage ? 'Use the marked service area.' : 'Limit ' + this.compiledTrack?.spec.pitSpeedLimitKmh + ' km/h. Stops completed: ' + (this.rules.pitStopsByRacer.player ?? 0) + '.',
@@ -1542,6 +1549,8 @@ export class RaceEngine {
     this.radioPanelOpen = false;
     this.radio = null;
     this.lastTeamNote = -1;
+    this.interviewIndex = 0;
+    this.interviewDueMs = 24000;
     this.nextTeamUpdateMs = 18000 + Math.random() * 12000;
     this.raceControlRadio = null;
     this.strategyWindowCalled = -1;
@@ -1948,6 +1957,12 @@ export class RaceEngine {
   }
 
   private updateRaceFrame(dt: number, nowMs: number): void {
+    if (this.resultsSent && this.racePhase === 'finished') {
+      this.syncVisualCars(dt);
+      this.updateRaceCamera(dt);
+      this.updateStartLightsAndSpectators(dt);
+      return;
+    }
     if (!this.compiledTrack || !this.rules || !this.launchConfig) return;
     // Poll once per rendered frame, so edge-triggered buttons work during intros and pause.
     this.framePlayerInput = this.getPlayerCombinedInput();
@@ -2249,7 +2264,18 @@ export class RaceEngine {
               input.steer = Math.max(-1, Math.min(1, input.steer * 0.45 + assistSteer));
             }
           }
-          phys.pitLimiterActive = phys.inPitLane || (this.pitRequested && phys.inPitCorridor);
+          phys.pitLimiterActive = phys.inPitLane;
+          if (!rules.rallyStage && this.pitRequested && this.settings.assists.pitSteerAssist && allowMovement) {
+            const toEntry = ((track.pitEntryS - racer.splineS + 1) % 1) * track.totalLength;
+            const metres = phys.inPitCorridor ? (PIT_LIMIT_START - phys.pitLaneP) * track.pitLength
+              : toEntry + PIT_LIMIT_START * track.pitLength;
+            const target = Math.max(0,track.spec.pitSpeedLimitKmh / 3.6 - 1);
+            const safeSpeed = Math.sqrt(target * target + 2 * (wetness > .3 ? 5 : 7) * Math.max(0,metres - 6));
+            if (metres >= 0 && phys.speed > safeSpeed) {
+              input.throttle = 0;
+              input.brake = Math.max(input.brake, Math.min(1,.55 + (phys.speed-safeSpeed)*.12));
+            }
+          }
 
         } else if (!allowMovement) {
           input = { throttle: .28, brake: 0, steer: 0, handbrake: false };
@@ -2554,6 +2580,29 @@ export class RaceEngine {
         this.lastTeamNote = nextNote;
         this.queueRadio('Engineer', notes[nextNote]);
         this.nextTeamUpdateMs = rules.raceElapsedMs + 28000 + Math.random() * 23000;
+      }
+      if (rules.raceElapsedMs >= this.interviewDueMs && !this.neutralization && !this.pitRequested &&
+          player.pitStatus === 'on_track' && !player.finished && !rules.rallyStage &&
+          !(this.radio && this.radio.untilMs > rules.raceElapsedMs)) {
+        const order = getSortedStandings(rules.racers);
+        const rivals = order.filter(r => !r.isPlayer && !r.finished && !r.retirement && r.teamId !== player.teamId);
+        if (rivals.length) {
+          const index = this.interviewIndex++;
+          const guest = rivals[index % rivals.length];
+          const team = getLiveryById(guest.liveryId).team;
+          const principal = index % 2 === 1;
+          const question = ['How are the tyres?', 'Can you gain places?', 'How is the track?', 'What is the pit plan?'][index % 4];
+          const answer = principal
+            ? guest === order[0] ? 'We are defending the lead. No unnecessary risks.' : guest.name + ' is P' + (order.indexOf(guest)+1) + '. We need clean exits to attack.'
+            : guest.name + ' has ' + Math.round(100*(1-guest.tyreWear)) + '% left. ' + (this.aiPitCalls.has(guest.id) ? 'We are boxing now.' : 'We are monitoring the wear.');
+          const stops = rules.pitStopsByRacer[guest.id] ?? 0;
+          const nextStop = this.aiStops.get(guest.id)?.find(stop => stop.lap > guest.lap);
+          const reply = index % 4 === 2
+            ? wetness > .35 ? 'The surface is wet. We need a smooth throttle on exit.' : 'Grip is good. We are watching the surface transitions.'
+            : index % 4 === 3 ? stops + ' stops so far. ' + (nextStop ? 'Our next window is lap ' + nextStop.lap + '.' : 'We will react to tyre wear.') : answer;
+          this.queueRadio('Commentary',question + ' / ' + reply,undefined,undefined,team + (principal ? ' principal' : ' engineer'));
+        }
+        this.interviewDueMs = rules.raceElapsedMs + 52000;
       }
       const failure = structuralFailure(player.partDamage);
       if (!rules.rallyStage && failure && !failure.critical && !this.lastDamageCall) {
@@ -3140,11 +3189,12 @@ export class RaceEngine {
     void dt;
   }
 
-  celebrateWin(gesture: 'signature' | 'pump' | 'salute' | 'badge') {
+  celebrateWin(gesture: 'signature' | 'pump' | 'salute' | 'badge' | 'double' | 'point') {
     const player = this.physicsCars.find(c => c.isPlayer);
     const rig = player && this.carRigs.get(player.id);
     const identity = driverIdentity(this.rules?.racers.find(r => r.isPlayer)?.name ?? 'Driver');
-    const signature = ['pump', 'salute', 'badge'][identity.portrait % 3];
+    const signature = ['pump', 'salute', 'badge','double','point'][identity.portrait % 5];
+    if (rig) soundEngine.playCrowdCheer();
     if (rig) rig.root.userData.victory = { gesture: gesture === 'signature' ? signature : gesture, signature: gesture === 'signature', slot: identity.signature * 12, start: performance.now(), still: this.settings.reducedMotion };
   }
 
@@ -3164,8 +3214,11 @@ export class RaceEngine {
         this.camera.updateProjectionMatrix();
       }
       if (this.carRigs.get(player.id)?.root.userData.victory) {
-        this.camera.position.set(player.x + fx * 2.6 + fz * 1.6, player.y + 1.65, player.z + fz * 2.6 - fx * 1.6);
-        this.camera.lookAt(player.x, player.y + .92, player.z);
+        const side = 1.18 + (this.settings.reducedMotion ? 0 : Math.sin(this.elapsedTotal * .75) * .32);
+        this.camera.fov = 40;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(player.x + fx * 1.7 + fz * side, player.y + 1.62, player.z + fz * 1.7 - fx * side);
+        this.camera.lookAt(player.x, player.y + 1.06, player.z);
         return;
       }
       _v1.set(player.x + 9, player.y + 4.5, player.z - 12);
@@ -3498,7 +3551,7 @@ export class RaceEngine {
         id: c.id,
         name: racers[index].name,
         position: sorted.indexOf(racers[index]) + 1,
-        x: c.x,
+        x: c.x, y:c.y,
         z: c.z,
         yaw: c.yaw,
         isPlayer: c.isPlayer,

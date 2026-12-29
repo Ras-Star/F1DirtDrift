@@ -1,3 +1,4 @@
+import { PIT_LIMIT_END } from './trackMath';
 import { freshTyreTemperature, stepTyreStint, tyreTemperatureGrip } from './tyres';
 import { COMPOUND_SPECS, getCarById } from '../data/cars';
 import { captureAiTraffic, planAiTraffic } from './aiTraffic';
@@ -819,12 +820,12 @@ export function stepCarPhysics(
     accel -= (0.42 + activeGearNum * 0.1) * Math.max(0.3, car.rpmRatio);
   }
 
-  if (car.pitLimiterActive && (car.inPitLane || (car.inPitCorridor && pitProj.p > 0.14 && pitProj.p < 0.86))) {
+  if (car.pitLimiterActive && car.inPitLane) {
     const limitMs = pitSpeedLimitKmh / 3.6;
-    if (forwardSpeed >= limitMs) {
-      // A limiter cuts power; it cannot brake a car instantly at the timing line.
-      accel = Math.min(accel, 0);
-      car.engineLoad *= .32;
+    if (forwardSpeed >= limitMs - 1.5) {
+      const remaining = limitMs - forwardSpeed;
+      accel = Math.min(accel, Math.max(-6, remaining * 3));
+      car.engineLoad *= Math.max(.1, Math.min(1, remaining / 1.5));
     }
   }
 
@@ -1313,7 +1314,8 @@ export function computeAiInput(
         const dz = merge.z - other.z;
         return Math.hypot(dx, dz) < 16 + Math.hypot(other.vx, other.vz) * .7 && dx * other.vx + dz * other.vz > 2;
       });
-      const exitSpeed = mergeBlocked ? Math.min(4, limitMs) : limitMs;
+      const exitSpeed = mergeBlocked ? Math.min(4, limitMs)
+        : pitProj.p > PIT_LIMIT_END ? limitMs + Math.min(11, (pitProj.p - PIT_LIMIT_END) * 75) : limitMs;
       return {
         throttle: speed < exitSpeed ? 0.78 : 0,
         brake: speed > exitSpeed + 1.2 ? 0.45 : 0,

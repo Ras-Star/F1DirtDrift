@@ -420,11 +420,13 @@ export interface LiveStanding {
 }
 
 export interface RaceMapPoint {
+  y?: number;
   x: number;
   z: number;
 }
 
 export interface RaceMapLayout {
+  braking?: RaceMapPoint[][];
   route: RaceMapPoint[];
   pit: RaceMapPoint[];
   surfaces: Array<{ surface: SurfaceType; points: RaceMapPoint[] }>;

@@ -1,3 +1,4 @@
+import { racingLine } from '../sim/racingLine';
 import { createGantryTexture } from './proceduralTextures';
 import { billboardSites } from './venueSites';
 import * as THREE from 'three';
@@ -492,25 +493,28 @@ export function buildTrackScene(
   }
 
   // 5. Optional Racing Line Ribbon
+  const line = racingLine(track);
   const rlVerts: number[] = [];
   const rlColors: number[] = [];
   const rlIdx: number[] = [];
   for (let i = 0; i < n; i++) {
     const s0 = samples[i];
     const s1 = samples[(i + 1) % n];
-    const hw = 0.65;
+    const a=line[i], bNext=line[(i+1)%n];
+    if (rallyFinishS !== undefined && s0.s >= rallyFinishS && i !== n-1) continue;
+    const hw = .48;
     rlVerts.push(
-      s0.x - s0.rx * hw, s0.y + 0.085, s0.z - s0.rz * hw,
-      s0.x + s0.rx * hw, s0.y + 0.085, s0.z + s0.rz * hw,
-      s1.x - s1.rx * hw, s1.y + 0.085, s1.z - s1.rz * hw,
-      s1.x + s1.rx * hw, s1.y + 0.085, s1.z + s1.rz * hw
+      a.x - s0.rx * hw, a.y + .14, a.z - s0.rz * hw,
+      a.x + s0.rx * hw, a.y + .14, a.z + s0.rz * hw,
+      bNext.x - s1.rx * hw, bNext.y + .14, bNext.z - s1.rz * hw,
+      bNext.x + s1.rx * hw, bNext.y + .14, bNext.z + s1.rz * hw
     );
-    const brakingZone = Math.abs(s1.curvature) > 0.015;
+    const brakingZone = a.brake;
     const r = brakingZone ? 0.96 : 0.14;
     const g = brakingZone ? 0.25 : 0.78;
     const b = brakingZone ? 0.22 : 0.92;
     for (let k = 0; k < 4; k++) rlColors.push(r, g, b);
-    const base = i * 4;
+    const base = rlVerts.length / 3 - 4;
     rlIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
   const rlGeo = new THREE.BufferGeometry();
@@ -520,7 +524,7 @@ export function buildTrackScene(
   const rlMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.3,
+    opacity: .78, side: THREE.DoubleSide,
     depthWrite: false,
   });
   const racingLineMesh = new THREE.Mesh(rlGeo, rlMat);

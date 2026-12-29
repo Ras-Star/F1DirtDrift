@@ -1,9 +1,10 @@
+import { racingLine } from './racingLine';
 import type { RaceMapGuide, RaceMapLayout, RaceMapPoint } from '../types/game';
 import { RALLY_START_DISTANCE } from './raceRules';
 import { rallyFinishFraction, RALLY_SERVICE_S } from './rallyRoute';
 import { getInterpolatedTrackPoint, getPitPointAtP, type CompiledTrack } from './trackMath';
 
-const horizontal = ({ x, z }: RaceMapPoint) => ({ x, z });
+const horizontal = ({ x, y, z }: RaceMapPoint) => ({ x, y, z });
 
 /** Use the session's geometry, not the short route from the venue catalogue. */
 export function createRaceMap(track: CompiledTrack, rally: boolean): RaceMapLayout {
@@ -27,7 +28,15 @@ export function createRaceMap(track: CompiledTrack, rally: boolean): RaceMapLayo
   const xs = boundPoints.map(entry => entry.x);
   const zs = boundPoints.map(entry => entry.z);
   const bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-  return { route, pit, surfaces, bounds, closed: !rally };
+  const line = racingLine(track);
+  const braking: RaceMapPoint[][] = [];
+  let section: RaceMapPoint[] | undefined;
+  track.samples.forEach((sample,i) => {
+    if (!line[i].brake || (rally && sample.s >= finish)) { section = undefined; return; }
+    if (!section) { section=[horizontal(sample)]; braking.push(section); }
+    section.push(horizontal(track.samples[(i+1)%line.length]));
+  });
+  return { route, pit, surfaces, bounds, braking, closed: !rally };
 }
 
 export function raceMapGuidance(track: CompiledTrack, s: number, speed: number, rally: boolean,

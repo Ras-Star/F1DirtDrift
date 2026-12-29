@@ -1197,6 +1197,8 @@ export default function App() {
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('signature')}>Signature</button>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('badge')}>Tap team badge</button>
         <button className="career-button" onClick={() => engineRef.current?.celebrateWin('salute')}>Salute fans</button>
+        <button className="career-button" onClick={() => engineRef.current?.celebrateWin('double')}>Both fists</button>
+        <button className="career-button" onClick={() => engineRef.current?.celebrateWin('point')}>Tribute to fans</button>
         <button className="career-button" onClick={() => {
           setVictory(false);
           engineRef.current?.enterPodium(results);

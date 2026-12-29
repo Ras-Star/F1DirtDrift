@@ -282,7 +282,7 @@ export function TeamWeekendView({
           </header>
           <details className="weekend-panel mb-3 paddock-social">
             <summary className="cursor-pointer font-bold">Paddock Wire / Round {season.roundIndex + 1}</summary>
-            <WeekendSocial key={season.enteredAt + trackId} scope={[season.enteredAt, season.carId, season.roundIndex].join(':')} name={grid.find(row => row.driver.isPlayer)?.driver.name ?? "Driver"} venue={track.name} liveryId={weekend.liveryId ?? season.standings.find(row => row.isPlayer)?.liveryId}>
+            <WeekendSocial day={day} country={track.country} location={track.location} key={season.enteredAt + trackId} scope={[season.enteredAt, season.carId, season.roundIndex].join(':')} name={grid.find(row => row.driver.isPlayer)?.driver.name ?? "Driver"} venue={track.name} liveryId={weekend.liveryId ?? season.standings.find(row => row.isPlayer)?.liveryId}>
             <div className="wire-posts">
               <article className="wire-post wire-feature">
                 <header><b>Race Weekend Journal</b><small>Trackside / {day}</small></header>

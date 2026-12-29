@@ -448,6 +448,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 aria-expanded={mapExpanded} onClick={() => setMapExpanded(expanded => !expanded)}>
                 <RaceMap layout={hud.raceMap} cars={hud.minimapCars} guide={hud.raceMapGuide} />
               </button>
+              {mapExpanded && <div className="map-assists"><span><b>Red</b> Brake zone</span><button type="button" aria-pressed={settings.assists.racingLine} onClick={() => onUpdateSettings({...settings,assists:{...settings.assists,racingLine:!settings.assists.racingLine}})}>Racing line: {settings.assists.racingLine ? 'on' : 'off'}</button></div>}
               {hud.raceMapGuide && <div className="race-map-directions" data-pit={hud.raceMapGuide.pit}>
                 <strong>{hud.raceMapGuide.label}</strong>
                 {hud.raceMapGuide.metres !== undefined && <span>{Math.max(0, Math.round(hud.raceMapGuide.metres / 5) * 5)} m</span>}
@@ -457,6 +458,36 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         )}
 
         <div className="flex gap-1.5 pointer-events-auto">
+              {hud.phase === 'racing' && <div className="race-radio-picker">
+                <button type="button" aria-label="Radio" aria-expanded={radioOpen} onClick={() => setRadioOpen(!radioOpen)} className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
+                  <Headphones size={14} /> Radio
+                </button>
+                {radioOpen && <div className="radio-content"><p className="text-xs text-slate-300">Race held during radio selection</p>
+                  {mode === 'championship' && hud.liveStrategy && <section aria-label="Live race strategy" className="mb-2 border-b border-slate-600 pb-2">
+                    <p className="px-1 text-xs font-bold text-amber-300">{hud.liveStrategy.label}{hud.liveStrategy.stop ? ' · Box L' + hud.liveStrategy.stop.lap + ' · ' + COMPOUND_SPECS[hud.liveStrategy.stop.compound].short : ''}</p>
+                    <div className="mt-1 grid grid-cols-2 gap-1">{(Object.keys(STRATEGY_CALLS) as RaceStrategyCall[]).map((call) => <button key={call} type="button" className="career-button" onClick={(event) => {
+                      setRadioOpen(false); onStrategyCall(call);
+                    }}>{STRATEGY_CALLS[call].label}</button>)}</div>
+                  </section>}
+                <ul aria-label="Driver radio calls">
+                  {(Object.keys(RADIO_PROMPTS) as RadioTopic[]).map((topic) => {
+                    const prompt = RADIO_PROMPTS[topic];
+                    const locked = !radioUnlocked(topic, completedRaces, driveMs);
+                    return <li key={topic}><button type="button" className="career-button" disabled={locked}
+                      onClick={(event) => {
+                        setRadioOpen(false);
+                        onTeamRadio(topic);
+                      }}>{prompt.label}{locked && <small>{prompt.unlockAt} races{'minutes' in prompt ? ' / ' + prompt.minutes + ' min' : ''}</small>}</button></li>;
+                  })}
+                </ul>
+                {hud.liveStrategy?.transcript.length ? <details className="mt-2 p-1 text-xs"><summary>Radio &amp; pit wall interviews</summary>
+                  <ol className="mt-1 space-y-2">{hud.liveStrategy.transcript.slice().reverse().map((message, index) => <li key={index}>
+                    {message.driverText && <p className="text-amber-200">Driver: {message.driverText}</p>}
+                    <p><b>{message.rivalTeam ?? message.source}</b>: {message.text}</p>
+                      {message.teammateText && <p className="text-teal-200">Teammate: {message.teammateText}</p>}
+                  </li>)}</ol></details> : null}
+                </div>}
+              </div>}
           <button
             type="button"
             onClick={onTogglePause}
@@ -674,42 +705,16 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               (hud.radio.source === 'Co-driver' ? 'codriver' : hud.radio.source === 'Teammate' ? 'teammate' : 'engineer') + '.svg'} />
           </span>
           <div className="race-radio-copy">
-            <strong>{hud.radio.rivalTeam ? 'Rival feed / ' + hud.radio.rivalTeam : radioPaint.team} / {hud.radio.source === 'Co-driver' ? 'Co-driver' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate' : 'Engineer'}</strong>
+            <strong>{hud.radio.rivalTeam ? (hud.radio.source === 'Commentary' ? 'Pit wall / ' : 'Rival feed / ') + hud.radio.rivalTeam : radioPaint.team} / {hud.radio.source === 'Co-driver' ? 'Co-driver' : hud.radio.source === 'Commentary' ? 'Race adviser' : hud.radio.source === 'Teammate' ? 'Teammate' : 'Engineer'}</strong>
 
-            <p>{hud.radio.text}</p>
+            {hud.radio.rivalTeam && hud.radio.source === 'Commentary'
+              ? <><p className="text-amber-200">{hud.radio.text.split(' / ')[0]}</p><p>{hud.radio.text.split(' / ')[1]}</p></>
+              : <p>{hud.radio.text}</p>}
+            {hud.radio.teammateText && <p className="race-radio-teammate">{hud.radio.teammateText}</p>}
 
           </div>
         </section>}
 
-              {hud.phase === 'racing' && <div className="race-radio-picker">
-                <button type="button" aria-expanded={radioOpen} onClick={() => setRadioOpen(!radioOpen)} className="flex min-h-9 cursor-pointer items-center gap-1 rounded border border-sky-400/60 bg-slate-950/90 px-2 text-[11px] font-bold text-sky-100">
-                  <Headphones size={14} /> Radio
-                </button>
-                {radioOpen && <div className="radio-content"><p className="text-xs text-slate-300">Race held during radio selection</p>
-                  {mode === 'championship' && hud.liveStrategy && <section aria-label="Live race strategy" className="mb-2 border-b border-slate-600 pb-2">
-                    <p className="px-1 text-xs font-bold text-amber-300">{hud.liveStrategy.label}{hud.liveStrategy.stop ? ' · Box L' + hud.liveStrategy.stop.lap + ' · ' + COMPOUND_SPECS[hud.liveStrategy.stop.compound].short : ''}</p>
-                    <div className="mt-1 grid grid-cols-2 gap-1">{(Object.keys(STRATEGY_CALLS) as RaceStrategyCall[]).map((call) => <button key={call} type="button" className="career-button" onClick={(event) => {
-                      setRadioOpen(false); onStrategyCall(call);
-                    }}>{STRATEGY_CALLS[call].label}</button>)}</div>
-                  </section>}
-                <ul aria-label="Driver radio calls">
-                  {(Object.keys(RADIO_PROMPTS) as RadioTopic[]).map((topic) => {
-                    const prompt = RADIO_PROMPTS[topic];
-                    const locked = !radioUnlocked(topic, completedRaces, driveMs);
-                    return <li key={topic}><button type="button" className="career-button" disabled={locked}
-                      onClick={(event) => {
-                        setRadioOpen(false);
-                        onTeamRadio(topic);
-                      }}>{prompt.label}{locked && <small>{prompt.unlockAt} races{'minutes' in prompt ? ' / ' + prompt.minutes + ' min' : ''}</small>}</button></li>;
-                  })}
-                </ul>
-                {hud.liveStrategy?.transcript.length ? <details className="mt-2 p-1 text-xs"><summary>Radio transcript</summary>
-                  <ol className="mt-1 space-y-2">{hud.liveStrategy.transcript.slice().reverse().map((message, index) => <li key={index}>
-                    {message.driverText && <p className="text-amber-200">Driver: {message.driverText}</p>}
-                    <p>{message.source}: {message.text}</p>
-                  </li>)}</ol></details> : null}
-                </div>}
-              </div>}
       {/* Bottom Perimeter: Speedometer + Simultaneous Touch Controls */}
       {spectatorSession && hud.phase !== 'paused' && hud.phase !== 'finished' && <aside className="reserve-spectator-panel" aria-label="Reserve driver practice">
         <div><strong>Reserve practice · watch-only</strong><span>{hud.driverName} · Lap {hud.lap}/{hud.totalLaps} · P{hud.position}/{hud.totalCars}</span></div>

@@ -1,4 +1,7 @@
 export const RADIO_PROMPTS = {
+  quota: {label: 'Stops remaining', driverText: 'How many more stops do we owe?', unlockAt: 0},
+  best: {label: 'Personal best', driverText: 'What is my best lap?', unlockAt: 0},
+  outlook: {label: 'Race outlook', driverText: 'What is our priority now?', unlockAt: 0},
   position: { label: 'Race position', driverText: 'What’s our position?', unlockAt: 0 },
   surface: { label: 'Read the road ahead', driverText: 'What surface is next?', unlockAt: 0 },
   restart: { label: 'Flag status', driverText: 'Can we race or hold station?', unlockAt: 0 },

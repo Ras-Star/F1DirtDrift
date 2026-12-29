@@ -1386,7 +1386,15 @@ export function updateCarRigAnimation(
     );
 
     const win = rig.root.userData.victory;
-    if (win?.gesture === 'badge' && !isRightHand) {
+    if (win?.gesture === 'double' || (win?.gesture === 'point' && !isRightHand)) {
+      const t = (performance.now()-win.start)/1000;
+      const lift = win.still ? 1 : Math.min(1,t*2.8);
+      const wave = win.still ? 0 : Math.sin(t*5.5)*.055;
+      const reach = win.gesture === 'point' ? .35 : .15;
+      const side = isRightHand ? -1 : 1;
+      _vElbow.lerp(_vHandbrakeGrip.set(_vShoulder.x+side*reach*.65,_vShoulder.y+.16+wave,_vShoulder.z+.12),lift);
+      _vHand.lerp(_vHandbrakeGrip.set(_vShoulder.x+side*reach,_vShoulder.y+.44+wave,_vShoulder.z+.15),lift);
+    } else if (win?.gesture === 'badge' && !isRightHand) {
       const time = (performance.now() - win.start) / 1000;
       const beat = win.still ? 0 : Math.sin(Math.min(time, Math.PI) * 6);
       _vHand.set(.045, _vShoulder.y - .05, _vShoulder.z + .16 + beat * .035);
