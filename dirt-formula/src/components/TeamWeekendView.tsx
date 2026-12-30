@@ -1,11 +1,11 @@
 import { approachHeadline, rivalWeekendPlan } from '../sim/paddockWorld';
 import { minimumStops, missedStopSeconds } from '../sim/stopRules';
 import { getConstructorStandings } from '../sim/championship';
-import { WeekendSocial, PostActions } from './WeekendSocial';
+import { WeekendSocial, PostActions, WireCover } from './WeekendSocial';
 import { DriverPhoto } from './DriverPhoto';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parts, labels, quote, setPrice, type Part } from '../sim/weekendStock';
-import { Newspaper, Wrench, Palette, CircleDot, ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
+import { Wrench, Palette, CircleDot, ArrowLeft, ArrowRight, CarFront, Check, ChevronRight, Flag, Gauge, Radio, Timer } from 'lucide-react';
 import { COMPOUND_SPECS, getCarById, getLiveryById } from '../data/cars';
 import { getTrackById } from '../data/tracks';
 import { getWeekendSponsor } from '../data/sponsors';
@@ -251,6 +251,23 @@ export function TeamWeekendView({
   };
 
   const stock = weekend.stock;
+  const player = grid.find(row=>row.driver.isPlayer)?.driver;
+  const team = grid.filter(row=>row.driver.teamId === 'player_team');
+  const fastest = Object.entries(weekend.practiceTimesByDriver ?? {})
+    .filter((entry): entry is [string,number] => typeof entry[1] === 'number' && entry[1] > 0)
+    .sort((a,b)=>a[1]-b[1])[0];
+  const paceSetter = grid.find(row=>row.driver.racerId === fastest?.[0])?.driver.name;
+  const paintName = getLiveryById(weekend.liveryId ?? player?.liveryId ?? 'savanna_gold').name;
+  const pole = grid[0]?.driver.name ?? 'The leader';
+  const headline = {
+    media: paintName + ' breaks cover in ' + track.country,
+    practice: weekend.mediaFocus === 'pace' ? 'You promised pace. The stopwatch is listening.' :
+      weekend.mediaFocus === 'conditions' ? 'All eyes on the sky over ' + track.location : 'Two sides of the garage, one setup call',
+    qualifying: fastest && paceSetter ? paceSetter + ' sets the mark: ' + formatRaceTime(fastest[1]) : 'One clean lap could change everything',
+    race: rally ? pole + ' opens the road on stage ' + (stage + 1) :
+      gridPosition === 1 ? 'Pole is yours. Who can catch you?' : pole + ' on pole. Your fight starts from P' + gridPosition,
+  }[day];
+  const wireScope = [season.enteredAt,season.carId,season.roundIndex].join(':');
   if (day === 'media' && !weekend.paintConfirmed) {
     const team = grid.filter(({driver})=>driver.isPlayer || driver.teamId === 'player_team');
     const paint = getLiveryById(weekend.liveryId ?? team[0]?.driver.liveryId ?? 'savanna_gold');
@@ -318,15 +335,10 @@ export function TeamWeekendView({
             })}
           </details>}
           <details className="weekend-panel mb-3 paddock-social" key={day}>
-            <summary className="cursor-pointer font-bold"><Newspaper size={17}/> Paddock Wire / {titles[day]} / Round {season.roundIndex + 1}</summary>
-            <WeekendSocial day={day} country={track.country} location={track.location} key={season.enteredAt + trackId} scope={[season.enteredAt, season.carId, season.roundIndex].join(':')} name={grid.find(row => row.driver.isPlayer)?.driver.name ?? "Driver"} venue={track.name} liveryId={weekend.liveryId ?? season.standings.find(row => row.isPlayer)?.liveryId}>
+            <summary aria-label={'Paddock Wire: '+headline}><WireCover day={day} title={titles[day]} headline={headline} venue={track.name}/></summary>
+            <WeekendSocial round={season.roundIndex} teammate={team.find(row=>!row.driver.isPlayer)?.driver.name}
+              rally={rally} gridPosition={gridPosition} day={day} country={track.country} location={track.location} key={wireScope} scope={wireScope} name={grid.find(row => row.driver.isPlayer)?.driver.name ?? "Driver"} venue={track.name} liveryId={weekend.liveryId ?? season.standings.find(row => row.isPlayer)?.liveryId}>
             <div className="wire-posts">
-              <article className="wire-post wire-feature">
-                <header><b>Race Weekend Journal</b><small>Trackside / {day}</small></header>
-                <img className="wire-editorial-photo" src={import.meta.env.BASE_URL + 'portraits/dispatch-' + day + '.webp'} alt={day + ' trackside editorial'}/>
-                <h3>{track.name} / {day === 'media' ? 'The paddock opens' : day === 'practice' ? 'First running' : day === 'qualifying' ? 'One lap to set the grid' : 'Race day'}</h3>
-                <PostActions id={'journal:' + day}/>
-              </article>
             {[...new Set(grid.map(({driver}) => driver.teamId ?? driver.liveryId))].map(id => {
               const lineup = grid.filter(({driver}) => (driver.teamId ?? driver.liveryId) === id);
               const ours = lineup.some(({driver}) => driver.isPlayer);
@@ -352,7 +364,7 @@ export function TeamWeekendView({
                 {ours && season.contract && <small>Reserve: {season.contract.reserve}</small>}
                 {constructor && <p>P{constructorOrder.indexOf(constructor) + 1} in constructors / {constructor.points} pts</p>}
                 {!ours && <strong>{approachHeadline[rivalWeekendPlan(id, season.standings, season.roundIndex)]}</strong>}
-                <PostActions id={id + ":" + day}/>
+                <PostActions id={id + ":" + day} author={lead}/>
                 {last && <details><summary>Last round / {getTrackById(last.trackId).name}</summary>
                   {members.map(driver => driver.lastRound && <p key={driver.racerId}>{driver.name}: {driver.lastRound.position ? 'P' + driver.lastRound.position : 'Unclassified'} / +{driver.lastRound.points} pts</p>)}
                 </details>}
